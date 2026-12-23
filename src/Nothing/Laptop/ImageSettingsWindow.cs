@@ -28,13 +28,13 @@ internal sealed class ImageSettingsWindow : Window
         Title = "Image settings";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = ResizeMode.CanMinimize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         Foreground = Brush("Ink");
         FontFamily = (FontFamily)FindResource("UiFont");
-        ShowInTaskbar = false;
-        Topmost = owner.Topmost;
+        ShowInTaskbar = true;
+        Topmost = false;
         Width = Math.Min(590, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(725, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
@@ -46,7 +46,7 @@ internal sealed class ImageSettingsWindow : Window
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
         header.Children.Add(new TextBlock { Text = Title, FontSize = 23, FontWeight = FontWeights.SemiBold });
-        header.MouseLeftButtonDown += (_, args) => { if (args.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        header.MouseLeftButtonDown += (_, args) => { if (args.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch (InvalidOperationException) { } } };
         DockPanel.SetDock(header, Dock.Top);
         shell.Children.Add(header);
 

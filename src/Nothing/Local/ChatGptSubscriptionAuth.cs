@@ -63,18 +63,16 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
     public const string Scopes = "openid profile email offline_access";
     public const string Originator = "codex_cli_rs";
     public const string ProviderId = "chatgpt-subscription";
-    public const string DefaultModel = "gpt-5.4-mini";
+    public const string ClientVersion = "0.177.0";
+    public const string DefaultModel = "gpt-6.2-sol";
 
+    // Used only if the live account model catalog endpoint is temporarily unreachable.
     public static readonly ChatGptModelInfo[] FallbackModels =
     [
-        new("gpt-5.4", "GPT-5.4", 400000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh], true),
-        new("gpt-5.4-mini", "GPT-5.4 Mini", 400000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High], true),
-        new("gpt-5.3-codex", "GPT-5.3 Codex", 400000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh], true),
-        new("gpt-5.2-codex", "GPT-5.2 Codex", 400000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh], true),
-        new("gpt-5.2", "GPT-5.2", 400000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High], true),
-        new("gpt-5.1-codex-mini", "GPT-5.1 Codex Mini", 200000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High], true),
-        new("o4-mini", "o4-mini", 200000, [ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High], true),
-        new("o3", "o3", 200000, [ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High], true),
+        new("gpt-6.2-sol", "GPT-6.2 Sol", 400000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh], true),
+        new("gpt-6.3-astra", "GPT-6.3 Astra", 400000, [ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh], true),
+        new("gpt-6.1-terra", "GPT-6.1 Terra", 400000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High], true),
+        new("gpt-6-luna", "GPT-6 Luna", 256000, [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High], true),
     ];
 
     private readonly string _authFile;
@@ -173,10 +171,33 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
         {
             using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             waitCts.CancelAfter(TimeSpan.FromMinutes(3));
-            using var reg = waitCts.Token.Register(() => { try { listener.Stop(); } catch { } });
+            using var reg = waitCts.Token.Register(() =>
+            {
+                try { listener.Stop(); } catch { }
+                try { listener.Close(); } catch { }
+            });
 
-            status?.Invoke("Complete sign-in in your browser, then return to Nothing…");
-            HttpListenerContext ctx = await listener.GetContextAsync().ConfigureAwait(false);
+            status?.Invoke("Complete sign-in in your browser (or click Cancel sign-in)…");
+            HttpListenerContext? ctx = null;
+            while (!waitCts.Token.IsCancellationRequested)
+            {
+                HttpListenerContext incoming = await listener.GetContextAsync().ConfigureAwait(false);
+                if (IsAuthCallbackPath(incoming.Request.Url?.AbsolutePath))
+                {
+                    ctx = incoming;
+                    break;
+                }
+                // Ignore browser side requests (e.g., /favicon.ico or prefetch) so they never abort OAuth!
+                try
+                {
+                    incoming.Response.StatusCode = 204;
+                    incoming.Response.Close();
+                }
+                catch { }
+            }
+            if (ctx is null)
+                return (false, cancellation.IsCancellationRequested ? "Sign-in canceled." : "Sign-in timed out after 3 minutes.");
+
             var query = ParseQuery(ctx.Request.Url?.Query ?? "");
             string? error = query.GetValueOrDefault("error_description") ?? query.GetValueOrDefault("error");
             string? gotState = query.GetValueOrDefault("state");
@@ -185,7 +206,7 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
             if (!string.IsNullOrWhiteSpace(error))
             {
                 await WriteCallbackPageAsync(ctx.Response, false, "Sign-in canceled", error).ConfigureAwait(false);
-                return (false, $"ChatGPT sign-in failed: {error}");
+                return (false, $"ChatGPT sign-in canceled: {error}");
             }
             if (!string.Equals(gotState, state, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(code))
             {
@@ -215,8 +236,13 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
         finally
         {
             try { listener.Stop(); } catch { }
+            try { listener.Close(); } catch { }
         }
     }
+
+    internal static bool IsAuthCallbackPath(string? absolutePath) =>
+        !string.IsNullOrWhiteSpace(absolutePath) &&
+        absolutePath.TrimEnd('/').Equals("/auth/callback", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Explicitly imports an existing local OpenAI Codex CLI login (~/.codex/auth.json)
@@ -335,10 +361,10 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
         try
         {
             var (token, accountId) = await GetValidAccessTokenAsync(false, cancellation).ConfigureAwait(false);
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"{ModelsEndpoint}?client_version=0.100.0");
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{ModelsEndpoint}?client_version={ClientVersion}");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             req.Headers.TryAddWithoutValidation("originator", Originator);
-            req.Headers.TryAddWithoutValidation("User-Agent", "Nothing/1.0");
+            req.Headers.TryAddWithoutValidation("User-Agent", $"codex_cli_rs/{ClientVersion}");
             if (!string.IsNullOrWhiteSpace(accountId))
                 req.Headers.TryAddWithoutValidation("ChatGPT-Account-Id", accountId);
 
@@ -349,14 +375,25 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
             string json = await resp.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false);
             ChatGptModelInfo[] parsed = ParseModelsPayload(json);
             if (parsed.Length == 0)
-                return (false, FallbackModels, "Using recommended models.");
+                return (false, FallbackModels, "No listed models returned for this account; showing defaults.");
 
             lock (_stateLock)
             {
-                _state = _state with { CachedModels = parsed.Select(m => m.Slug).ToArray() };
+                string nextSelected = _state.SelectedModel;
+                if (string.IsNullOrWhiteSpace(nextSelected) ||
+                    !parsed.Any(m => string.Equals(m.Slug, nextSelected, StringComparison.OrdinalIgnoreCase)))
+                {
+                    nextSelected = parsed[0].Slug;
+                }
+                _state = _state with
+                {
+                    SelectedModel = nextSelected,
+                    CachedModels = parsed.Select(m => m.Slug).ToArray(),
+                };
                 SaveLocked();
             }
-            return (true, parsed, $"Loaded {parsed.Length} model(s) from your ChatGPT account.");
+            StateChanged?.Invoke(Current);
+            return (true, parsed, $"Loaded {parsed.Length} supported model(s) from your ChatGPT account.");
         }
         catch (Exception ex)
         {
@@ -374,15 +411,39 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
                 : default;
             if (arr.ValueKind != JsonValueKind.Array) return [];
 
-            var list = new List<ChatGptModelInfo>();
+            var list = new List<(int Priority, ChatGptModelInfo Info)>();
             foreach (JsonElement item in arr.EnumerateArray())
             {
                 string? slug = Text(item, "slug") ?? Text(item, "id");
                 if (string.IsNullOrWhiteSpace(slug)) continue;
+
+                // Strictly keep only models exposed for selection ("list") and supported via Responses backend!
+                string? visibility = Text(item, "visibility");
+                if (!string.IsNullOrWhiteSpace(visibility) &&
+                    !visibility.Equals("list", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (item.TryGetProperty("supported_in_api", out JsonElement supEl) && supEl.ValueKind == JsonValueKind.False)
+                    continue;
+
                 string display = Text(item, "display_name") ?? slug;
-                int ctx = item.TryGetProperty("max_context_window", out var cEl) && cEl.TryGetInt32(out int cv) ? cv : 256000;
-                var efforts = new List<ThinkingLevel> { ThinkingLevel.Off };
-                if (item.TryGetProperty("supported_reasoning_efforts", out var rEl) && rEl.ValueKind == JsonValueKind.Array)
+                int ctx = item.TryGetProperty("max_context_window", out var cEl) && cEl.TryGetInt32(out int cv) ? cv
+                    : item.TryGetProperty("context_window", out var cwEl) && cwEl.TryGetInt32(out int cwv) ? cwv
+                    : 256000;
+                int priority = item.TryGetProperty("priority", out var pEl) && pEl.TryGetInt32(out int pv) ? pv : 999;
+
+                bool supportsVision = true;
+                if (item.TryGetProperty("input_modalities", out JsonElement modEl) && modEl.ValueKind == JsonValueKind.Array)
+                {
+                    supportsVision = modEl.EnumerateArray().Any(x =>
+                        x.ValueKind == JsonValueKind.String &&
+                        string.Equals(x.GetString(), "image", StringComparison.OrdinalIgnoreCase));
+                }
+
+                var efforts = new List<ThinkingLevel>();
+                JsonElement rEl = default;
+                bool hasEfforts = (item.TryGetProperty("supported_reasoning_levels", out rEl) && rEl.ValueKind == JsonValueKind.Array) ||
+                                  (item.TryGetProperty("supported_reasoning_efforts", out rEl) && rEl.ValueKind == JsonValueKind.Array);
+                if (hasEfforts)
                 {
                     foreach (JsonElement e in rEl.EnumerateArray())
                     {
@@ -390,6 +451,7 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
                         ThinkingLevel? parsedLevel = ev?.ToLowerInvariant() switch
                         {
                             "none" => ThinkingLevel.Off,
+                            "minimal" => ThinkingLevel.Low,
                             "low" => ThinkingLevel.Low,
                             "medium" => ThinkingLevel.Medium,
                             "high" => ThinkingLevel.High,
@@ -400,13 +462,16 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
                             efforts.Add(parsedLevel.Value);
                     }
                 }
-                else
-                {
-                    efforts.AddRange([ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh]);
-                }
-                list.Add(new ChatGptModelInfo(slug, display, ctx, efforts.ToArray(), SupportsVision: true));
+                if (efforts.Count == 0)
+                    efforts.AddRange([ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh]);
+
+                list.Add((priority, new ChatGptModelInfo(slug, display, ctx, efforts.ToArray(), supportsVision)));
             }
-            return list.DistinctBy(m => m.Slug, StringComparer.OrdinalIgnoreCase).ToArray();
+            return list
+                .OrderBy(x => x.Priority)
+                .Select(x => x.Info)
+                .DistinctBy(m => m.Slug, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
         }
         catch { return []; }
     }
@@ -424,9 +489,32 @@ internal sealed class ChatGptSubscriptionAuth : IDisposable
         using var resp = await _http.PostAsync(TokenEndpoint, new FormUrlEncodedContent(form), ct).ConfigureAwait(false);
         string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
-            return (false, $"Token exchange failed (HTTP {(int)resp.StatusCode}).");
+        {
+            string? detail = ExtractOAuthError(body);
+            return (false, detail is not null
+                ? $"Token exchange failed: {detail}"
+                : $"Token exchange failed (HTTP {(int)resp.StatusCode}).");
+        }
         ApplyTokenJson(body);
         return (true, $"Connected as {Current.DisplaySummary}.");
+    }
+
+    internal static string? ExtractOAuthError(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return null;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(body);
+            JsonElement root = doc.RootElement;
+            if (Text(root, "error_description") is { Length: > 0 } desc) return desc;
+            if (root.TryGetProperty("error", out JsonElement errEl))
+            {
+                if (errEl.ValueKind == JsonValueKind.String) return errEl.GetString();
+                if (errEl.ValueKind == JsonValueKind.Object && Text(errEl, "message") is { Length: > 0 } msg) return msg;
+            }
+        }
+        catch { }
+        return null;
     }
 
     private void ApplyTokenJson(string json)

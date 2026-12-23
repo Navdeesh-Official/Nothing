@@ -47,12 +47,14 @@ internal sealed record ProviderConfig(
         Enabled &&
         !string.IsNullOrWhiteSpace(Model) &&
         !string.IsNullOrWhiteSpace(EndpointUrl) &&
+        (EndpointType != ProviderEndpointType.ChatGptSubscription || HasApiKey) &&
         (!RequiresApiKey || HasApiKey);
 
     public string MissingReason =>
         !Enabled ? "Disabled"
         : string.IsNullOrWhiteSpace(EndpointUrl) ? "endpoint URL"
         : string.IsNullOrWhiteSpace(Model) ? "model ID"
+        : EndpointType == ProviderEndpointType.ChatGptSubscription && !HasApiKey ? "ChatGPT sign-in"
         : RequiresApiKey && !HasApiKey ? "API key"
         : "";
 }

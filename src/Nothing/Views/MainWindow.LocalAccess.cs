@@ -112,17 +112,26 @@ public partial class MainWindow
     {
         if (_alertOpen || _quitting) return;
         _alertOpen = true;
+        bool prevTopmost = Topmost;
+        Topmost = false;
         try
         {
             await _localStartup;
             if (_quitting || !IsVisible) return;
             var dialog = new LocalAccessSettingsWindow(this, _localAccess, _localServer.Models(), _localServer.Running,
                 _localAccessError, _shortcuts[ShortcutAction.Dismiss], SaveLocalAccessAsync);
+            dialog.Topmost = false;
+            dialog.ShowInTaskbar = true;
             dialog.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            if (!_quitting) SetNotice($"Couldn't open Local API settings: {ex.Message}");
         }
         finally
         {
             _alertOpen = false;
+            if (!_quitting) Topmost = _compact ? true : prevTopmost;
             if (IsVisible && !_quitting) _composer.FocusInput();
         }
     }

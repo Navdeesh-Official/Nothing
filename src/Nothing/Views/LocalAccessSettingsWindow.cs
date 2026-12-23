@@ -28,13 +28,13 @@ internal sealed class LocalAccessSettingsWindow : Window
 #endif
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = ResizeMode.CanMinimize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         Foreground = Brush("Ink");
         FontFamily = (FontFamily)FindResource("UiFont");
-        ShowInTaskbar = false;
-        Topmost = owner.Topmost;
+        ShowInTaskbar = true;
+        Topmost = false;
         Width = Math.Min(660, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(620, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
@@ -46,7 +46,7 @@ internal sealed class LocalAccessSettingsWindow : Window
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
         header.Children.Add(new TextBlock { Text = Title, FontSize = 23, FontWeight = FontWeights.SemiBold });
-        header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch (InvalidOperationException) { } } };
         DockPanel.SetDock(header, Dock.Top);
         layout.Children.Add(header);
 

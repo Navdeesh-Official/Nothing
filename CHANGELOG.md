@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.1 — Settings, OAuth & Stability Fixes
+
+### Fixed
+- **Settings windows Alt+Tab, click-outside & minimize:** All 7 Settings windows (`AppSettingsWindow`, `ComputerUseSettingsWindow`, `ProviderSettingsWindow`, `MemorySettingsWindow`, `LocalAccessSettingsWindow`, `ImageSettingsWindow`, `ShortcutSettingsWindow`) now run non-topmost (`Topmost = false`), appear in the Windows taskbar and Alt+Tab switcher (`ShowInTaskbar = true`), support `CanMinimize` (plus dedicated Minimize buttons on Settings Hub and Computer Use Settings), and `MainWindow` temporarily clears `Topmost` while Settings are open so clicking outside or pressing Alt+Tab switches away cleanly.
+- **Connect ChatGPT stuck button & instant cancel:** Kept **Connect ChatGPT** clickable during browser sign-in by toggling it into **Cancel sign-in** (immediately cancels `HttpListener` and frees port `1455` on click, window close, or sign-out). Added closed-window and connection-test cancellation guards so closing Settings mid-flight never touches disposed controls.
+- **OAuth callback resilience:** Ignored browser side requests (such as `/favicon.ico`) inside `ChatGptSubscriptionAuth.SignInWithBrowserAsync` so they never abort login, released `HttpListener` cleanly in `finally`, and surfaced real OAuth `error_description` messages.
+- **ChatGPT live supported model list:** Updated `client_version` to `0.177.0`, filtered `ParseModelsPayload` to strictly listed & API-supported models (`visibility == "list"` and `supported_in_api != false`), sorted by `priority`, parsed `input_modalities` and `supported_reasoning_levels`, stopped mixing dead fallback slugs into live account dropdowns, updated fallback slugs to current Codex models (`gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`, `gpt-6-luna`), and dynamically synced **Default thinking** levels per selected model.
+- **Reliability & crash prevention:** Fixed unguarded `DragMove()` calls in `LocalAccessSettingsWindow`, `ImageSettingsWindow`, and `ShortcutSettingsWindow`; added `try/catch` to `async void ShowLocalAccessSettings()`; fixed `ProviderConfig.IsConfigured` returning `true` for unsigned `ChatGptSubscription` entries; excluded duplicate unsigned ChatGPT template from `ProviderSettingsWindow`; guarded `MainWindow` shutdown/menu callbacks against `_quitting`; switched `Reset CU memory` to `AppPaths.Discover().Data`; added 1-shot retry without `reasoning.summary` when a ChatGPT model returns HTTP 400 rejecting `summary`.
+
 ## 2.0.0 — Open-Source Desktop Release
 
 *Created end to end using **Gemini Helium in Antigravity** on **Extra High effort**. Testing and manual verification were performed manually, with all resulting improvements and fixes implemented by the AI.*

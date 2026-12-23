@@ -25,13 +25,13 @@ internal sealed class ShortcutSettingsWindow : Window
         Title = "Shortcut settings";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = ResizeMode.CanMinimize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         Foreground = Brush("Ink");
         FontFamily = (FontFamily)FindResource("UiFont");
-        ShowInTaskbar = false;
-        Topmost = owner.Topmost;
+        ShowInTaskbar = true;
+        Topmost = false;
         Width = Math.Min(540, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(610, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
@@ -44,7 +44,7 @@ internal sealed class ShortcutSettingsWindow : Window
         DockPanel.SetDock(close, Dock.Right);
         title.Children.Add(close);
         title.Children.Add(new TextBlock { Text = Title, FontWeight = FontWeights.SemiBold, FontSize = 23 });
-        title.MouseLeftButtonDown += (_, args) => { if (args.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        title.MouseLeftButtonDown += (_, args) => { if (args.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch (InvalidOperationException) { } } };
         header.Children.Add(title);
         header.Children.Add(new TextBlock
         {

@@ -70,16 +70,7 @@ public partial class MainWindow
     {
         if (_quitting || _alertOpen || _generation is not null) return;
         var window = new ImageSettingsWindow(this, _imageLibrary, CurrentImageSettings, _shortcuts[ShortcutAction.Dismiss]);
-        _alertOpen = true;
-        try
-        {
-            if (window.ShowDialog() == true) SetImageMode(true, window.Settings);
-        }
-        finally
-        {
-            _alertOpen = false;
-            if (IsVisible && !_quitting) _composer.FocusInput();
-        }
+        if (ShowSettingsDialog(window) == true) SetImageMode(true, window.Settings);
     }
 
     private Task<ImageReply> RenderImageAsync(Generation run, ImageReply job, ChatMessage prompt)

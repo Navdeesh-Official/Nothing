@@ -1458,14 +1458,34 @@ Run("ChatGptAuth.PkceJwtModelsAndRouting", () =>
     Assert(jwtEmail == "alex@example.com" && jwtPlan == "plus" && jwtAcct == "acct_abc" && jwtExp.HasValue,
         $"JWT metadata mismatch: email={jwtEmail}, plan={jwtPlan}, acct={jwtAcct}");
 
-    // Parse models payload
+    // Parse models payload: filters visibility!=list & supported_in_api==false, sorts by priority, reads modalities & reasoning levels
     ChatGptModelInfo[] parsedModels = ChatGptSubscriptionAuth.ParseModelsPayload(
-        """{"models":[{"slug":"gpt-5.4","display_name":"GPT-5.4","max_context_window":400000,"supported_reasoning_efforts":["none","low","medium","high","xhigh"]},{"slug":"gpt-5.4-mini","display_name":"GPT-5.4 Mini"}]}""");
-    Assert(parsedModels.Length == 2 && parsedModels[0].Slug == "gpt-5.4" && parsedModels[0].SupportedThinking.Contains(ThinkingLevel.XHigh),
-        "Failed to parse ChatGPT account models payload");
+        """{"models":[{"slug":"hidden-model","display_name":"Hidden","visibility":"hide","priority":0},{"slug":"no-api","display_name":"NoApi","visibility":"list","supported_in_api":false,"priority":0},{"slug":"gpt-6.3-astra","display_name":"GPT-6.3 Astra","visibility":"list","priority":2,"max_context_window":400000,"input_modalities":["text","image"],"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"xhigh"}]},{"slug":"gpt-6.2-sol","display_name":"GPT-6.2 Sol","visibility":"list","priority":1,"supported_reasoning_efforts":["none","low","medium","high","xhigh"]}]}""");
+    Assert(parsedModels.Length == 2 && parsedModels[0].Slug == "gpt-6.2-sol" && parsedModels[1].Slug == "gpt-6.3-astra" &&
+           parsedModels[1].SupportsVision && parsedModels[1].SupportedThinking.Contains(ThinkingLevel.XHigh) &&
+           !parsedModels[1].SupportedThinking.Contains(ThinkingLevel.Off),
+        $"Models filter/sort/parse mismatch: {string.Join(",", parsedModels.Select(m => m.Slug))}");
+
+    // FallbackModels must contain only valid Codex ChatGPT slugs (no retired/API-only o3/o4-mini)
+    Assert(!ChatGptSubscriptionAuth.FallbackModels.Any(m => m.Slug is "o3" or "o4-mini" or "gpt-5.1-codex-mini"),
+        "FallbackModels must not list unsupported API-only slugs");
+
+    // OAuth callback path ignores /favicon.ico & extracts clean error descriptions
+    Assert(ChatGptSubscriptionAuth.IsAuthCallbackPath("/auth/callback") &&
+           ChatGptSubscriptionAuth.IsAuthCallbackPath("/auth/callback/") &&
+           !ChatGptSubscriptionAuth.IsAuthCallbackPath("/favicon.ico"),
+        "OAuth callback path check failed");
+    Assert(ChatGptSubscriptionAuth.ExtractOAuthError("""{"error":"invalid_grant","error_description":"Code expired"}""") == "Code expired" &&
+           ChatGptSubscriptionAuth.ExtractOAuthError("""{"error":{"message":"Denied"}}""") == "Denied",
+        "OAuth error parser failed");
+
+    // Unauthenticated ChatGPT provider must report IsConfigured=false
+    ProviderConfig unsignedGpt = ProviderPresets.CreateFromPreset(ProviderPresets.All[0], ChatGptSubscriptionAuth.ProviderId);
+    Assert(!unsignedGpt.IsConfigured && unsignedGpt.MissingReason == "ChatGPT sign-in",
+        $"Unsigned ChatGPT config must not report configured! IsConfigured={unsignedGpt.IsConfigured} Missing='{unsignedGpt.MissingReason}'");
 
     // ProviderPreset & IsChatGptSubscription routing
-    ProviderConfig gptCfg = ProviderPresets.CreateFromPreset(ProviderPresets.All[0], ChatGptSubscriptionAuth.ProviderId) with { ProtectedApiKey = ProviderSecrets.Protect("tok_test") };
+    ProviderConfig gptCfg = unsignedGpt with { ProtectedApiKey = ProviderSecrets.Protect("tok_test") };
     Assert(ProviderPresets.IsChatGptSubscription(gptCfg) && !gptCfg.RequiresApiKey && gptCfg.IsConfigured, "ChatGPT subscription preset should not require API key");
 
     var q2b = new ModelSlot(2, "empero-ai/Qwen3.8-2B-Distill-GGUF", "Qwen3.8-2B-Q4_K_M.gguf", false, null, "Q4_K_M", 8192, 32768, null, null, 0);
@@ -1578,10 +1598,18 @@ Run("Settings.SimplifiedTabbedUiAndHub", () =>
                 "Missing default label position picker");
             Assert(FindVisualByAutoId<System.Windows.Controls.TextBox>(cuWin, "NothingCuArrowDuration") is null,
                 "Board arrow duration setting must be removed");
+            Assert(FindVisualByAutoId<System.Windows.Controls.Button>(cuWin, "NothingCuChatGptConnect") is { IsEnabled: true },
+                "Connect ChatGPT button must be present and enabled");
+            Assert(FindVisualByAutoId<System.Windows.Controls.ComboBox>(cuWin, "NothingCuCloudModel") is not null,
+                "Cloud model dropdown must have AutomationId NothingCuCloudModel");
+            Assert(!cuWin.Topmost && cuWin.ShowInTaskbar && cuWin.ResizeMode == ResizeMode.CanMinimize,
+                "ComputerUseSettingsWindow must be non-topmost, visible in taskbar/Alt+Tab, and minimizable");
             cuWin.Close();
 
-            var hub = new AppSettingsWindow(owner, dismiss, "ChatGPT (gpt-5.4-mini)", "Off · http://127.0.0.1:17870/v1",
-                false, _ => { }, "Cloud (gpt-5.4-mini)", "512×512 · 4 steps", "Alt+Space", memorySummary: "2 saved");
+            var hub = new AppSettingsWindow(owner, dismiss, "ChatGPT (gpt-6.2-sol)", "Off · http://127.0.0.1:17870/v1",
+                false, _ => { }, "Cloud (gpt-6.2-sol)", "512×512 · 4 steps", "Alt+Space", memorySummary: "2 saved");
+            Assert(!hub.Topmost && hub.ShowInTaskbar && hub.ResizeMode == ResizeMode.CanMinimize,
+                "AppSettingsWindow must be non-topmost, visible in taskbar/Alt+Tab, and minimizable");
             Assert(FindVisualByAutoId<System.Windows.Controls.Button>(hub, "NothingHubProviders") is not null, "Hub missing Providers button");
             Assert(FindVisualByAutoId<System.Windows.Controls.Button>(hub, "NothingHubComputerUse") is not null, "Hub missing Computer Use button");
             Assert(FindVisualByAutoId<System.Windows.Controls.Button>(hub, "NothingHubMemory") is not null, "Hub missing Memory button");
@@ -1589,12 +1617,16 @@ Run("Settings.SimplifiedTabbedUiAndHub", () =>
 
             ProviderConfig openaiCfg = ProviderPresets.CreateFromPreset(ProviderPresets.All[1]);
             var provWin = new ProviderSettingsWindow(owner, [openaiCfg], dismiss);
+            Assert(!provWin.Topmost && provWin.ShowInTaskbar && provWin.ResizeMode == ResizeMode.CanMinimize,
+                "ProviderSettingsWindow must be non-topmost, visible in taskbar/Alt+Tab, and minimizable");
             provWin.Show();
             provWin.Close();
 
             var memStore = new AppMemoryStore();
             memStore.AddOrUpdateEntry("Prefers concise answers", "preference", "user");
             var memWin = new MemorySettingsWindow(owner, memStore, true, dismiss);
+            Assert(!memWin.Topmost && memWin.ShowInTaskbar && memWin.ResizeMode == ResizeMode.CanMinimize,
+                "MemorySettingsWindow must be non-topmost, visible in taskbar/Alt+Tab, and minimizable");
             memWin.Show();
             Assert(FindVisualByAutoId<System.Windows.Controls.TextBox>(memWin, "NothingMemoryAddInput") is not null, "Memory window missing add input");
             memWin.Close();

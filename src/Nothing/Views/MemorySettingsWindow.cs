@@ -36,13 +36,13 @@ internal sealed class MemorySettingsWindow : Window
         Title = "Memory";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = ResizeMode.CanMinimize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         Foreground = Brush("Ink");
         FontFamily = (FontFamily)FindResource("UiFont");
-        ShowInTaskbar = false;
-        Topmost = owner.Topmost;
+        ShowInTaskbar = true;
+        Topmost = false;
         Width = Math.Min(560, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(600, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;

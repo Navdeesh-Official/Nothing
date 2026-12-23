@@ -45,13 +45,13 @@ internal sealed class AppSettingsWindow : Window
         Title = "Settings";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = ResizeMode.CanMinimize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         Foreground = Brush("Ink");
         FontFamily = (FontFamily)FindResource("UiFont");
-        ShowInTaskbar = false;
-        Topmost = owner.Topmost;
+        ShowInTaskbar = true;
+        Topmost = false;
         Width = Math.Min(560, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(590, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
@@ -65,6 +65,11 @@ internal sealed class AppSettingsWindow : Window
         close.Click += (_, _) => DialogResult = false;
         DockPanel.SetDock(close, Dock.Right);
         titleRow.Children.Add(close);
+        var minBtn = MakeButton("\uE921", "Minimize settings", "IconButton");
+        minBtn.Margin = new Thickness(0, 0, 2, 0);
+        minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        DockPanel.SetDock(minBtn, Dock.Right);
+        titleRow.Children.Add(minBtn);
         titleRow.Children.Add(new TextBlock { Text = "Settings", FontWeight = FontWeights.SemiBold, FontSize = 22 });
         titleRow.MouseLeftButtonDown += (_, args) =>
         {

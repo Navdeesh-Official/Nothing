@@ -57,7 +57,7 @@ public partial class MainWindow : Window
         _shortcuts = Shortcuts.Load(_state.Shortcuts);
         if (Shortcuts.Conflict(_shortcuts) is not null) _shortcuts = Shortcuts.Load();
         _engine = new(paths, _store, _computeGate);
-        _engine.ChatGptAuth.StateChanged += _ => Dispatcher.BeginInvoke(() => ReloadCatalog(warm: false));
+        _engine.ChatGptAuth.StateChanged += _ => Dispatcher.BeginInvoke(() => { if (!_quitting) ReloadCatalog(warm: false); });
         _store.SaveFailed += message => Dispatcher.BeginInvoke(() => SetNotice(message));
 
         InitializeComponent();
@@ -444,8 +444,9 @@ public partial class MainWindow : Window
                         if (loaded) return;
                         loaded = true;
                         var (ok, models, err) = await _engine.ListProviderModelsAsync(rp, CancellationToken.None);
-                        Dispatcher.Invoke(() =>
+                        _ = Dispatcher.BeginInvoke(() =>
                         {
+                            if (_quitting) return;
                             sub.Items.Clear();
                             if (!ok || models.Length == 0)
                             {
@@ -533,6 +534,25 @@ public partial class MainWindow : Window
         SetNotice($"Switched to {modelId}");
     }
 
+    private bool? ShowSettingsDialog(Window dialog, bool refocusComposer = true)
+    {
+        bool prevTopmost = Topmost;
+        _alertOpen = true;
+        // Drop MainWindow out of the topmost band so Settings never traps focus on Alt+Tab or click-outside!
+        Topmost = false;
+        dialog.Topmost = false;
+        dialog.ShowInTaskbar = true;
+        try { return dialog.ShowDialog(); }
+        finally
+        {
+            _alertOpen = false;
+            if (!_quitting)
+                Topmost = _compact ? true : prevTopmost;
+            if (refocusComposer && IsVisible && !_quitting)
+                _composer.FocusInput();
+        }
+    }
+
     private void ShowAppSettings()
     {
         if (_alertOpen || _quitting) return;
@@ -596,17 +616,10 @@ public partial class MainWindow : Window
             memorySummary);
 
         AppSettingsSection picked = AppSettingsSection.None;
-        _alertOpen = true;
-        try
-        {
-            if (dialog.ShowDialog() == true)
-                picked = dialog.SelectedSection;
-        }
-        finally
-        {
-            _alertOpen = false;
-            if (IsVisible && !_quitting && picked == AppSettingsSection.None) _composer.FocusInput();
-        }
+        if (ShowSettingsDialog(dialog, refocusComposer: false) == true)
+            picked = dialog.SelectedSection;
+        if (picked == AppSettingsSection.None && IsVisible && !_quitting)
+            _composer.FocusInput();
 
         switch (picked)
         {
@@ -636,13 +649,7 @@ public partial class MainWindow : Window
                 _state = _state with { MemoryDisabled = !enabled };
                 _store.Save(_state);
             });
-        _alertOpen = true;
-        try { dialog.ShowDialog(); }
-        finally
-        {
-            _alertOpen = false;
-            if (IsVisible && !_quitting) _composer.FocusInput();
-        }
+        ShowSettingsDialog(dialog);
     }
 
     private ModelSlot[]? EditProvidersModal(Window owner)
@@ -661,11 +668,14 @@ public partial class MainWindow : Window
     private void ShowProviderSettings()
     {
         if (_alertOpen || _quitting) return;
+        bool prevTopmost = Topmost;
         _alertOpen = true;
+        Topmost = false;
         try { EditProvidersModal(this); }
         finally
         {
             _alertOpen = false;
+            if (!_quitting) Topmost = _compact ? true : prevTopmost;
             if (IsVisible && !_quitting) _composer.FocusInput();
         }
     }

@@ -812,7 +812,7 @@ internal sealed class RemoteProviderClient : IDisposable
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
             req.Headers.TryAddWithoutValidation("originator", ChatGptSubscriptionAuth.Originator);
-            req.Headers.TryAddWithoutValidation("User-Agent", "Nothing/1.0");
+            req.Headers.TryAddWithoutValidation("User-Agent", $"codex_cli_rs/{ChatGptSubscriptionAuth.ClientVersion}");
             if (!string.IsNullOrWhiteSpace(accountId))
                 req.Headers.TryAddWithoutValidation("ChatGPT-Account-Id", accountId);
             req.Content = JsonContent.Create(body, options: JsonOpts);
@@ -826,6 +826,14 @@ internal sealed class RemoteProviderClient : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 string err = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                // Some ChatGPT subscription models reject reasoning.summary; retry once without summary before failing!
+                if ((int)response.StatusCode == 400 && attempt == 0 &&
+                    err.Contains("summary", StringComparison.OrdinalIgnoreCase) &&
+                    body.TryGetValue("reasoning", out object? rObj) &&
+                    rObj is Dictionary<string, object> rDict && rDict.Remove("summary"))
+                {
+                    continue;
+                }
                 throw BuildRemoteError("ChatGPT", (int)response.StatusCode, err, token);
             }
 

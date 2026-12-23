@@ -67,22 +67,13 @@ public partial class MainWindow
             skills: _computerUse?.Skills,
             openMemory: () => { deferred = ShowMemorySettings; dialog!.DialogResult = false; },
             chatGptAuth: _engine.ChatGptAuth);
-        _alertOpen = true;
-        try
+        if (ShowSettingsDialog(dialog, refocusComposer: deferred is null) == true)
         {
-            if (dialog.ShowDialog() == true)
-            {
-                _state = _state with { ComputerUse = dialog.Settings };
-                _store.Save(_state);
-                _engine.ChatGptAuth.UpdateSelection(dialog.Settings.CloudModel, dialog.Settings.CloudThinkingLevel);
-                ReloadCatalog(warm: false);
-                _computerUse?.UpdateSettings(dialog.Settings);
-            }
-        }
-        finally
-        {
-            _alertOpen = false;
-            if (deferred is null && IsVisible && !_quitting) _composer.FocusInput();
+            _state = _state with { ComputerUse = dialog.Settings };
+            _store.Save(_state);
+            _engine.ChatGptAuth.UpdateSelection(dialog.Settings.CloudModel, dialog.Settings.CloudThinkingLevel);
+            ReloadCatalog(warm: false);
+            _computerUse?.UpdateSettings(dialog.Settings);
         }
         deferred?.Invoke();
     }
@@ -224,15 +215,9 @@ public partial class MainWindow
     {
         if (_alertOpen || _quitting) return;
         var dialog = new ShortcutSettingsWindow(this, _shortcuts, _hotkeys, UpdateShortcuts);
-        _alertOpen = true;
         _hotkeys.Recorder = keys => { if (dialog.IsActive) dialog.Record(keys); };
-        try { dialog.ShowDialog(); }
-        finally
-        {
-            _hotkeys.Recorder = null;
-            _alertOpen = false;
-            if (IsVisible && !_quitting) _composer.FocusInput();
-        }
+        try { ShowSettingsDialog(dialog); }
+        finally { _hotkeys.Recorder = null; }
     }
 
     private string? UpdateShortcuts(Dictionary<ShortcutAction, Shortcut> bindings)

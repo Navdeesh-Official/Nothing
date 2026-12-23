@@ -52,13 +52,13 @@ internal sealed class ProviderSettingsWindow : Window
         Title = "AI Models & Providers";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = ResizeMode.CanMinimize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         Foreground = Brush("Ink");
         FontFamily = (FontFamily)FindResource("UiFont");
-        ShowInTaskbar = false;
-        Topmost = owner.Topmost;
+        ShowInTaskbar = true;
+        Topmost = false;
         Width = Math.Min(780, SystemParameters.WorkArea.Width - 28);
         Height = Math.Min(650, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
@@ -234,7 +234,9 @@ internal sealed class ProviderSettingsWindow : Window
         _presetCombo = new ComboBox
         {
             Style = Theme("FieldCombo"),
-            ItemsSource = ProviderPresets.All.Select(p => new Option<ProviderPreset>(p, p.Label)).ToArray(),
+            ItemsSource = ProviderPresets.All
+                .Where(p => p.EndpointType != ProviderEndpointType.ChatGptSubscription)
+                .Select(p => new Option<ProviderPreset>(p, p.Label)).ToArray(),
         };
         AutomationProperties.SetName(_presetCombo, "Provider preset");
         var applyPresetBtn = MakeButton("Apply template", "Apply selected preset", "ActionButton");
@@ -328,7 +330,7 @@ internal sealed class ProviderSettingsWindow : Window
     private void OpenAddProviderMenu()
     {
         var menu = new ContextMenu { PlacementTarget = _addBtn, Placement = PlacementMode.Top, MinWidth = 240 };
-        foreach (ProviderPreset preset in ProviderPresets.All)
+        foreach (ProviderPreset preset in ProviderPresets.All.Where(p => p.EndpointType != ProviderEndpointType.ChatGptSubscription))
         {
             ProviderPreset chosen = preset;
             var item = new MenuItem { Header = preset.Label };

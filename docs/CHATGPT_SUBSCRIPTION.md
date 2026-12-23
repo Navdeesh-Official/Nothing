@@ -25,9 +25,10 @@ If you already signed in locally using the OpenAI Codex CLI (`~/.codex/auth.json
 
 ## Model & Thinking Level Selection
 
-- Available models are fetched live from `https://chatgpt.com/backend-api/codex/models` (with a built-in fallback list including `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.3-codex`, `gpt-5.2-codex`, `gpt-5.2`, `gpt-5.1-codex-mini`, `o4-mini`, and `o3`).
-- The combo box is **editable**, so you can also enter any new model slug released on your account.
-- **Default thinking** maps directly to reasoning effort (`Off` for fastest interactive Computer Use, `Medium`/`High`/`XHigh` for complex multi-step planning).
+- Available models are fetched **live directly from your ChatGPT account** via `https://chatgpt.com/backend-api/codex/models?client_version=0.177.0`, strictly filtered to listed & supported models (`visibility == "list"` and `supported_in_api != false`) and sorted by priority.
+- Only models actually supported by your ChatGPT account appear in the dropdown (if the catalog endpoint is unreachable offline, Nothing falls back to current Codex slugs: `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`, `gpt-6-luna`).
+- **Default thinking** dynamically adapts to the reasoning levels supported by the model you pick (`Off` for fastest interactive Computer Use, `Low`–`XHigh` for deeper planning).
+- Click **Cancel sign-in** at any time while waiting for the browser OAuth callback to cancel immediately and free port `1455`.
 
 ## Offline Fallback
 

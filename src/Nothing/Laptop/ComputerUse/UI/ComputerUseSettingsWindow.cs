@@ -49,7 +49,11 @@ internal sealed class ComputerUseSettingsWindow : Window
     private readonly ChatGptSubscriptionAuth? _chatGptAuth;
     private string _executionMode;
     private bool _loadingCloudControls;
+    private bool _isSigningIn;
+    private bool _isClosed;
+    private ChatGptModelInfo[] _loadedModelInfos = [];
     private CancellationTokenSource? _signInCts;
+    private CancellationTokenSource? _testCts;
 
     private readonly RoutineStore? _routines;
     private readonly McpConnectorClient? _mcpClient;
@@ -91,13 +95,13 @@ internal sealed class ComputerUseSettingsWindow : Window
         Title = "Computer Use";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = ResizeMode.CanMinimize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         Foreground = Brush("Ink");
         FontFamily = (FontFamily)FindResource("UiFont");
-        ShowInTaskbar = false;
-        Topmost = owner.Topmost;
+        ShowInTaskbar = true;
+        Topmost = false;
         Width = Math.Min(610, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(640, SystemParameters.WorkArea.Height - 24);
         UseLayoutRounding = true;
@@ -111,6 +115,11 @@ internal sealed class ComputerUseSettingsWindow : Window
         close.Click += (_, _) => DialogResult = false;
         DockPanel.SetDock(close, Dock.Right);
         titleRow.Children.Add(close);
+        var minBtn = MakeButton("\uE921", "Minimize Computer Use settings", "IconButton");
+        minBtn.Margin = new Thickness(0, 0, 2, 0);
+        minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        DockPanel.SetDock(minBtn, Dock.Right);
+        titleRow.Children.Add(minBtn);
         titleRow.Children.Add(new TextBlock { Text = Title, FontWeight = FontWeights.SemiBold, FontSize = 22 });
         titleRow.MouseLeftButtonDown += (_, args) =>
         {
@@ -227,7 +236,10 @@ internal sealed class ComputerUseSettingsWindow : Window
         AutomationProperties.SetAutomationId(_signOutChatGptBtn, "NothingCuChatGptSignOut");
         _signOutChatGptBtn.Click += (_, _) =>
         {
+            _signInCts?.Cancel();
+            _testCts?.Cancel();
             _chatGptAuth?.SignOut();
+            ResetConnectButton();
             UpdateModelStatus();
         };
 
@@ -265,6 +277,10 @@ internal sealed class ComputerUseSettingsWindow : Window
         };
         AutomationProperties.SetName(_cloudModelCombo, "ChatGPT cloud model");
         AutomationProperties.SetAutomationId(_cloudModelCombo, "NothingCuCloudModel");
+        _cloudModelCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_loadingCloudControls) SyncThinkingLevelsForSelectedModel();
+        };
 
         _refreshModelsBtn = MakeButton("Refresh", "Load models from your ChatGPT account", "ActionButton");
         _refreshModelsBtn.Margin = new Thickness(6, 0, 0, 0);
@@ -447,7 +463,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             if (MessageBox.Show(this, "Clear saved Computer Use session context?", "Reset Memory",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
-                string dataDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "Data");
+                string dataDir = AppPaths.Discover().Data;
                 try
                 {
                     string legacyMem = Path.Combine(dataDir, "cu-memory.json");
@@ -540,8 +556,13 @@ internal sealed class ComputerUseSettingsWindow : Window
         };
         Closed += (_, _) =>
         {
+            _isClosed = true;
             _signInCts?.Cancel();
             _signInCts?.Dispose();
+            _signInCts = null;
+            _testCts?.Cancel();
+            _testCts?.Dispose();
+            _testCts = null;
             _tester.Dispose();
         };
 
@@ -577,33 +598,75 @@ internal sealed class ComputerUseSettingsWindow : Window
         return new ControlTemplate(typeof(Button)) { VisualTree = border };
     }
 
-    private void PopulateCloudModelOptions(string selectedSlug, string[]? extraSlugs)
+    private void PopulateCloudModelOptions(string selectedSlug, string[]? extraSlugs, ChatGptModelInfo[]? liveInfos = null)
     {
         _loadingCloudControls = true;
         try
         {
+            if (liveInfos is { Length: > 0 })
+                _loadedModelInfos = liveInfos;
+
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var list = new List<string>();
-            if (!string.IsNullOrWhiteSpace(selectedSlug) && seen.Add(selectedSlug.Trim()))
-                list.Add(selectedSlug.Trim());
-            if (extraSlugs is not null)
+            // Prefer ONLY verified models returned by the user's own ChatGPT account; never mix in dead fallback slugs!
+            if (extraSlugs is { Length: > 0 })
+            {
                 foreach (string s in extraSlugs)
                     if (!string.IsNullOrWhiteSpace(s) && seen.Add(s.Trim()))
                         list.Add(s.Trim());
-            foreach (ChatGptModelInfo info in ChatGptSubscriptionAuth.FallbackModels)
-                if (seen.Add(info.Slug))
-                    list.Add(info.Slug);
+            }
+            else
+            {
+                foreach (ChatGptModelInfo info in ChatGptSubscriptionAuth.FallbackModels)
+                    if (seen.Add(info.Slug))
+                        list.Add(info.Slug);
+            }
 
             _cloudModelCombo.ItemsSource = list;
-            _cloudModelCombo.Text = string.IsNullOrWhiteSpace(selectedSlug) ? ChatGptSubscriptionAuth.DefaultModel : selectedSlug.Trim();
+            string pick = !string.IsNullOrWhiteSpace(selectedSlug) && list.Any(s => string.Equals(s, selectedSlug.Trim(), StringComparison.OrdinalIgnoreCase))
+                ? selectedSlug.Trim()
+                : list.FirstOrDefault() ?? ChatGptSubscriptionAuth.DefaultModel;
+            _cloudModelCombo.Text = pick;
         }
         finally { _loadingCloudControls = false; }
+        SyncThinkingLevelsForSelectedModel();
+    }
+
+    private void SyncThinkingLevelsForSelectedModel()
+    {
+        string slug = CurrentSelectedCloudModel();
+        ChatGptModelInfo? info = _loadedModelInfos.FirstOrDefault(m => string.Equals(m.Slug, slug, StringComparison.OrdinalIgnoreCase))
+            ?? ChatGptSubscriptionAuth.FallbackModels.FirstOrDefault(m => string.Equals(m.Slug, slug, StringComparison.OrdinalIgnoreCase));
+        ThinkingLevel[] supported = info?.SupportedThinking is { Length: > 0 } s
+            ? s
+            : [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh];
+        ThinkingLevel currentPick = (_cloudThinkingCombo.SelectedItem as Option<ThinkingLevel>)?.Value ?? Settings.CloudThinkingLevel;
+        _cloudThinkingCombo.ItemsSource = supported.Select(l => new Option<ThinkingLevel>(l, l switch
+        {
+            ThinkingLevel.Off => "Off (fastest)",
+            ThinkingLevel.Low => "Low",
+            ThinkingLevel.Medium => "Medium (balanced)",
+            ThinkingLevel.High => "High (deep)",
+            ThinkingLevel.XHigh => "XHigh (maximum)",
+            _ => l.ToString(),
+        })).ToArray();
+        ThinkingLevel chosen = supported.Contains(currentPick) ? currentPick : supported[0];
+        SelectOption(_cloudThinkingCombo, chosen);
     }
 
     private string CurrentSelectedCloudModel()
     {
         string raw = (_cloudModelCombo.Text ?? "").Trim();
         return string.IsNullOrWhiteSpace(raw) ? (_chatGptAuth?.Current.SelectedModel ?? ChatGptSubscriptionAuth.DefaultModel) : raw;
+    }
+
+    private void ResetConnectButton()
+    {
+        _isSigningIn = false;
+        _connectChatGptBtn.Content = "Connect ChatGPT";
+        _connectChatGptBtn.IsEnabled = true;
+        AutomationProperties.SetName(_connectChatGptBtn, "Sign in directly with your ChatGPT account");
+        _importCodexBtn.IsEnabled = true;
     }
 
     private async Task ConnectChatGptAsync()
@@ -613,31 +676,55 @@ internal sealed class ComputerUseSettingsWindow : Window
             _endpointStatus.Text = "ChatGPT authentication service unavailable in this preview.";
             return;
         }
+        // Clicking while sign-in is pending cancels cleanly and resets the UI immediately!
+        if (_isSigningIn)
+        {
+            _endpointStatus.Text = "Canceling sign-in…";
+            _signInCts?.Cancel();
+            ResetConnectButton();
+            _endpointStatus.Text = "Sign-in canceled. Click Connect ChatGPT to try again.";
+            return;
+        }
+
         _signInCts?.Cancel();
         _signInCts?.Dispose();
-        _signInCts = new CancellationTokenSource();
-        _connectChatGptBtn.IsEnabled = false;
+        var cts = new CancellationTokenSource();
+        _signInCts = cts;
+        _isSigningIn = true;
+        _connectChatGptBtn.Content = "Cancel sign-in";
+        _connectChatGptBtn.IsEnabled = true;
+        AutomationProperties.SetName(_connectChatGptBtn, "Cancel pending ChatGPT sign-in");
         _importCodexBtn.IsEnabled = false;
         try
         {
             var (ok, msg) = await _chatGptAuth.SignInWithBrowserAsync(
-                s => Dispatcher.BeginInvoke(() => _endpointStatus.Text = s),
-                _signInCts.Token);
+                s =>
+                {
+                    if (!_isClosed)
+                        Dispatcher.BeginInvoke(() => { if (!_isClosed && _isSigningIn) _endpointStatus.Text = s; });
+                },
+                cts.Token);
+            if (_isClosed) return;
             _endpointStatus.Text = msg;
             if (ok)
             {
+                ResetConnectButton();
                 UpdateModelStatus();
                 await RefreshChatGptModelsAsync();
             }
         }
         catch (Exception ex)
         {
-            _endpointStatus.Text = $"Sign-in error: {ex.Message}";
+            if (!_isClosed) _endpointStatus.Text = $"Sign-in error: {ex.Message}";
         }
         finally
         {
-            _connectChatGptBtn.IsEnabled = true;
-            _importCodexBtn.IsEnabled = true;
+            if (ReferenceEquals(_signInCts, cts))
+            {
+                _signInCts = null;
+                cts.Dispose();
+                if (!_isClosed) ResetConnectButton();
+            }
         }
     }
 
@@ -655,24 +742,32 @@ internal sealed class ComputerUseSettingsWindow : Window
 
     private async Task RefreshChatGptModelsAsync()
     {
-        if (_chatGptAuth is null || !_chatGptAuth.Current.IsSignedIn) return;
+        if (_isClosed || _chatGptAuth is null || !_chatGptAuth.Current.IsSignedIn) return;
         string keep = CurrentSelectedCloudModel();
         _refreshModelsBtn.IsEnabled = false;
         _endpointStatus.Text = "Loading models from your ChatGPT account…";
         try
         {
             var (ok, models, note) = await _chatGptAuth.FetchAvailableModelsAsync();
-            PopulateCloudModelOptions(keep, models.Select(m => m.Slug).ToArray());
+            if (_isClosed) return;
+            PopulateCloudModelOptions(keep, models.Select(m => m.Slug).ToArray(), liveInfos: models);
             _endpointStatus.Text = note ?? (ok ? "Models updated." : "Using recommended models.");
         }
-        finally { _refreshModelsBtn.IsEnabled = true; }
+        catch (Exception ex)
+        {
+            if (!_isClosed) _endpointStatus.Text = $"Could not refresh models: {ex.Message}";
+        }
+        finally
+        {
+            if (!_isClosed) _refreshModelsBtn.IsEnabled = true;
+        }
     }
 
     private async Task TestActiveEndpointAsync()
     {
-        if (_chatGptAuth is null || !_chatGptAuth.Current.IsSignedIn)
+        if (_isClosed || _chatGptAuth is null || !_chatGptAuth.Current.IsSignedIn)
         {
-            _endpointStatus.Text = "Connect your ChatGPT account first.";
+            if (!_isClosed) _endpointStatus.Text = "Connect your ChatGPT account first.";
             return;
         }
         string chosenModel = CurrentSelectedCloudModel();
@@ -683,16 +778,36 @@ internal sealed class ComputerUseSettingsWindow : Window
             _endpointStatus.Text = "Connect your ChatGPT account first.";
             return;
         }
+        _testCts?.Cancel();
+        _testCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _testCts = cts;
         target = target with { Model = chosenModel };
         _tester.SubscriptionAuth = _chatGptAuth;
         _testEndpointBtn.IsEnabled = false;
         _endpointStatus.Text = $"Testing {chosenModel}…";
         try
         {
-            var (ok, msg, _) = await _tester.TestConnectionAsync(target, "", chosenThink, CancellationToken.None);
-            _endpointStatus.Text = ok ? $"Connected · {msg}" : msg;
+            var (ok, msg, _) = await _tester.TestConnectionAsync(target, "", chosenThink, cts.Token);
+            if (!_isClosed) _endpointStatus.Text = ok ? $"Connected · {msg}" : msg;
         }
-        finally { _testEndpointBtn.IsEnabled = true; }
+        catch (OperationCanceledException)
+        {
+            if (!_isClosed) _endpointStatus.Text = "Connection test canceled.";
+        }
+        catch (Exception ex)
+        {
+            if (!_isClosed) _endpointStatus.Text = $"Test failed: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_testCts, cts))
+            {
+                _testCts = null;
+                cts.Dispose();
+                if (!_isClosed) _testEndpointBtn.IsEnabled = true;
+            }
+        }
     }
 
     private void UpdateModelStatus()
