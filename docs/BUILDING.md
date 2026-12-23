@@ -1,0 +1,69 @@
+# Building & Running from Source
+
+## Prerequisites
+
+- **OS:** 64-bit Windows 10 (build 19041+) or Windows 11
+- **.NET SDK:** .NET 10 SDK (`10.0.x`)
+- **Optional (for full install script with native launcher + engines):**
+  - Python 3.11+
+  - Visual Studio 2022+ C++ Build Tools + Windows 10/11 SDK
+  - `curl.exe` (included in Windows 10/11)
+- **Optional (for offline webcam hand-shape fallback in RPS):**
+  - Python `opencv-python` and `numpy` (`pip install opencv-python numpy`)
+
+## Quick Build & Run Tests
+
+```powershell
+git clone https://github.com/Navdeesh-Official/Nothing.git
+cd Nothing
+
+# Run the full Computer Use & desktop regression suite
+dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.csproj -c Release
+
+# Publish self-contained Windows x64 desktop build
+dotnet publish src/Nothing/Nothing.csproj -c Release -r win-x64 --self-contained true -o out/win-x64 -p:DebugType=None -p:DebugSymbols=false
+```
+
+*(For Windows ARM64, replace `-r win-x64` with `-r win-arm64`.)*
+
+## Full Desktop Installer Script (with Engines & Launcher)
+
+To download pinned `llama.cpp`, VC++ runtime DLLs, `stable-diffusion.cpp` (for local image generation), compile the native Win32 launcher (`src/Launcher`), and install **Nothing** into `%LOCALAPPDATA%\Programs\Nothing` with a Start Menu shortcut:
+
+```powershell
+python tools/package.py install
+```
+
+### Adding Local GGUF Models
+
+Nothing does not commit model weights to Git. Place your preferred `.gguf` models (and `mmproj` projectors for vision models) inside `Models/` and register them in `Models/models.json`. See [CUSTOMIZATION.md](CUSTOMIZATION.md#6-local-gguf-models-modelsmodelsjson).
+
+Or skip local models entirely and connect your **ChatGPT subscription** (or any API key / Ollama / LM Studio instance) straight from Settings!
+
+## Project Structure
+
+```text
+Nothing/
+├── src/
+│   ├── Launcher/                # Lightweight native Win32 launcher (Nothing.exe)
+│   └── Nothing/                 # Full .NET 10 WPF desktop application
+│       ├── Data/                # ChatStore, AppMemoryStore, persistence
+│       ├── Local/               # InferenceEngine, ChatGptSubscriptionAuth, RemoteProviderClient, SystemHardwareInfo, LocalServer
+│       ├── Platform/            # Global hotkeys, desktop capture, shortcuts
+│       ├── Views/               # MainWindow, Overlay, Composer, Settings Hub, Provider & Memory windows
+│       └── Laptop/              # Computer Use (Agent, Grounding, Execution, Voice, Realtime, UI), Diffusion, Office, Tray
+├── tests/
+│   └── Nothing.ComputerUse.Tests/
+├── tools/
+│   ├── package.py               # Fetches pinned engines & installs full desktop app
+│   └── register-laptop.ps1      # Creates Start Menu shortcut
+├── assets/
+│   ├── downloads.json           # Pinned SHA-verified runtime URLs
+│   └── licenses/                # Third-party license notices
+├── docs/                        # Guides & real screenshots (docs/assets/)
+└── .github/                     # Issue templates & PR template
+
+## Enabling GitHub Actions CI
+
+A ready-to-use Windows build & test workflow is included at [`docs/ci-build-and-test.yml`](ci-build-and-test.yml). Copy it to `.github/workflows/build-and-test.yml` to enable automated CI on every push and pull request.
+```

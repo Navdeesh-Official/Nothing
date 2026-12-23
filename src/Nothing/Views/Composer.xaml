@@ -1,0 +1,98 @@
+<UserControl x:Class="Nothing.Composer"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border x:Name="Shell" CornerRadius="11" BorderBrush="{StaticResource Line}" BorderThickness="1"
+            Background="{StaticResource Panel}" Padding="11,8,8,7">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border x:Name="EditBar" Background="{StaticResource Raised}" CornerRadius="6" Padding="8,3"
+                    Margin="0,0,0,5" Visibility="Collapsed">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="Cancel" Style="{StaticResource ActionButton}" MinHeight="23"
+                            AutomationProperties.Name="Cancel editing" Click="CancelEditClick" />
+                    <TextBlock Text="Editing a prompt · Sends as a new chat" Style="{StaticResource MutedText}" />
+                </DockPanel>
+            </Border>
+            <ScrollViewer Grid.Row="1" x:Name="AttachmentScroll" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Disabled" Margin="2,2,1,5" Visibility="Collapsed">
+                <StackPanel x:Name="AttachmentStrip" Orientation="Horizontal" />
+            </ScrollViewer>
+            <Grid Grid.Row="2" Margin="1,2,2,2">
+                <TextBox x:Name="Prompt" Style="{StaticResource PromptStyle}" MinHeight="40" MaxHeight="146"
+                         AcceptsReturn="False"
+                         Padding="4,2,5,3" AutomationProperties.Name="Prompt" AutomationProperties.AutomationId="NothingPrompt"
+                         TextChanged="PromptChanged" />
+                <TextBlock x:Name="Placeholder" Text="Ask anything…" FontSize="16" Foreground="{StaticResource Muted}"
+                           VerticalAlignment="Top" IsHitTestVisible="False" AutomationProperties.AutomationId="NothingPlaceholder">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                            <Setter Property="Margin" Value="4,2,6,0" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=Prompt}" Value="True">
+                                    <Setter Property="Margin" Value="13,2,6,0" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="CaptureButton" Grid.Column="0" Content="&#xE722;" Style="{StaticResource IconButton}"
+                        AutomationProperties.Name="Capture screen" Click="CaptureClick" />
+                <Button x:Name="FileButton" Grid.Column="1" Content="&#xE723;" Style="{StaticResource IconButton}"
+                        AutomationProperties.Name="Attach images" AutomationProperties.AutomationId="NothingAttachFiles"
+                        ToolTip="Attach images" Click="FileClick" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ContentControl x:Name="ToolButtons" />
+                    <ToggleButton x:Name="ThinkingButton" Style="{StaticResource ToolToggle}" Content="&#xEA80;"
+                                  AutomationProperties.Name="Thinking mode" AutomationProperties.AutomationId="NothingThinkingMode" />
+                    <ContentControl x:Name="ImageButtons" />
+                </StackPanel>
+                <Button x:Name="ModelButton" Grid.Column="3" Style="{StaticResource ActionButton}" Margin="5,0,0,0"
+                        Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" MinHeight="27"
+                        HorizontalAlignment="Left" MaxWidth="220" AutomationProperties.Name="Choose model"
+                        ToolTip="Choose a model" Click="ModelClick">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Slot" Style="{StaticResource KeyText}" Foreground="{StaticResource Accent}" Margin="0,0,7,0" />
+                        <TextBlock x:Name="ModelName" Grid.Column="1" Text="No model" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Style="{StaticResource Glyph}" FontSize="9" Text="&#xE70D;" Margin="9,0,0,0" />
+                    </Grid>
+                </Button>
+                <TextBlock Grid.Column="4" x:Name="LineHint" Text="Shift+Enter ↵" Style="{StaticResource KeyText}"
+                           Margin="8,0,12,0" />
+                <Button x:Name="Send" Grid.Column="5" Style="{StaticResource PrimaryButton}" Click="SendClick"
+                        ToolTip="Send (Enter)" AutomationProperties.Name="Send prompt" AutomationProperties.AutomationId="NothingSend">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="SendLabel" Text="Send" Foreground="{StaticResource AccentInk}" FontWeight="SemiBold" />
+                        <TextBlock Text="&#xE724;" Style="{StaticResource Glyph}" Foreground="{StaticResource AccentInk}"
+                                   FontSize="11" Margin="8,0,0,0" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="Stop" Grid.Column="5" Style="{StaticResource PrimaryButton}" Click="StopClick" Visibility="Collapsed"
+                        ToolTip="Stop generation (Ctrl+.)" AutomationProperties.Name="Stop generation" AutomationProperties.AutomationId="NothingStop">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Stop" Foreground="{StaticResource AccentInk}" FontWeight="SemiBold" />
+                        <TextBlock Text="&#xE71A;" Style="{StaticResource Glyph}" Foreground="{StaticResource AccentInk}"
+                                   FontSize="10" Margin="8,0,0,0" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

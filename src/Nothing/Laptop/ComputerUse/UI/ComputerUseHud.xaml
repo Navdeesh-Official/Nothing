@@ -1,0 +1,405 @@
+<Window x:Class="Nothing.ComputerUse.ComputerUseHud"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Nothing Live Capsule"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        Width="548" SizeToContent="Height"
+        FontFamily="{StaticResource UiFont}" FontSize="12.5" Foreground="{StaticResource Ink}"
+        UseLayoutRounding="True" PreviewKeyDown="HudKeyDown" MouseRightButtonUp="CapsuleContextMenu">
+    <Window.Resources>
+        <Style x:Key="OrbIconButton" TargetType="Button">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#D8D8DC" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="14">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#24FFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#36FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PillMicroIconButton" TargetType="Button">
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#DCDCE4" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="11">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#26FFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#3AFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CapsulePillBtn" TargetType="Button">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Background" Value="#1E1E22" />
+            <Setter Property="BorderBrush" Value="#383840" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#F0F0F4" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Pill" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="13" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="#2E2E36" />
+                                <Setter TargetName="Pill" Property="BorderBrush" Value="#54545E" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="WaveBar" TargetType="Border">
+            <Setter Property="Width" Value="2.2" />
+            <Setter Property="Height" Value="4" />
+            <Setter Property="CornerRadius" Value="1.1" />
+            <Setter Property="Margin" Value="1.1,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="#F5F5F7" />
+        </Style>
+    </Window.Resources>
+
+    <!-- Zero DropShadowEffect shader passes: crisp layered monochrome geometry keeps DWM silky-smooth -->
+    <Grid x:Name="RootFrame" Margin="4">
+        <StackPanel>
+            <!-- MODE A: Dark-theme Skydive-style floating Orb + tucked obsidian glass micro-pill -->
+            <StackPanel x:Name="SkydiveOrbDock" Visibility="Collapsed" HorizontalAlignment="Center"
+                        Background="Transparent" MouseLeftButtonDown="DragOrb">
+                <!-- Luminous dark obsidian monochrome aperture orb -->
+                <Grid x:Name="SkydiveOrbHost" Width="54" Height="54" HorizontalAlignment="Center"
+                      Cursor="SizeAll" RenderTransformOrigin="0.5,0.5"
+                      ToolTip="Drag to move · Double-click to mute/toggle · Right-click for options">
+                    <Grid.RenderTransform>
+                        <ScaleTransform x:Name="OrbScale" ScaleX="1" ScaleY="1" />
+                    </Grid.RenderTransform>
+                    <!-- Soft translucent outer state glow (zero shader blur!) -->
+                    <Ellipse x:Name="OrbOuterHalo" Width="54" Height="54" Opacity="0.38">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush>
+                                <GradientStop x:Name="OrbHaloInner" Color="#AAE4EEFF" Offset="0.0" />
+                                <GradientStop x:Name="OrbHaloMid" Color="#448EA8D8" Offset="0.58" />
+                                <GradientStop Color="#00000000" Offset="1.0" />
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <!-- Layered dark-slate glass petal ring A -->
+                    <Grid Width="42" Height="42" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <RotateTransform x:Name="OrbPetalRotA" Angle="0" />
+                        </Grid.RenderTransform>
+                        <Ellipse Width="35" Height="40" Fill="#A8181A22" Stroke="#38FFFFFF" StrokeThickness="0.7" />
+                        <Ellipse Width="40" Height="35" Fill="#88242834" Stroke="#28FFFFFF" StrokeThickness="0.6" />
+                    </Grid>
+                    <!-- Layered frosted graphite petal ring B -->
+                    <Grid Width="36" Height="36" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <RotateTransform x:Name="OrbPetalRotB" Angle="45" />
+                        </Grid.RenderTransform>
+                        <Ellipse Width="30" Height="35" Fill="#BA12141B" Stroke="#52FFFFFF" StrokeThickness="0.7" />
+                        <Ellipse Width="35" Height="30" Fill="#9A202430" Stroke="#36FFFFFF" StrokeThickness="0.6" />
+                    </Grid>
+                    <!-- Rich obsidian core sphere with luminous rim -->
+                    <Ellipse x:Name="OrbCoreSphere" Width="28" Height="28" Stroke="#D0F5F5F7" StrokeThickness="1.05">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush GradientOrigin="0.34,0.28" Center="0.5,0.5" RadiusX="0.62" RadiusY="0.62">
+                                <GradientStop x:Name="OrbCoreTop" Color="#FF383E4D" Offset="0.0" />
+                                <GradientStop x:Name="OrbCoreMid" Color="#FF191C24" Offset="0.56" />
+                                <GradientStop x:Name="OrbCoreEdge" Color="#FF08090C" Offset="1.0" />
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <!-- Crisp sculpted luminous monochrome cursor emblem matching AiCursorWindow -->
+                    <Path x:Name="OrbCoreGlyph"
+                          Data="M 1.4,0.8 C 0.8,0.4 0.1,0.9 0.2,1.6 L 2.2,11.6 C 2.4,12.4 3.4,12.6 3.9,12.0 L 6.3,9.0 C 6.6,8.7 7.0,8.5 7.5,8.5 L 11.2,8.1 C 12.0,8.0 12.3,7.0 11.6,6.5 Z"
+                          Fill="#F5F5F7" Stroke="#44000000" StrokeThickness="0.5"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Margin="2,1,0,0" />
+                </Grid>
+
+                <!-- Tucked dark obsidian glass micro-pill right beneath the orb -->
+                <Border x:Name="SkydivePill" Margin="0,-7,0,0" Height="30" HorizontalAlignment="Center"
+                        CornerRadius="15" Background="#F40D0D11" BorderBrush="#38FFFFFF" BorderThickness="1"
+                        Padding="10,0,4,0" MaxWidth="370">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel x:Name="WaveformPanel" Orientation="Horizontal" VerticalAlignment="Center"
+                                    Margin="0,0,8,0" Visibility="Collapsed" Height="16">
+                            <Border x:Name="Wave1" Style="{StaticResource WaveBar}" />
+                            <Border x:Name="Wave2" Style="{StaticResource WaveBar}" />
+                            <Border x:Name="Wave3" Style="{StaticResource WaveBar}" />
+                            <Border x:Name="Wave4" Style="{StaticResource WaveBar}" />
+                            <Border x:Name="Wave5" Style="{StaticResource WaveBar}" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="StatusLabel" Text="Listening" FontWeight="SemiBold" FontSize="11.5"
+                                   Foreground="#F5F5F7" VerticalAlignment="Center" MaxWidth="205"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <TextBlock x:Name="CallTimerText" Text="0:00" FontSize="9.5"
+                                   Foreground="#90909A" FontFamily="{StaticResource MonoFont}"
+                                   VerticalAlignment="Center" Margin="7,0,0,0" Visibility="Collapsed" />
+
+                        <Border x:Name="BgJobPill" Background="#2634C759" BorderBrush="#665CE08C" BorderThickness="1"
+                                CornerRadius="7" Padding="5,0.5" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock x:Name="BgJobText" Text="" FontSize="9" FontWeight="SemiBold"
+                                       Foreground="#8BF0AE" FontFamily="{StaticResource MonoFont}" />
+                        </Border>
+
+                        <Button x:Name="TypeInCallButton" Style="{StaticResource PillMicroIconButton}" Content="&#xE765;"
+                                Margin="5,0,0,0" Visibility="Collapsed" ToolTip="Type a live steering message" Click="TypeInCallClick"
+                                AutomationProperties.Name="Type during live call" />
+
+                        <Button x:Name="MuteCallButton" Style="{StaticResource PillMicroIconButton}" Content="&#xE720;"
+                                Margin="3,0,0,0" Visibility="Collapsed" ToolTip="Mute microphone" Click="MuteCallClick"
+                                AutomationProperties.Name="Mute call microphone" />
+
+                        <!-- Sleek dark hairline circular Stop/End chip with luminous square -->
+                        <Button x:Name="EndCallButton" Visibility="Collapsed" Width="22" Height="22"
+                                Margin="5,0,0,0" Cursor="Hand" ToolTip="End Live Call (Ctrl+Alt+V)" Click="EndCallClick"
+                                AutomationProperties.Name="End Live Call">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="EndDisc" Width="22" Height="22" CornerRadius="11"
+                                            Background="#24FFFFFF" BorderBrush="#34FFFFFF" BorderThickness="1">
+                                        <Rectangle Width="7" Height="7" RadiusX="1.5" RadiusY="1.5" Fill="#F5F5F7" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="EndDisc" Property="Background" Value="#E53935" />
+                                            <Setter TargetName="EndDisc" Property="BorderBrush" Value="#FF6B6B" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <Button x:Name="StopButton" Visibility="Collapsed" Width="22" Height="22"
+                                Margin="6,0,0,0" Cursor="Hand" ToolTip="Stop immediately (Esc×2)" Click="StopClick"
+                                AutomationProperties.Name="Stop">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="StopDisc" Width="22" Height="22" CornerRadius="11"
+                                            Background="#24FFFFFF" BorderBrush="#34FFFFFF" BorderThickness="1">
+                                        <Rectangle Width="7" Height="7" RadiusX="1.5" RadiusY="1.5" Fill="#F5F5F7" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="StopDisc" Property="Background" Value="#E53935" />
+                                            <Setter TargetName="StopDisc" Property="BorderBrush" Value="#FF6B6B" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- MODE B: Sleek monochrome command capsule (when idle / typing / finished) -->
+            <Border x:Name="CapsuleBorder" Height="46" HorizontalAlignment="Center" Width="488"
+                    CornerRadius="23" Background="#F50B0B0E" BorderThickness="1"
+                    BorderBrush="#3D3D45" MouseLeftButtonDown="DragCapsule">
+                <Grid Margin="8,0,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Nothing Signature Monochrome Aperture Indicator -->
+                    <Border x:Name="OrbBorder" Width="28" Height="28" CornerRadius="14" Margin="1,0,9,0"
+                            Background="#151519" BorderBrush="#2EFFFFFF" BorderThickness="1"
+                            Cursor="SizeAll" ToolTip="Drag capsule · Double-click to toggle view">
+                        <Grid>
+                            <Ellipse x:Name="OrbDot" Width="8" Height="8" Fill="#F5F5F7" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Center: Command Input Mode -->
+                    <Grid x:Name="CommandCenter" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0" ClipToBounds="True">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="InputBox" Grid.Column="0" Background="Transparent" BorderThickness="0"
+                                 Foreground="#FFFFFF" CaretBrush="#FFFFFF" SelectionBrush="#70D8E6FF" SelectionOpacity="0.6"
+                                 IsInactiveSelectionHighlightEnabled="True"
+                                 FontFamily="{StaticResource UiFont}" FontSize="13" VerticalContentAlignment="Center"
+                                 Padding="4,0,4,0" AcceptsReturn="False"
+                                 PreviewMouseLeftButtonDown="InputMouseDown" TextChanged="InputTextChanged"
+                                 AutomationProperties.Name="Computer Use command" />
+                        <TextBlock x:Name="InputPlaceholder" Grid.Column="0" Text="Ask, guide, or do anything on screen…" FontSize="13"
+                                   Foreground="#80808A" VerticalAlignment="Center" Margin="6,0,0,0"
+                                   IsHitTestVisible="False" />
+                        <Button x:Name="ClearInputButton" Grid.Column="1" Style="{StaticResource OrbIconButton}"
+                                Width="22" Height="22" Content="&#xE711;" FontSize="10" Visibility="Collapsed"
+                                Margin="2,0,0,0" ToolTip="Clear prompt" Click="ClearInputClick"
+                                AutomationProperties.Name="Clear prompt" />
+                    </Grid>
+
+                    <!-- Hidden dev telemetry containers preserved for tooltip/test compatibility -->
+                    <DockPanel x:Name="LiveCenter" Grid.Column="1" Visibility="Collapsed">
+                        <Border x:Name="LatencyPill" Visibility="Collapsed"><TextBlock x:Name="LatencyText" Text="" /></Border>
+                        <Border x:Name="GroundingPill" Visibility="Collapsed"><TextBlock x:Name="GroundingText" Text="UIA3" /></Border>
+                    </DockPanel>
+
+                    <!-- Right Controls -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="OptionsButton" Style="{StaticResource OrbIconButton}" Content="&#xE712;"
+                                Margin="0,0,3,0" ToolTip="Options, speed &amp; routines" Click="OptionsMenuClick"
+                                AutomationProperties.Name="Options" />
+
+                        <Button x:Name="MicButton" Style="{StaticResource OrbIconButton}" Content="&#xE720;"
+                                Margin="0,0,3,0" ToolTip="Voice / Steer (Ctrl+D)" Click="MicClick" />
+
+                        <Button x:Name="CallButton" Style="{StaticResource OrbIconButton}" Content="&#xE717;"
+                                Margin="0,0,3,0" ToolTip="Start Live Call (Ctrl+Alt+V)" Click="CallClick"
+                                AutomationProperties.Name="Start Live Call" />
+
+                        <Button x:Name="RunButton" Width="28" Height="28" Cursor="Hand" ToolTip="Run (Enter)" Click="RunClick">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Disc" Width="28" Height="28" CornerRadius="14" Background="#FFFFFF">
+                                        <TextBlock Text="&#xE74A;" FontFamily="{StaticResource IconFont}" FontSize="11.5"
+                                                   Foreground="#0B0B0D" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Disc" Property="Background" Value="#E0E0E6" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Disc" Property="Background" Value="#C8C8CE" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Live Mid-Task Steering Strip -->
+            <Border x:Name="SteerStrip" Visibility="Collapsed" HorizontalAlignment="Center" Width="370"
+                    Margin="0,5,0,0" Padding="9,3" Background="#F00D0D10" BorderBrush="#2E2E36"
+                    BorderThickness="1" CornerRadius="12">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="Steer" Style="{StaticResource CapsulePillBtn}"
+                            Height="22" Padding="8,0" FontSize="10.5" Margin="6,0,0,0" Click="SteerClick" />
+                    <Grid VerticalAlignment="Center">
+                        <TextBox x:Name="SteerBox" Background="Transparent" BorderThickness="0"
+                                 Foreground="#F5F5F7" CaretBrush="#FFFFFF" SelectionBrush="#70D8E6FF" SelectionOpacity="0.6"
+                                 IsInactiveSelectionHighlightEnabled="True" FontSize="11.5"
+                                 VerticalContentAlignment="Center" AcceptsReturn="False"
+                                 PreviewMouseLeftButtonDown="SteerMouseDown" TextChanged="SteerTextChanged"
+                                 KeyDown="SteerKeyDown" />
+                        <TextBlock x:Name="SteerPlaceholder" Text="Guide mid-task (e.g. “no, the second one”)…"
+                                   FontSize="11.2" Foreground="#7A7A84" VerticalAlignment="Center" Margin="3,0,0,0"
+                                   IsHitTestVisible="False" />
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <!-- Slim Live Caption / Early Step Pill (Hex-style Live Text) -->
+            <Border x:Name="SubtleHintPill" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,5,0,0"
+                    Background="#E80D0D11" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="11" Padding="11,4">
+                <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="DetailLine" Text="" Foreground="#EFEFF4" FontSize="11.2" LineHeight="15"
+                               TextWrapping="Wrap" MaxWidth="460" />
+                </ScrollViewer>
+            </Border>
+
+            <!-- Tier-1 / Tier-2 Safety Approval Card -->
+            <Border x:Name="ApprovalCard" Visibility="Collapsed" HorizontalAlignment="Center" Width="440"
+                    Margin="0,6,0,0" Padding="14,11" Background="#F616130D" BorderBrush="#B8FFC857"
+                    BorderThickness="1" CornerRadius="16">
+                <StackPanel>
+                    <TextBlock x:Name="ApprovalTitle" Text="Approval required" FontWeight="SemiBold"
+                               Foreground="#FFD166" FontSize="12.5" Margin="0,0,0,4" />
+                    <TextBlock x:Name="ApprovalReason" Text="" Foreground="#F0F0F4" FontSize="11.5"
+                               TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <Border Background="#110D08" BorderBrush="#33FFC857" BorderThickness="1" CornerRadius="8"
+                            Padding="9,6" Margin="0,0,0,7">
+                        <TextBlock x:Name="ApprovalPreview" Text="" FontFamily="{StaticResource MonoFont}"
+                                   FontSize="10.5" Foreground="#FFE59D" TextWrapping="Wrap" />
+                    </Border>
+                    <TextBlock x:Name="Tier2Text" Text="" FontSize="10.5" Foreground="#FFAB91"
+                               TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="DenyBtn" Content="Deny" Style="{StaticResource CapsulePillBtn}"
+                                Margin="0,0,6,0" Click="DenyClick" />
+                        <Button x:Name="AllowAppBtn" Content="Allow for this app" Style="{StaticResource CapsulePillBtn}"
+                                Margin="0,0,6,0" Click="AllowAppClick" />
+                        <Button x:Name="AllowBtn" Content="Allow Once" Style="{StaticResource CapsulePillBtn}"
+                                Background="#FFC857" BorderBrush="#FFC857" Foreground="#111111" Click="AllowClick" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Detached Result / Answer Card -->
+            <Border x:Name="ResultCard" Visibility="Collapsed" HorizontalAlignment="Center" Width="500"
+                    Margin="0,6,0,0" Padding="14,11" Background="#F60F0F12" BorderBrush="#383842"
+                    BorderThickness="1" CornerRadius="16">
+                <StackPanel>
+                    <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="ResultText" Text="" Foreground="#EFEFF4" FontSize="12.2"
+                                   LineHeight="18" TextWrapping="Wrap" />
+                    </ScrollViewer>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,9,0,0">
+                        <Button x:Name="UndoBtn" Content="Undo last run" Style="{StaticResource CapsulePillBtn}"
+                                Margin="0,0,6,0" Visibility="Collapsed" Click="UndoClick" />
+                        <Button x:Name="SaveRoutineBtn" Content="Save as Routine" Style="{StaticResource CapsulePillBtn}"
+                                Margin="0,0,6,0" Visibility="Collapsed" Click="SaveRoutineClick" />
+                        <Button Content="Copy" Style="{StaticResource CapsulePillBtn}" Margin="0,0,6,0" Click="CopyResultClick" />
+                        <Button Content="Dismiss" Style="{StaticResource CapsulePillBtn}" Click="DismissResultClick" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Grid>
+</Window>

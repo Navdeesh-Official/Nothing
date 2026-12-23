@@ -1,0 +1,34 @@
+# Build outputs & caches
+.build/
+dist/
+bin/
+obj/
+__pycache__/
+*.user
+*.suo
+*.log
+*.bak
+*.tmp
+*.part
+*.staging
+*.corrupt-*
+
+# User runtime state, encrypted OAuth tokens & local weights (never commit!)
+Data/
+Models/
+chatgpt-auth.json
+chats.json
+memory.json
+cu-settings.json
+mcp-clients.json
+
+# Local developer/machine notes
+AGENTS.md
+ARCHITECTURE_PLAN.md
+COMPUTER_USE_PERF_AUDIT.md
+Laptop guide.md
+
+# OS noise
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,307 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Serialization;
+
+namespace Nothing;
+
+internal enum ProviderEndpointType
+{
+    OpenAiChatCompletions,
+    AnthropicMessages,
+    GeminiGenerateContent,
+    ChatGptSubscription,
+}
+
+internal enum ThinkingLevel
+{
+    Off,
+    Instant,
+    Low,
+    Medium,
+    High,
+    XHigh,
+}
+
+internal sealed record ProviderConfig(
+    string Id,
+    string Name,
+    ProviderEndpointType EndpointType,
+    string EndpointUrl,
+    string Model,
+    bool Enabled = true,
+    bool SupportsVision = false,
+    bool SupportsTools = true,
+    int ContextLimit = 128000,
+    ThinkingLevel DefaultThinking = ThinkingLevel.Low,
+    bool SendReasoningSummary = false,
+    string? ProtectedApiKey = null)
+{
+    [JsonIgnore]
+    public bool HasApiKey => !string.IsNullOrWhiteSpace(ProtectedApiKey);
+
+    [JsonIgnore]
+    public bool RequiresApiKey => EndpointType != ProviderEndpointType.ChatGptSubscription && !ProviderUrls.IsLoopback(EndpointUrl);
+
+    [JsonIgnore]
+    public bool IsConfigured =>
+        Enabled &&
+        !string.IsNullOrWhiteSpace(Model) &&
+        !string.IsNullOrWhiteSpace(EndpointUrl) &&
+        (!RequiresApiKey || HasApiKey);
+
+    public string MissingReason =>
+        !Enabled ? "Disabled"
+        : string.IsNullOrWhiteSpace(EndpointUrl) ? "endpoint URL"
+        : string.IsNullOrWhiteSpace(Model) ? "model ID"
+        : RequiresApiKey && !HasApiKey ? "API key"
+        : "";
+}
+
+internal static class ProviderSecrets
+{
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Nothing.ProviderSecrets.v1");
+
+    public static string? Protect(string? plaintext)
+    {
+        if (string.IsNullOrWhiteSpace(plaintext)) return null;
+        byte[] raw = Encoding.UTF8.GetBytes(plaintext.Trim());
+        byte[] enc = ProtectedData.Protect(raw, Entropy, DataProtectionScope.CurrentUser);
+        return Convert.ToBase64String(enc);
+    }
+
+    public static string Unprotect(string? protectedBase64)
+    {
+        if (string.IsNullOrWhiteSpace(protectedBase64)) return "";
+        try
+        {
+            byte[] enc = Convert.FromBase64String(protectedBase64);
+            byte[] raw = ProtectedData.Unprotect(enc, Entropy, DataProtectionScope.CurrentUser);
+            return Encoding.UTF8.GetString(raw);
+        }
+        catch (Exception ex) when (ex is FormatException or CryptographicException)
+        {
+            return "";
+        }
+    }
+
+    public static string MaskKey(string? protectedBase64)
+    {
+        string plain = Unprotect(protectedBase64);
+        if (plain.Length == 0) return "";
+        return plain.Length <= 4 ? "••••" : "••••" + plain[^4..];
+    }
+
+    public static string Redact(string text, string? secret)
+    {
+        if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(secret) || secret.Length < 4)
+            return text;
+        return text.Replace(secret, "[REDACTED]", StringComparison.Ordinal);
+    }
+}
+
+internal static class ProviderUrls
+{
+    public static bool IsLoopback(string? url)
+    {
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out Uri? uri)) return false;
+        return uri.IsLoopback || uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string? Validate(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "Enter an endpoint URL.";
+        if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out Uri? uri))
+            return "Endpoint URL is not a valid absolute URL.";
+        if (uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)) return null;
+        if (uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && IsLoopback(raw)) return null;
+        return "Use https:// for remote APIs (http:// is allowed only for localhost/127.0.0.1).";
+    }
+
+    public static string PreferIpv4Loopback(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return url;
+        return Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri? uri) &&
+               uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) &&
+               uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            ? new UriBuilder(uri) { Host = "127.0.0.1" }.Uri.ToString().TrimEnd('/')
+            : url.Trim().TrimEnd('/');
+    }
+
+    public static Uri BuildRequestUri(ProviderConfig provider, bool stream)
+    {
+        string trimmed = PreferIpv4Loopback(provider.EndpointUrl);
+        return provider.EndpointType switch
+        {
+            ProviderEndpointType.OpenAiChatCompletions =>
+                new Uri(trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+                    ? trimmed
+                    : trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+                        ? trimmed + "/chat/completions"
+                        : trimmed + "/v1/chat/completions"),
+            ProviderEndpointType.AnthropicMessages =>
+                new Uri(trimmed.EndsWith("/messages", StringComparison.OrdinalIgnoreCase)
+                    ? trimmed
+                    : trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+                        ? trimmed + "/messages"
+                        : trimmed + "/v1/messages"),
+            ProviderEndpointType.GeminiGenerateContent => BuildGeminiUri(trimmed, provider.Model.Trim(), stream),
+            ProviderEndpointType.ChatGptSubscription => new Uri(ChatGptSubscriptionAuth.ResponsesEndpoint),
+            _ => new Uri(trimmed),
+        };
+    }
+
+    public static Uri BuildModelsUri(ProviderConfig provider)
+    {
+        string trimmed = PreferIpv4Loopback(provider.EndpointUrl);
+        if (provider.EndpointType == ProviderEndpointType.GeminiGenerateContent)
+        {
+            int modelsIdx = trimmed.IndexOf("/models", StringComparison.OrdinalIgnoreCase);
+            if (modelsIdx >= 0) return new Uri(trimmed[..(modelsIdx + 7)]);
+            if (trimmed.EndsWith("/v1beta", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+                return new Uri(trimmed + "/models");
+            return new Uri(trimmed + "/v1beta/models");
+        }
+
+        if (trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed[..^"/chat/completions".Length];
+        else if (trimmed.EndsWith("/messages", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed[..^"/messages".Length];
+
+        return new Uri(trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+            ? trimmed + "/models"
+            : trimmed + "/v1/models");
+    }
+
+    private static Uri BuildGeminiUri(string baseOrFull, string model, bool stream)
+    {
+        string method = stream ? "streamGenerateContent?alt=sse" : "generateContent";
+        if (baseOrFull.Contains(":generateContent", StringComparison.OrdinalIgnoreCase) ||
+            baseOrFull.Contains(":streamGenerateContent", StringComparison.OrdinalIgnoreCase))
+            return new Uri(baseOrFull);
+        string safeModel = Uri.EscapeDataString(model.StartsWith("models/", StringComparison.OrdinalIgnoreCase) ? model[7..] : model);
+        if (baseOrFull.EndsWith("/models", StringComparison.OrdinalIgnoreCase))
+            return new Uri($"{baseOrFull}/{safeModel}:{method}");
+        if (baseOrFull.EndsWith("/v1beta", StringComparison.OrdinalIgnoreCase) ||
+            baseOrFull.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+            return new Uri($"{baseOrFull}/models/{safeModel}:{method}");
+        return new Uri($"{baseOrFull}/v1beta/models/{safeModel}:{method}");
+    }
+}
+
+internal sealed record ProviderPreset(
+    string Key,
+    string Label,
+    ProviderEndpointType EndpointType,
+    string EndpointUrl,
+    string DefaultModel,
+    bool SupportsVision,
+    bool SupportsTools,
+    int ContextLimit,
+    ThinkingLevel DefaultThinking,
+    bool SendReasoningSummary = false);
+
+internal static class ProviderPresets
+{
+    public static readonly ProviderPreset[] All =
+    [
+        new("chatgpt", "ChatGPT Subscription (OAuth)", ProviderEndpointType.ChatGptSubscription,
+            ChatGptSubscriptionAuth.ResponsesEndpoint, ChatGptSubscriptionAuth.DefaultModel,
+            SupportsVision: true, SupportsTools: true, ContextLimit: 256000,
+            DefaultThinking: ThinkingLevel.Off),
+        new("openai", "OpenAI API", ProviderEndpointType.OpenAiChatCompletions,
+            "https://api.openai.com/v1/chat/completions", "gpt-4.1-mini",
+            SupportsVision: true, SupportsTools: true, ContextLimit: 128000,
+            DefaultThinking: ThinkingLevel.Off),
+        new("anthropic", "Anthropic Claude", ProviderEndpointType.AnthropicMessages,
+            "https://api.anthropic.com/v1/messages", "claude-sonnet-4-5",
+            SupportsVision: true, SupportsTools: true, ContextLimit: 200000,
+            DefaultThinking: ThinkingLevel.Off),
+        new("gemini", "Google Gemini", ProviderEndpointType.GeminiGenerateContent,
+            "https://generativelanguage.googleapis.com/v1beta/models", "gemini-2.5-flash",
+            SupportsVision: true, SupportsTools: true, ContextLimit: 1000000,
+            DefaultThinking: ThinkingLevel.Low),
+        new("openrouter", "OpenRouter", ProviderEndpointType.OpenAiChatCompletions,
+            "https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4.1-mini",
+            SupportsVision: false, SupportsTools: true, ContextLimit: 128000,
+            DefaultThinking: ThinkingLevel.Off),
+        new("groq", "Groq", ProviderEndpointType.OpenAiChatCompletions,
+            "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile",
+            SupportsVision: false, SupportsTools: true, ContextLimit: 128000,
+            DefaultThinking: ThinkingLevel.Off),
+        new("deepseek", "DeepSeek", ProviderEndpointType.OpenAiChatCompletions,
+            "https://api.deepseek.com/v1/chat/completions", "deepseek-chat",
+            SupportsVision: false, SupportsTools: true, ContextLimit: 64000,
+            DefaultThinking: ThinkingLevel.Off),
+        new("mistral", "Mistral AI", ProviderEndpointType.OpenAiChatCompletions,
+            "https://api.mistral.ai/v1/chat/completions", "mistral-small-latest",
+            SupportsVision: false, SupportsTools: true, ContextLimit: 128000,
+            DefaultThinking: ThinkingLevel.Off),
+        new("xai", "xAI Grok", ProviderEndpointType.OpenAiChatCompletions,
+            "https://api.x.ai/v1/chat/completions", "grok-3-mini",
+            SupportsVision: false, SupportsTools: true, ContextLimit: 128000,
+            DefaultThinking: ThinkingLevel.Off),
+        new("ollama", "Ollama (Local)", ProviderEndpointType.OpenAiChatCompletions,
+            "http://localhost:11434/v1/chat/completions", "",
+            SupportsVision: false, SupportsTools: true, ContextLimit: 32768,
+            DefaultThinking: ThinkingLevel.Off),
+        new("lmstudio", "LM Studio (Local)", ProviderEndpointType.OpenAiChatCompletions,
+            "http://localhost:1234/v1/chat/completions", "",
+            SupportsVision: false, SupportsTools: true, ContextLimit: 32768,
+            DefaultThinking: ThinkingLevel.Off),
+        new("custom", "Custom OpenAI-Compatible", ProviderEndpointType.OpenAiChatCompletions,
+            "http://localhost:8000/v1/chat/completions", "",
+            SupportsVision: false, SupportsTools: true, ContextLimit: 32768,
+            DefaultThinking: ThinkingLevel.Off),
+    ];
+
+    public static bool IsChatGptSubscription(ProviderConfig? provider) =>
+        provider is not null &&
+        (provider.EndpointType == ProviderEndpointType.ChatGptSubscription ||
+         provider.Id.Equals(ChatGptSubscriptionAuth.ProviderId, StringComparison.OrdinalIgnoreCase) ||
+         provider.EndpointUrl.Contains("chatgpt.com/backend-api/codex", StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsCloudSubscriptionSlot(ModelSlot? model) =>
+        model?.RemoteProvider is { } rp && IsChatGptSubscription(rp);
+
+    public static ProviderConfig CreateFromPreset(ProviderPreset preset, string? id = null) => new(
+        Id: id ?? $"{preset.Key}-{Guid.NewGuid().ToString("N")[..6]}",
+        Name: preset.Label.Split('(')[0].Trim(),
+        EndpointType: preset.EndpointType,
+        EndpointUrl: preset.EndpointUrl,
+        Model: preset.DefaultModel,
+        Enabled: true,
+        SupportsVision: preset.SupportsVision,
+        SupportsTools: preset.SupportsTools,
+        ContextLimit: preset.ContextLimit,
+        DefaultThinking: preset.DefaultThinking,
+        SendReasoningSummary: preset.SendReasoningSummary);
+
+    public static ThinkingLevel[] SupportedThinkingLevels(ProviderConfig provider) =>
+        provider.EndpointType switch
+        {
+            ProviderEndpointType.AnthropicMessages => [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High],
+            ProviderEndpointType.GeminiGenerateContent => [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High],
+            _ => [ThinkingLevel.Off, ThinkingLevel.Low, ThinkingLevel.Medium, ThinkingLevel.High, ThinkingLevel.XHigh],
+        };
+
+    public static string ThinkingLabel(ThinkingLevel level) => level switch
+    {
+        ThinkingLevel.Off => "Off",
+        ThinkingLevel.Instant => "Instant",
+        ThinkingLevel.Low => "Low",
+        ThinkingLevel.Medium => "Medium",
+        ThinkingLevel.High => "High",
+        ThinkingLevel.XHigh => "XHigh",
+        _ => level.ToString(),
+    };
+
+    public static string EndpointLabel(ProviderEndpointType type) => type switch
+    {
+        ProviderEndpointType.OpenAiChatCompletions => "OpenAI Chat Completions",
+        ProviderEndpointType.AnthropicMessages => "Anthropic Messages",
+        ProviderEndpointType.GeminiGenerateContent => "Google Gemini",
+        ProviderEndpointType.ChatGptSubscription => "ChatGPT Subscription (OAuth)",
+        _ => type.ToString(),
+    };
+}

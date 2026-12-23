@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Nothing.ico</ApplicationIcon>
+    <AssemblyTitle>Nothing</AssemblyTitle>
+    <Product>Nothing</Product>
+    <Version>2.0.0</Version>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Full Windows desktop application (Computer Use, Live Voice, local LLM, ChatGPT OAuth, Image generation, MCP). -->
+    <DefineConstants>$(DefineConstants);NOTHING_LAPTOP</DefineConstants>
+    <!-- WPF owns the process and needs the manifest DPI mode before the first HWND. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <EmbeddedResource Include="Laptop/BlankDeck.pptx" LogicalName="Nothing.BlankDeck.pptx" />
+    <Resource Include="Nothing.ico" />
+    <InternalsVisibleTo Include="Nothing.ComputerUse.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,44 @@
+<Window x:Class="Nothing.AlertWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="432" SizeToContent="Height" ResizeMode="NoResize" WindowStyle="None" ShowInTaskbar="False"
+        AllowsTransparency="True" Background="Transparent" Foreground="{StaticResource Ink}"
+        FontFamily="{StaticResource UiFont}" UseLayoutRounding="True" PreviewKeyDown="AlertKeyDown">
+    <Border Background="{StaticResource Frame}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+            CornerRadius="13" Padding="19">
+        <StackPanel>
+            <DockPanel LastChildFill="True" Margin="0,0,0,15" Background="Transparent" MouseLeftButtonDown="DragTitle">
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8BB;"
+                        ToolTip="Close alert" AutomationProperties.Name="Close alert" Click="CancelClick" />
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="25" Height="25" CornerRadius="6" Background="{StaticResource Panel}"
+                            BorderBrush="{StaticResource Line}" BorderThickness="1" Margin="0,0,8,0">
+                        <Canvas Width="16" Height="16">
+                            <Path Data="{StaticResource Aperture}" Stroke="{StaticResource Ink}" StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                <Path.RenderTransform><ScaleTransform ScaleX="0.66" ScaleY="0.66" /></Path.RenderTransform>
+                            </Path>
+                            <Ellipse Width="3.2" Height="3.2" Canvas.Left="6.4" Canvas.Top="6.4" Fill="{StaticResource Ink}" />
+                        </Canvas>
+                    </Border>
+                    <TextBlock Text="Nothing" FontWeight="SemiBold" FontSize="13" />
+                </StackPanel>
+            </DockPanel>
+            <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <TextBlock x:Name="Message" Foreground="{StaticResource Secondary}" FontSize="14" LineHeight="20"
+                       TextWrapping="Wrap" />
+            <Border x:Name="DetailPanel" Visibility="Collapsed" Margin="0,12,0,0" Padding="6"
+                    Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6">
+                <TextBox x:Name="Details" IsReadOnly="True" IsTabStop="False" FontFamily="{StaticResource MonoFont}"
+                         FontSize="12" MaxHeight="212" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                         Background="Transparent" Foreground="{StaticResource Ink}" BorderThickness="0"
+                         Padding="4" SelectionBrush="{StaticResource Ink}" SelectionOpacity="0.3" AutomationProperties.Name="Alert details" />
+            </Border>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                <Button x:Name="Back" Style="{StaticResource ActionButton}" Margin="0,0,8,0"
+                        BorderBrush="{StaticResource Line}" Padding="12,4" Click="CancelClick" />
+                <Button x:Name="Accept" Style="{StaticResource PrimaryButton}" Click="AcceptClick" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

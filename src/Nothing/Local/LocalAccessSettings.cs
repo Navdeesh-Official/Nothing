@@ -1,0 +1,94 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Nothing;
+
+internal sealed partial record LocalAccessSettings(bool ApiEnabled, bool McpEnabled, string ApiKey, string McpKey)
+{
+    public static LocalAccessSettings Default() => new(true, true, NewKey(), NewKey());
+
+    public static string NewKey() => "nothing-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+    public static bool ValidKey(string key) => key.Length <= 256 && BearerToken().IsMatch(key);
+
+    public override string ToString() => $"Local access (API {ApiEnabled}, MCP {McpEnabled})";
+
+    [GeneratedRegex(@"\A[A-Za-z0-9._~+/-]+=*\z")]
+    private static partial Regex BearerToken();
+}
+
+internal sealed class LocalAccessStore(AppPaths paths)
+{
+    private string SettingsFile => Path.Combine(paths.Data, "local-access.json");
+    public string? Notice { get; private set; }
+
+    public LocalAccessSettings Load()
+    {
+        bool recovered = false;
+        try
+        {
+            using FileStream input = File.OpenRead(SettingsFile);
+            SavedAccess saved = JsonSerializer.Deserialize<SavedAccess>(input) ??
+                throw new InvalidDataException("Missing local access settings.");
+            string apiKey = Unprotect(saved.ProtectedApiKey);
+            string mcpKey = Unprotect(saved.ProtectedMcpKey);
+            if (!LocalAccessSettings.ValidKey(apiKey) || !LocalAccessSettings.ValidKey(mcpKey) || apiKey == mcpKey)
+                throw new InvalidDataException("Invalid local access keys.");
+            Notice = null;
+            return new(saved.ApiEnabled, saved.McpEnabled, apiKey, mcpKey);
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is CryptographicException or InvalidDataException or JsonException)
+        {
+            recovered = true;
+            Notice = "Local API/MCP keys couldn't be decrypted and were regenerated. Update connected clients with the new keys in Settings.";
+        }
+
+        LocalAccessSettings settings = LocalAccessSettings.Default();
+        try { Save(settings); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            if (!recovered) Notice = "Couldn't save new local API/MCP keys. Check that the Data folder is writable.";
+        }
+        return settings;
+    }
+
+    public void Save(LocalAccessSettings settings)
+    {
+        Directory.CreateDirectory(paths.Data);
+        string staged = Path.Combine(paths.Data, $".local-access-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            var saved = new SavedAccess(settings.ApiEnabled, settings.McpEnabled,
+                Protect(settings.ApiKey), Protect(settings.McpKey));
+            using (var stream = new FileStream(staged, FileMode.CreateNew, FileAccess.Write))
+                JsonSerializer.Serialize(stream, saved);
+            File.Move(staged, SettingsFile, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(staged); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static byte[] Protect(string value)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        try { return ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private static string Unprotect(byte[]? protectedValue)
+    {
+        if (protectedValue is null) throw new InvalidDataException("Missing local access key.");
+        byte[] bytes = ProtectedData.Unprotect(protectedValue, null, DataProtectionScope.CurrentUser);
+        try { return Encoding.UTF8.GetString(bytes); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private sealed record SavedAccess(bool ApiEnabled, bool McpEnabled, byte[] ProtectedApiKey, byte[] ProtectedMcpKey);
+}

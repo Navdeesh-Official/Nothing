@@ -1,0 +1,95 @@
+{
+  "sdk": {
+    "name": "dotnet-sdk-10.0.404-win-x64.zip",
+    "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.404/dotnet-sdk-10.0.404-win-x64.zip",
+    "sha512": "330ddd2665b43cd2e428216a0d8ea1ac7bb19b5434fdc530e62010dc3b52823a620bf95489d628e1ed6f5122401793ee4887cca4a019122361a1231497f632ee"
+  },
+  "engines": [
+    {
+      "name": "llama-b12921-bin-win-cpu-x64.zip",
+      "target": "engine/win-x64/cpu",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12921/llama-b12921-bin-win-cpu-x64.zip",
+      "sha256": "808655544475b6902463826516d6a7095e1c6f5cf10f13407dc73396006a5687"
+    },
+    {
+      "name": "llama-b12921-bin-win-vulkan-x64.zip",
+      "target": "engine/win-x64/vulkan",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12921/llama-b12921-bin-win-vulkan-x64.zip",
+      "sha256": "b81aca8bbebc6f1f8992e4c528e9251a56074cf8ee3d50f72bc7054b661f82c7"
+    },
+    {
+      "name": "llama-b12921-bin-win-cpu-arm64.zip",
+      "target": "engine/win-arm64/cpu",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12921/llama-b12921-bin-win-cpu-arm64.zip",
+      "sha256": "f1637d19fe913a88b6cecdd7b9e061517111798ff266ee04166cc43fb23ec08d"
+    },
+    {
+      "name": "llama-b12921-bin-win-vulkan-arm64.zip",
+      "target": "engine/win-arm64/vulkan",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12921/llama-b12921-bin-win-vulkan-arm64.zip",
+      "sha256": "46ca25eef81619ea256ab65156a9a56427ece271db57b39e35d797bf5a4507f1"
+    }
+  ],
+  "redists": [
+    {
+      "name": "Microsoft.VC.14.51.CRT.Redist.X64.base.vsix",
+      "architecture": "x64",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/3984a6ef-2ffc-4c07-962e-bf9e9b862819/24a1c8dba0376d9b008ac2ba430d13c06664fc6f163511fd7866485030e289af/Microsoft.VC.14.51.CRT.Redist.X64.base.vsix",
+      "sha256": "24a1c8dba0376d9b008ac2ba430d13c06664fc6f163511fd7866485030e289af"
+    },
+    {
+      "name": "Microsoft.VC.14.51.CRT.Redist.ARM64.base.vsix",
+      "architecture": "arm64",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/3984a6ef-2ffc-4c07-962e-bf9e9b862819/4090d939c83e50ba36a3023bd46c7ea622082fadd88a42bd0a9bba445ff710c8/Microsoft.VC.14.51.CRT.Redist.ARM64.base.vsix",
+      "sha256": "4090d939c83e50ba36a3023bd46c7ea622082fadd88a42bd0a9bba445ff710c8"
+    }
+  ],
+  "image_runtime": {
+    "name": "sd-master-95bb623-bin-win-vulkan-x64.zip",
+    "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1173-95bb623/sd-master-95bb623-bin-win-vulkan-x64.zip",
+    "sha256": "0cd1da6fd75e941f0b7475a626b6dbd194a43f8509fee5faed23fc6faba4c21d"
+  },
+  "image_weights": [
+    {
+      "name": "DreamShaper8_LCM.safetensors",
+      "category": "Checkpoints",
+      "url": "https://huggingface.co/Lykon/DreamShaper/resolve/228d79cb20811466f5c5710aa91f05dabd0b8a14/DreamShaper8_LCM.safetensors",
+      "sha256": "a4f3e1526c5dc4fcbe342f5c410d83ae202c7a415fcefcbb92e0f93fcd0a87c3"
+    },
+    {
+      "name": "Cubism.safetensors",
+      "category": "Styles",
+      "url": "https://huggingface.co/Darrige/sd15-multistyle-lora/resolve/63504dd8afef0ffc104570f20b738f417f5e325d/cubism/pytorch_lora_weights.safetensors",
+      "sha256": "2a68d54f9d4e4d2341bfb4637500aa0750dc623b9c82da60da8ebf49dcdcb45e"
+    },
+    {
+      "name": "Post-impressionism.safetensors",
+      "category": "Styles",
+      "url": "https://huggingface.co/Darrige/sd15-multistyle-lora/resolve/63504dd8afef0ffc104570f20b738f417f5e325d/post-impressionism/pytorch_lora_weights.safetensors",
+      "sha256": "ae70f996a25278bb6e9a9eac1d09bbd909552ab99266f91f5ba38213ad933acf"
+    },
+    {
+      "name": "Ukiyo-e.safetensors",
+      "category": "Styles",
+      "url": "https://huggingface.co/Darrige/sd15-multistyle-lora/resolve/63504dd8afef0ffc104570f20b738f417f5e325d/ukiyo-e/pytorch_lora_weights.safetensors",
+      "sha256": "35237cd93e20156729f59088f61e61e088543f6e51d097b838a18e2b6c33bcc1"
+    }
+  ],
+  "model_repairs": [
+    {
+      "name": "MiniCPM5-2B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/openbmb/MiniCPM5-2B-GGUF/resolve/8ad02b786ab81e33d465e1c80562640c55ab2877/MiniCPM5-2B-Q4_K_M.gguf",
+      "sha256": "ec2d5801640099e97d8d7e8003ad4d81f336e757811f03a26173dddf386602fd"
+    },
+    {
+      "name": "Qwen3.8-4B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/empero-ai/Qwen3.8-4B-Distill-GGUF/resolve/391fc7d103e3942a408def3e4f51c2f85d464417/Qwen3.8-4B-Q4_K_M.gguf",
+      "sha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790"
+    },
+    {
+      "name": "qwen3.5-2b-mmproj-F16.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/mmproj-F16.gguf",
+      "sha256": "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7"
+    }
+  ]
+}

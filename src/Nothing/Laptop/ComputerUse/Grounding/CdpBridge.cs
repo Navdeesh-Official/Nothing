@@ -1,0 +1,624 @@
+using System.Net.Http;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+
+namespace Nothing.ComputerUse;
+
+internal sealed class CdpBridge : IAsyncDisposable
+{
+    private static readonly int[] CommonPorts = [9222, 9223, 9333, 9229, 9515];
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromMilliseconds(60),
+    }) { Timeout = TimeSpan.FromMilliseconds(100) };
+
+    private readonly ElementRefTable _refs;
+    private ClientWebSocket? _ws;
+    private CdpTarget? _connectedTarget;
+    private int _nextMessageId = 1;
+    private readonly SemaphoreSlim _sendLock = new(1);
+    private DateTimeOffset _lastEmptyDiscovery = DateTimeOffset.MinValue;
+
+    public CdpTarget? ConnectedTarget => _connectedTarget;
+    public bool IsConnected => _ws is { State: WebSocketState.Open };
+
+    public CdpBridge(ElementRefTable refs)
+    {
+        _refs = refs;
+    }
+
+    public static bool IsBrowserProcess(string processName) =>
+        processName.ToLowerInvariant() is "chrome" or "msedge" or "brave" or "arc" or "chromium" or "vivaldi" or "opera" or "electron";
+
+    public async Task<CdpTarget[]> DiscoverTargetsAsync(int[]? extraPorts = null, CancellationToken cancellation = default)
+    {
+        IEnumerable<int> ports = extraPorts is { Length: > 0 } ? CommonPorts.Concat(extraPorts).Distinct() : CommonPorts;
+        Task<CdpTarget[]>[] probes = ports.Select(port => ProbePortAsync(port, cancellation)).ToArray();
+        CdpTarget[][] batches = await Task.WhenAll(probes).ConfigureAwait(false);
+        return batches.SelectMany(b => b).ToArray();
+    }
+
+    private static async Task<CdpTarget[]> ProbePortAsync(int port, CancellationToken cancellation)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            cts.CancelAfter(TimeSpan.FromMilliseconds(95));
+            string json = await Http.GetStringAsync($"http://127.0.0.1:{port}/json/list", cts.Token).ConfigureAwait(false);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return [];
+            var targets = new List<CdpTarget>();
+            foreach (JsonElement item in doc.RootElement.EnumerateArray())
+            {
+                string? type = ComputerUseJson.GetString(item, "type");
+                string? wsUrl = ComputerUseJson.GetString(item, "webSocketDebuggerUrl");
+                if (string.IsNullOrWhiteSpace(wsUrl) || !IsLoopbackWs(wsUrl)) continue;
+                if (type is not ("page" or "webview" or "iframe")) continue;
+                targets.Add(new CdpTarget(
+                    Id: ComputerUseJson.GetString(item, "id") ?? "",
+                    Title: ComputerUseJson.GetString(item, "title") ?? "",
+                    Url: ComputerUseJson.GetString(item, "url") ?? "",
+                    Type: type,
+                    WebSocketDebuggerUrl: wsUrl,
+                    Port: port,
+                    BrowserName: $"cdp:{port}"));
+            }
+            return targets.ToArray();
+        }
+        catch { return []; }
+    }
+
+    public async Task<bool> TryAttachAsync(string? titleHint = null, int[]? extraPorts = null, CancellationToken cancellation = default)
+    {
+        if (extraPorts is not { Length: > 0 } && !IsConnected &&
+            (DateTimeOffset.UtcNow - _lastEmptyDiscovery).TotalSeconds < 45)
+            return false;
+
+        CdpTarget[] targets = await DiscoverTargetsAsync(extraPorts, cancellation).ConfigureAwait(false);
+        if (targets.Length == 0)
+        {
+            _lastEmptyDiscovery = DateTimeOffset.UtcNow;
+            await DisconnectAsync().ConfigureAwait(false);
+            return false;
+        }
+        CdpTarget chosen = targets.FirstOrDefault(t =>
+                !string.IsNullOrWhiteSpace(titleHint) && t.Title.Contains(titleHint, StringComparison.OrdinalIgnoreCase))
+            ?? targets.FirstOrDefault(t => t.Type == "page")
+            ?? targets[0];
+
+        if (IsConnected && _connectedTarget?.WebSocketDebuggerUrl == chosen.WebSocketDebuggerUrl)
+            return true;
+
+        return await ConnectTargetAsync(chosen, cancellation).ConfigureAwait(false);
+    }
+
+    public async Task<bool> ConnectTargetAsync(CdpTarget target, CancellationToken cancellation = default)
+    {
+        if (!IsLoopbackWs(target.WebSocketDebuggerUrl)) return false;
+        await DisconnectAsync().ConfigureAwait(false);
+        var ws = new ClientWebSocket();
+        ws.Options.Proxy = null;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            cts.CancelAfter(TimeSpan.FromSeconds(3));
+            await ws.ConnectAsync(new Uri(target.WebSocketDebuggerUrl), cts.Token).ConfigureAwait(false);
+            _ws = ws;
+            _connectedTarget = target;
+            await SendCommandAsync("DOM.enable", null, cts.Token).ConfigureAwait(false);
+            await SendCommandAsync("Page.enable", null, cts.Token).ConfigureAwait(false);
+            await SendCommandAsync("Accessibility.enable", null, cts.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            ws.Dispose();
+            _ws = null;
+            _connectedTarget = null;
+            return false;
+        }
+    }
+
+    public async Task<SemanticElement[]> CaptureWebElementsAsync(nint browserHwnd, int maxElements = 60, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return [];
+        ScreenRect winRect = UiaGroundingEngine.GetWindowBounds(browserHwnd);
+        double dpi = UiaGroundingEngine.GetDpiScale(browserHwnd);
+        string currentUrl = _connectedTarget?.Url ?? "";
+        string currentTitle = _connectedTarget?.Title ?? "";
+        bool sensitiveTab = PrivacyRedactor.IsSensitiveWindow(currentTitle, "", currentUrl);
+
+        // Fetch AX tree + live viewport geometry for interactive elements in one fast round-trip.
+        using JsonDocument? axDoc = await SendCommandAsync("Accessibility.getFullAXTree", new { depth = 8 }, cancellation).ConfigureAwait(false);
+        var results = new List<SemanticElement>(maxElements);
+        if (axDoc is not null && axDoc.RootElement.TryGetProperty("nodes", out JsonElement nodes) && nodes.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement node in nodes.EnumerateArray())
+            {
+                if (results.Count >= maxElements) break;
+                if (ComputerUseJson.GetBool(node, "ignored")) continue;
+                string role = AxValue(node, "role")?.ToLowerInvariant() ?? "";
+                if (!IsUsefulWebRole(role)) continue;
+                string name = AxValue(node, "name") ?? "";
+                string? val = AxValue(node, "value");
+                if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(val) && role is "generic" or "statictext")
+                    continue;
+                int? backendId = ComputerUseJson.GetInt(node, "backendDOMNodeId");
+                bool isPassword = AxBoolProperty(node, "protected") ||
+                                  PrivacyRedactor.IsSensitiveField(name, "", role, "", false);
+                bool focused = AxBoolProperty(node, "focused");
+                bool disabled = AxBoolProperty(node, "disabled");
+                bool? checkedState = AxTriState(node, "checked");
+                string safeName = isPassword ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(name);
+                string? safeVal = PrivacyRedactor.RedactElementValue(val, isPassword, sensitiveTab || isPassword);
+
+                string stableKey = $"cdp:{_connectedTarget?.Port}:{backendId ?? results.Count}:{role}:{safeName}";
+                string refId = _refs.AssignRef(ElementSource.Cdp, stableKey);
+                ScreenRect bounds = ScreenRect.Empty;
+                if (backendId is > 0 && IsInteractiveWebRole(role) && results.Count < 35)
+                {
+                    bounds = await TryGetScreenBoundsAsync(backendId.Value, winRect, dpi, cancellation).ConfigureAwait(false);
+                }
+
+                results.Add(new SemanticElement(
+                    RefId: refId,
+                    Source: ElementSource.Cdp,
+                    Role: role,
+                    Name: safeName,
+                    Value: safeVal,
+                    Bounds: bounds,
+                    Hwnd: browserHwnd,
+                    RuntimeKey: stableKey,
+                    Depth: 1,
+                    HasChildren: false,
+                    IsExpanded: true,
+                    IsEnabled: !disabled,
+                    IsFocused: focused,
+                    IsChecked: checkedState,
+                    IsPassword: isPassword,
+                    IsRedacted: isPassword || sensitiveTab,
+                    IsInteractive: IsInteractiveWebRole(role),
+                    Patterns: ["cdp"],
+                    CdpBackendNodeId: backendId,
+                    CdpUrl: currentUrl));
+            }
+        }
+
+        return _refs.ReplaceSource(ElementSource.Cdp, results);
+    }
+
+    public async Task<ToolExecutionResult> ClickTextAsync(string text, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        if (string.IsNullOrWhiteSpace(text)) return new(false, "Provide text to click.");
+        string lit = JsonSerializer.Serialize(text.Trim().ToLowerInvariant());
+        string js = $$"""
+            (() => {
+              const q = {{lit}};
+              const els = [...document.querySelectorAll('a,button,input[type=submit],input[type=button],[role=button],[role=link],[role=tab],[role=menuitem],label,summary')];
+              const hit = els.find(e => ((e.innerText || e.value || e.getAttribute('aria-label') || '').trim().toLowerCase() === q))
+                       || els.find(e => ((e.innerText || e.value || e.getAttribute('aria-label') || '').trim().toLowerCase().includes(q)));
+              if (!hit) return '';
+              hit.scrollIntoView({block:'center'});
+              hit.click();
+              return (hit.innerText || hit.value || hit.getAttribute('aria-label') || 'element').trim().slice(0, 60);
+            })()
+            """;
+        using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new { expression = js, returnByValue = true }, cancellation).ConfigureAwait(false);
+        string matched = res is not null && res.RootElement.TryGetProperty("result", out JsonElement r) ? ComputerUseJson.GetString(r, "value") ?? "" : "";
+        return string.IsNullOrEmpty(matched)
+            ? new(false, $"No clickable web text matching \"{text}\".")
+            : new(true, $"Clicked \"{matched}\" via CDP.");
+    }
+
+    public async Task<ToolExecutionResult> FillByTextAsync(string targetHint, string value, bool clearFirst = true,
+        bool submit = false, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        string qLit = JsonSerializer.Serialize((targetHint ?? "").Trim().ToLowerInvariant());
+        string vLit = JsonSerializer.Serialize(value ?? "");
+        string js = $$"""
+            (() => {
+              const q = {{qLit}};
+              const v = {{vLit}};
+              const inputs = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]),textarea,[contenteditable=true]')];
+              const el = !q ? document.activeElement
+                : inputs.find(e => [e.placeholder, e.getAttribute('aria-label'), e.name, e.id].some(s => (s||'').toLowerCase().includes(q)))
+                || inputs[0];
+              if (!el) return false;
+              el.scrollIntoView({block:'center'});
+              el.focus();
+              const next = {{(clearFirst ? "v" : "(el.value || el.innerText || '') + v")}};
+              const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
+              if (setter) setter.call(el, next); else if ('value' in el) el.value = next; else el.innerText = next;
+              el.dispatchEvent(new Event('input', {bubbles:true}));
+              el.dispatchEvent(new Event('change', {bubbles:true}));
+              return true;
+            })()
+            """;
+        using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new { expression = js, returnByValue = true }, cancellation).ConfigureAwait(false);
+        bool ok = res is not null && res.RootElement.TryGetProperty("result", out JsonElement r) &&
+                  r.TryGetProperty("value", out JsonElement val) && val.ValueKind == JsonValueKind.True;
+        if (!ok) return new(false, $"Could not find web input matching \"{targetHint}\".");
+        if (submit)
+        {
+            await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
+            await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
+        }
+        string valStr = value ?? "";
+        return new(true, $"Filled web input \"{targetHint}\" ({valStr.Length} chars{(submit ? " + Enter" : "")}).");
+    }
+
+    public async Task<ToolExecutionResult> NavigateAsync(string url, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https" or "file"))
+            return new(false, "Only http://, https://, or file:// URLs are allowed.");
+        await SendCommandAsync("Page.navigate", new { url = uri.ToString() }, cancellation).ConfigureAwait(false);
+        // Wait for document readyState === 'complete' (up to 6s) instead of blind 350ms sleep.
+        var deadline = DateTime.UtcNow.AddSeconds(6);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(180, cancellation).ConfigureAwait(false);
+            using JsonDocument? state = await SendCommandAsync("Runtime.evaluate",
+                new { expression = "document.readyState", returnByValue = true }, cancellation).ConfigureAwait(false);
+            string? rs = state is not null && state.RootElement.TryGetProperty("result", out JsonElement r)
+                ? ComputerUseJson.GetString(r, "value") : null;
+            if (rs == "complete") break;
+        }
+        if (_connectedTarget is not null) _connectedTarget = _connectedTarget with { Url = uri.ToString() };
+        return new(true, $"Navigated to {uri}.");
+    }
+
+    public async Task<ToolExecutionResult> ExtractFormFieldsAsync(CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        const string js = """
+            (() => {
+              const out = [];
+              const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+              const labelFor = (el) => {
+                if (el.getAttribute('aria-label')) return norm(el.getAttribute('aria-label'));
+                const lby = el.getAttribute('aria-labelledby');
+                if (lby) {
+                  const txt = lby.split(/\s+/).map(id => norm(document.getElementById(id)?.innerText)).filter(Boolean).join(' ');
+                  if (txt) return txt;
+                }
+                if (el.id) {
+                  const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+                  if (lbl) return norm(lbl.innerText);
+                }
+                const card = el.closest('[role="listitem"], .freebirdFormviewerViewNumberedItemContainer, [data-params], fieldset, .form-group, .field');
+                if (card) {
+                  const h = card.querySelector('[role="heading"], legend, label, .M7eMe');
+                  if (h) return norm(h.innerText);
+                }
+                return norm(el.placeholder || el.name || el.type || 'Field');
+              };
+              const seen = new Set();
+              document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select, [role="radio"], [role="checkbox"], [role="listbox"], [role="combobox"]').forEach((el, idx) => {
+                const r = el.getBoundingClientRect();
+                if (r.width === 0 && r.height === 0) return;
+                const role = el.getAttribute('role') || el.tagName.toLowerCase();
+                const type = el.type || role;
+                const label = labelFor(el).slice(0, 80);
+                const req = el.required || el.getAttribute('aria-required') === 'true' || label.includes('*');
+                const val = ('value' in el && el.type !== 'password') ? String(el.value || '') : (el.getAttribute('aria-checked') || (el.checked ? 'checked' : ''));
+                let extra = '';
+                if (el.tagName === 'SELECT') extra = ' options=[' + [...el.options].slice(0, 12).map(o => norm(o.text)).join(', ') + ']';
+                const key = type + '|' + label + '|' + val;
+                if (seen.has(key)) return;
+                seen.add(key);
+                out.push(`${out.length + 1}. [${type}${req ? ', required' : ''}] "${label}"${val ? ` = "${val.slice(0, 40)}"` : ' (empty)'}${extra}`);
+              });
+              const hasSubmit = !![...document.querySelectorAll('button, input[type=submit], [role=button]')].find(b => /submit|send|next|continue/i.test(b.innerText || b.value || ''));
+              return (document.title ? `FORM: "${document.title}" (${location.href})\n` : '') +
+                     (out.length ? out.slice(0, 30).join('\n') : 'No interactive form fields detected.') +
+                     (hasSubmit ? '\n[Submit / Next button present]' : '');
+            })()
+            """;
+        using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new { expression = js, returnByValue = true }, cancellation).ConfigureAwait(false);
+        string text = res is not null && res.RootElement.TryGetProperty("result", out JsonElement r)
+            ? ComputerUseJson.GetString(r, "value") ?? "" : "";
+        return new(!string.IsNullOrWhiteSpace(text), "Extracted form fields via CDP.", StateMayHaveChanged: false, ExtractedData: PrivacyRedactor.RedactSecrets(text));
+    }
+
+    public async Task<ToolExecutionResult> ClickRefAsync(string refId, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        SemanticElement? el = _refs.Get(refId);
+        if (el is null || el.CdpBackendNodeId is not { } backendId)
+            return new(false, $"Web element [{refId}] not found.");
+
+        string? objectId = await ResolveObjectIdAsync(backendId, cancellation).ConfigureAwait(false);
+        if (objectId is null) return new(false, $"Could not resolve DOM node for [{refId}].");
+
+        await SendCommandAsync("Runtime.callFunctionOn", new
+        {
+            objectId,
+            functionDeclaration = "function(){ this.scrollIntoView({block:'center'}); if (typeof this.focus==='function') this.focus(); if (typeof this.click==='function') this.click(); return true; }",
+            returnByValue = true,
+        }, cancellation).ConfigureAwait(false);
+        return new(true, $"Clicked web element [{el.RefId}] {el.Role} \"{el.Name}\".");
+    }
+
+    public async Task<ToolExecutionResult> FillRefAsync(string refId, string text, bool clearFirst = true,
+        bool pressEnter = false, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        SemanticElement? el = _refs.Get(refId);
+        if (el is null || el.CdpBackendNodeId is not { } backendId)
+            return new(false, $"Web element [{refId}] not found.");
+
+        string? objectId = await ResolveObjectIdAsync(backendId, cancellation).ConfigureAwait(false);
+        if (objectId is null) return new(false, $"Could not resolve DOM node for [{refId}].");
+
+        string js = clearFirst
+            ? "function(v){ this.scrollIntoView({block:'center'}); this.focus(); const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this),'value')?.set; if(setter) setter.call(this, v); else if ('value' in this) this.value = v; else this.innerText = v; this.dispatchEvent(new Event('input',{bubbles:true})); this.dispatchEvent(new Event('change',{bubbles:true})); return true; }"
+            : "function(v){ this.scrollIntoView({block:'center'}); this.focus(); if ('value' in this) this.value += v; else this.innerText += v; this.dispatchEvent(new Event('input',{bubbles:true})); this.dispatchEvent(new Event('change',{bubbles:true})); return true; }";
+        await SendCommandAsync("Runtime.callFunctionOn", new
+        {
+            objectId,
+            functionDeclaration = js,
+            arguments = new[] { new { value = text } },
+            returnByValue = true,
+        }, cancellation).ConfigureAwait(false);
+
+        if (pressEnter)
+        {
+            await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
+            await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
+        }
+        return new(true, $"Filled web element [{el.RefId}] ({text.Length} chars){(pressEnter ? " and pressed Enter" : "")}.");
+    }
+
+    public async Task<ToolExecutionResult> ExtractTextAsync(int maxChars = 12000, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new
+        {
+            expression = "(document.title ? 'TITLE: ' + document.title + '\\nURL: ' + location.href + '\\n\\n' : '') + (document.body ? document.body.innerText : '')",
+            returnByValue = true,
+        }, cancellation).ConfigureAwait(false);
+
+        string text = "";
+        if (res is not null && res.RootElement.TryGetProperty("result", out JsonElement r))
+            text = ComputerUseJson.GetString(r, "value") ?? "";
+
+        text = PrivacyRedactor.RedactSecrets(text);
+        if (text.Length > maxChars) text = text[..maxChars] + "\n[Truncated]";
+        return new(true, $"Extracted {text.Length} chars from active web page.", StateMayHaveChanged: false, ExtractedData: text);
+    }
+
+    public async Task<ToolExecutionResult> ScrollAsync(string direction, int amount = 4, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        int px = Math.Clamp(amount, 1, 20) * 180;
+        (int dx, int dy) = direction.ToLowerInvariant() switch
+        {
+            "up" => (0, -px),
+            "left" => (-px, 0),
+            "right" => (px, 0),
+            _ => (0, px),
+        };
+        await SendCommandAsync("Runtime.evaluate", new
+        {
+            expression = $"window.scrollBy({dx}, {dy}); true;",
+            returnByValue = true,
+        }, cancellation).ConfigureAwait(false);
+        return new(true, $"Scrolled {direction} by {px}px.");
+    }
+
+    public async Task<ToolExecutionResult> WaitForSelectorAsync(string selector, int timeoutMs = 5000, CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return new(false, "CDP is not connected.");
+        string escaped = JsonSerializer.Serialize(selector);
+        var deadline = DateTime.UtcNow.AddMilliseconds(Math.Clamp(timeoutMs, 200, 15000));
+        while (DateTime.UtcNow < deadline)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new
+            {
+                expression = $"Boolean(document.querySelector({escaped}))",
+                returnByValue = true,
+            }, cancellation).ConfigureAwait(false);
+            if (res is not null && res.RootElement.TryGetProperty("result", out JsonElement r) &&
+                r.TryGetProperty("value", out JsonElement v) && v.ValueKind == JsonValueKind.True)
+                return new(true, $"Selector '{selector}' appeared.", StateMayHaveChanged: false);
+            await Task.Delay(120, cancellation).ConfigureAwait(false);
+        }
+        return new(false, $"Timed out waiting for selector '{selector}'.", StateMayHaveChanged: false);
+    }
+
+    public async Task<string?> ActivePageUrlAsync(CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return _connectedTarget?.Url;
+        try
+        {
+            using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new
+            {
+                expression = "location.href",
+                returnByValue = true,
+            }, cancellation).ConfigureAwait(false);
+            if (res is not null && res.RootElement.TryGetProperty("result", out JsonElement r))
+                return ComputerUseJson.GetString(r, "value");
+        }
+        catch { }
+        return _connectedTarget?.Url;
+    }
+
+    /// <summary>
+    /// Optional read-only accessibility/DOM chess hint when CDP is attached (orientation, visible turn/game-over banner,
+    /// promotion dialog detection). Never reads hidden engine state or opponent secrets; falls back silently to null.
+    /// </summary>
+    public async Task<string?> TryReadChessDomHintAsync(CancellationToken cancellation = default)
+    {
+        if (!IsConnected) return null;
+        const string js = """
+            (() => {
+              const board = document.querySelector('wc-chess-board, cg-board, .chessboard, #board, [data-board], [role="grid"][aria-label*="chess" i]');
+              if (!board) return '';
+              const flipped = board.classList.contains('flipped') ||
+                              !!board.closest('.orientation-black, .flipped, [data-orientation="black"]');
+              const bodyTxt = (document.body?.innerText || '').slice(0, 2500);
+              const statusMatch = bodyTxt.match(/(checkmate|stalemate|draw\b|white wins|black wins|you win|you lose|your turn|white to move|black to move|opponent['’]s turn|game over)/i);
+              const promo = !!document.querySelector('.promotion-window, .promotion-square, #promotion-choice, [data-promotion]');
+              const parts = ['DOM: board=' + board.tagName.toLowerCase(), 'flipped=' + flipped];
+              if (statusMatch) parts.push('status="' + statusMatch[0] + '"');
+              if (promo) parts.push('PROMOTION_DIALOG_OPEN=true');
+              return parts.join(', ');
+            })()
+            """;
+        try
+        {
+            using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new { expression = js, returnByValue = true }, cancellation).ConfigureAwait(false);
+            string s = res is not null && res.RootElement.TryGetProperty("result", out JsonElement r)
+                ? ComputerUseJson.GetString(r, "value") ?? "" : "";
+            return string.IsNullOrWhiteSpace(s) ? null : s;
+        }
+        catch { return null; }
+    }
+
+    private async Task<string?> ResolveObjectIdAsync(int backendNodeId, CancellationToken cancellation)
+    {
+        using JsonDocument? doc = await SendCommandAsync("DOM.resolveNode", new { backendNodeId }, cancellation).ConfigureAwait(false);
+        if (doc is not null && doc.RootElement.TryGetProperty("object", out JsonElement obj))
+            return ComputerUseJson.GetString(obj, "objectId");
+        return null;
+    }
+
+    private async Task<ScreenRect> TryGetScreenBoundsAsync(int backendNodeId, ScreenRect winRect, double dpi, CancellationToken cancellation)
+    {
+        try
+        {
+            using JsonDocument? doc = await SendCommandAsync("DOM.getBoxModel", new { backendNodeId }, cancellation).ConfigureAwait(false);
+            if (doc is null || !doc.RootElement.TryGetProperty("model", out JsonElement model) ||
+                !model.TryGetProperty("content", out JsonElement quad) || quad.GetArrayLength() < 8)
+                return ScreenRect.Empty;
+            double x0 = quad[0].GetDouble() * dpi;
+            double y0 = quad[1].GetDouble() * dpi;
+            double x2 = quad[4].GetDouble() * dpi;
+            double y2 = quad[5].GetDouble() * dpi;
+            int w = Math.Max(0, (int)Math.Round(x2 - x0));
+            int h = Math.Max(0, (int)Math.Round(y2 - y0));
+            if (w == 0 || h == 0) return ScreenRect.Empty;
+            // Query real browser chrome height instead of hardcoded 88px offset.
+            double chromeDip = 88;
+            using (JsonDocument? ch = await SendCommandAsync("Runtime.evaluate", new { expression = "Math.max(0, window.outerHeight - window.innerHeight)", returnByValue = true }, cancellation).ConfigureAwait(false))
+            {
+                if (ch is not null && ch.RootElement.TryGetProperty("result", out JsonElement rr) && rr.TryGetProperty("value", out JsonElement vv) && vv.TryGetDouble(out double d))
+                    chromeDip = d;
+            }
+            return new ScreenRect(winRect.X + (int)Math.Round(x0), winRect.Y + (int)Math.Round(chromeDip * dpi + y0), w, h);
+        }
+        catch { return ScreenRect.Empty; }
+    }
+
+    private async Task<JsonDocument?> SendCommandAsync(string method, object? parameters, CancellationToken cancellation)
+    {
+        if (_ws is not { State: WebSocketState.Open } ws) return null;
+        int id = Interlocked.Increment(ref _nextMessageId);
+        var payload = parameters is null
+            ? JsonSerializer.SerializeToUtf8Bytes(new { id, method }, ComputerUseJson.Compact)
+            : JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = parameters }, ComputerUseJson.Compact);
+
+        await _sendLock.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            await ws.SendAsync(payload, WebSocketMessageType.Text, true, cancellation).ConfigureAwait(false);
+            var buffer = new byte[16 * 1024];
+            while (true)
+            {
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult received;
+                do
+                {
+                    received = await ws.ReceiveAsync(buffer, cancellation).ConfigureAwait(false);
+                    if (received.MessageType == WebSocketMessageType.Close) return null;
+                    ms.Write(buffer, 0, received.Count);
+                } while (!received.EndOfMessage);
+
+                JsonDocument doc = JsonDocument.Parse(ms.ToArray());
+                if (doc.RootElement.TryGetProperty("id", out JsonElement msgId) && msgId.TryGetInt32(out int parsedId) && parsedId == id)
+                {
+                    if (doc.RootElement.TryGetProperty("result", out JsonElement result))
+                    {
+                        JsonDocument cloned = JsonDocument.Parse(result.GetRawText());
+                        doc.Dispose();
+                        return cloned;
+                    }
+                    doc.Dispose();
+                    return null;
+                }
+                doc.Dispose();
+            }
+        }
+        finally { _sendLock.Release(); }
+    }
+
+    private static bool IsLoopbackWs(string wsUrl) =>
+        Uri.TryCreate(wsUrl, UriKind.Absolute, out Uri? uri) &&
+        uri.Scheme == "ws" &&
+        (uri.Host is "127.0.0.1" or "localhost" or "::1");
+
+    private static bool IsUsefulWebRole(string role) => role is
+        "link" or "button" or "textbox" or "searchbox" or "combobox" or "checkbox" or "radio" or
+        "switch" or "tab" or "menuitem" or "option" or "slider" or "spinbutton" or "heading" or "statictext";
+
+    private static bool IsInteractiveWebRole(string role) => role is
+        "link" or "button" or "textbox" or "searchbox" or "combobox" or "checkbox" or "radio" or
+        "switch" or "tab" or "menuitem" or "option" or "slider" or "spinbutton";
+
+    private static string? AxValue(JsonElement node, string prop) =>
+        node.TryGetProperty(prop, out JsonElement p) && p.ValueKind == JsonValueKind.Object
+            ? ComputerUseJson.GetString(p, "value") : null;
+
+    private static bool AxBoolProperty(JsonElement node, string propName)
+    {
+        if (!node.TryGetProperty("properties", out JsonElement props) || props.ValueKind != JsonValueKind.Array) return false;
+        foreach (JsonElement prop in props.EnumerateArray())
+        {
+            if (ComputerUseJson.GetString(prop, "name") == propName &&
+                prop.TryGetProperty("value", out JsonElement val) &&
+                val.TryGetProperty("value", out JsonElement inner) &&
+                inner.ValueKind == JsonValueKind.True) return true;
+        }
+        return false;
+    }
+
+    private static bool? AxTriState(JsonElement node, string propName)
+    {
+        if (!node.TryGetProperty("properties", out JsonElement props) || props.ValueKind != JsonValueKind.Array) return null;
+        foreach (JsonElement prop in props.EnumerateArray())
+        {
+            if (ComputerUseJson.GetString(prop, "name") != propName) continue;
+            string? s = prop.TryGetProperty("value", out JsonElement val) ? ComputerUseJson.GetString(val, "value") : null;
+            if (s == "true") return true;
+            if (s == "false") return false;
+        }
+        return null;
+    }
+
+    public async Task DisconnectAsync()
+    {
+        ClientWebSocket? ws = Interlocked.Exchange(ref _ws, null);
+        _connectedTarget = null;
+        if (ws is null) return;
+        try
+        {
+            if (ws.State == WebSocketState.Open)
+                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Done", CancellationToken.None).ConfigureAwait(false);
+        }
+        catch { }
+        finally { ws.Dispose(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await DisconnectAsync().ConfigureAwait(false);
+        _sendLock.Dispose();
+    }
+}
