@@ -109,7 +109,6 @@ public partial class MainWindow
                 Header = caption,
                 IsCheckable = true,
                 IsChecked = selected,
-                InputGestureText = selected ? "✓" : "",
             };
             choice.Click += (_, _) =>
             {
@@ -135,7 +134,7 @@ public partial class MainWindow
             bool selected = QwenReasoning == mode;
             var choice = new MenuItem
             {
-                Header = mode.ToString(), IsCheckable = true, IsChecked = selected, InputGestureText = selected ? "✓" : "",
+                Header = mode.ToString(), IsCheckable = true, IsChecked = selected,
             };
             choice.Click += (_, _) =>
             {

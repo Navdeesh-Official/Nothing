@@ -45,6 +45,11 @@ internal sealed class LocalAccessSettingsWindow : Window
         close.Click += (_, _) => Close();
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
+        var minBtn = Button("\uE921", "Minimize local settings", "IconButton");
+        minBtn.Margin = new Thickness(0, 0, 2, 0);
+        minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        DockPanel.SetDock(minBtn, Dock.Right);
+        header.Children.Add(minBtn);
         header.Children.Add(new TextBlock { Text = Title, FontSize = 23, FontWeight = FontWeights.SemiBold });
         header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch (InvalidOperationException) { } } };
         DockPanel.SetDock(header, Dock.Top);

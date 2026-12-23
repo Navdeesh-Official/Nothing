@@ -72,6 +72,11 @@ internal sealed class ProviderSettingsWindow : Window
         close.Click += (_, _) => DialogResult = false;
         DockPanel.SetDock(close, Dock.Right);
         titleRow.Children.Add(close);
+        var minBtn = MakeButton("\uE921", "Minimize AI providers", "IconButton");
+        minBtn.Margin = new Thickness(0, 0, 2, 0);
+        minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        DockPanel.SetDock(minBtn, Dock.Right);
+        titleRow.Children.Add(minBtn);
         titleRow.Children.Add(new TextBlock { Text = Title, FontWeight = FontWeights.SemiBold, FontSize = 22 });
         titleRow.MouseLeftButtonDown += (_, args) => { if (args.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch (InvalidOperationException) { } } };
         header.Children.Add(titleRow);

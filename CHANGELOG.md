@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.2 — Editable Model Dropdown, Submenus & UX Polish
+
+### Fixed
+- **Selected cloud model now displays cleanly:** Added the missing `PART_EditableTextBox` (with dark-mode styling and custom focus-free template) to `FieldCombo` in `Theme.xaml` so selecting any model in **Settings → Computer Use → Cloud model** immediately shows the chosen model name instead of a blank box. Synced `SelectedItem` and `SelectionChanged` thinking-level updates with `e.AddedItems`, `DropDownClosed`, and `LostFocus`.
+- **Submenus & checkmarks in context menus:** Added the missing `PART_Popup` submenu host, `SubArrow` chevron (`▸`), and `CheckGlyph` (`✓`) indicator to `MenuItem` in `Theme.xaml` so **Cursor speed**, **Engine**, **Routines**, and **Switch Ollama/LM Studio model…** submenus open and display active checks properly.
+- **Visible `Expander` headers:** Fixed missing `TextElement.Foreground` propagation in `Theme.xaml`'s `Expander` template so headers like **Advanced options** and **Advanced settings** render brightly on dark backgrounds.
+- **ComboBox text contrast & clipping:** Added explicit foreground propagation, `ContentTemplateSelector`, `TextTrimming="CharacterEllipsis"`, focus/open border highlights, and selected-item checkmarks to `FieldCombo`.
+- **Settings UX consistency & auto-refresh:** Increased default heights of **Settings Hub** (`660`) and **Computer Use Settings** (`720`) to eliminate clipped checkboxes/controls, tightened **Speech language** labels so they don't truncate, auto-refreshed live ChatGPT account models when opening Computer Use Settings while signed in, and added Minimize (`—`) buttons across the remaining Settings windows (`ProviderSettingsWindow`, `MemorySettingsWindow`, `ImageSettingsWindow`, `ShortcutSettingsWindow`, `LocalAccessSettingsWindow`).
+
 ## 2.0.1 — Settings, OAuth & Stability Fixes
 
 ### Fixed

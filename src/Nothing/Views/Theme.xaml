@@ -169,16 +169,29 @@
         <Setter Property="MinHeight" Value="31" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{StaticResource Ink}" />
+        <Setter Property="Background" Value="{StaticResource Panel}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocus}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="ItemContainerStyle">
             <Setter.Value>
                 <Style TargetType="ComboBoxItem">
                     <Setter Property="Foreground" Value="{StaticResource Ink}" />
+                    <Setter Property="Cursor" Value="Hand" />
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ComboBoxItem">
-                                <Border x:Name="Item" CornerRadius="4" Padding="8,5" Background="Transparent">
-                                    <ContentPresenter />
+                                <Border x:Name="Item" CornerRadius="4" Padding="8,5" Background="Transparent"
+                                        BorderBrush="Transparent" BorderThickness="1" Margin="0,0.5">
+                                    <DockPanel LastChildFill="True">
+                                        <TextBlock x:Name="SelectedMark" DockPanel.Dock="Right" Text="&#xE73E;"
+                                                   FontFamily="{StaticResource IconFont}" FontSize="10"
+                                                   Foreground="{StaticResource Accent}" Margin="8,0,0,0"
+                                                   VerticalAlignment="Center" Visibility="Collapsed" />
+                                        <ContentPresenter TextElement.Foreground="{StaticResource Ink}"
+                                                          VerticalAlignment="Center" />
+                                    </DockPanel>
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsHighlighted" Value="True">
@@ -186,6 +199,11 @@
                                     </Trigger>
                                     <Trigger Property="IsSelected" Value="True">
                                         <Setter TargetName="Item" Property="Background" Value="{StaticResource Raised}" />
+                                        <Setter TargetName="Item" Property="BorderBrush" Value="#54545E" />
+                                        <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible" />
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.45" />
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
@@ -197,38 +215,83 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBox">
-                    <Grid>
-                        <ToggleButton Focusable="False" ClickMode="Press"
+                    <Grid SnapsToDevicePixels="True">
+                        <Border x:Name="ComboBoxBorder" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" />
+                        <ToggleButton x:Name="DropToggle" Focusable="False" ClickMode="Press" Cursor="Hand"
                                       IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border x:Name="ComboBoxBorder" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" />
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="ComboBoxBorder" Property="BorderBrush" Value="#66666C" />
-                                            <Setter TargetName="ComboBoxBorder" Property="Background" Value="{StaticResource Raised}" />
-                                        </Trigger>
-                                        <Trigger Property="IsChecked" Value="True">
-                                            <Setter TargetName="ComboBoxBorder" Property="BorderBrush" Value="{StaticResource Ink}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
+                                    <Border Background="Transparent" CornerRadius="6">
+                                        <TextBlock Text="&#xE70D;" Style="{StaticResource Glyph}" FontSize="9"
+                                                   Foreground="{StaticResource Secondary}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   Margin="0,0,10,0" />
+                                    </Border>
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
-                        <ContentPresenter Margin="9,1,28,1" IsHitTestVisible="False" VerticalAlignment="Center"
-                                          Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
-                        <TextBlock Text="&#xE70D;" Style="{StaticResource Glyph}" FontSize="9" Foreground="{StaticResource Secondary}"
-                                   HorizontalAlignment="Right" Margin="0,0,9,0" IsHitTestVisible="False" />
-                        <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True"
-                               PopupAnimation="Fade" Focusable="False">
-                            <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6"
+                        <ContentPresenter x:Name="ContentSite" Margin="9,1,28,1" IsHitTestVisible="False"
+                                          VerticalAlignment="Center" HorizontalAlignment="Left"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                          ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                          TextElement.Foreground="{TemplateBinding Foreground}">
+                            <ContentPresenter.Resources>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                </Style>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
+                        <TextBox x:Name="PART_EditableTextBox" Margin="9,1,28,1" Padding="0"
+                                 VerticalContentAlignment="Center" HorizontalContentAlignment="Left"
+                                 Background="Transparent" BorderThickness="0"
+                                 Foreground="{StaticResource Ink}" CaretBrush="{StaticResource Accent}"
+                                 SelectionBrush="{StaticResource Accent}" SelectionOpacity="0.33"
+                                 FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}"
+                                 Focusable="True" IsReadOnly="{TemplateBinding IsReadOnly}"
+                                 Visibility="Hidden">
+                            <TextBox.Template>
+                                <ControlTemplate TargetType="TextBox">
+                                    <Border Background="Transparent">
+                                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                                      VerticalAlignment="Center" />
+                                    </Border>
+                                </ControlTemplate>
+                            </TextBox.Template>
+                        </TextBox>
+                        <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
+                               AllowsTransparency="True" PopupAnimation="Fade" Focusable="False">
+                            <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                                    BorderThickness="1" CornerRadius="6" Margin="0,2,0,0"
                                     MinWidth="{TemplateBinding ActualWidth}" MaxHeight="270" Padding="4">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True"><ItemsPresenter /></ScrollViewer>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True">
+                                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                </ScrollViewer>
                             </Border>
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55" /></Trigger>
+                        <Trigger Property="IsEditable" Value="True">
+                            <Setter Property="IsTabStop" Value="False" />
+                            <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ContentSite" Property="Visibility" Value="Hidden" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="ComboBoxBorder" Property="BorderBrush" Value="#66666C" />
+                            <Setter TargetName="ComboBoxBorder" Property="Background" Value="{StaticResource Raised}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="ComboBoxBorder" Property="BorderBrush" Value="{StaticResource Ink}" />
+                        </Trigger>
+                        <Trigger Property="IsDropDownOpen" Value="True">
+                            <Setter TargetName="ComboBoxBorder" Property="BorderBrush" Value="{StaticResource Ink}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.55" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -347,17 +410,51 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
-                    <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
-                            <TextBlock Grid.Column="1" Text="{TemplateBinding InputGestureText}" Style="{StaticResource KeyText}" Margin="12,0,3,0" />
-                        </Grid>
-                    </Border>
+                    <Grid>
+                        <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CheckGlyph" Grid.Column="0" Text="&#xE73E;"
+                                           FontFamily="{StaticResource IconFont}" FontSize="10"
+                                           Foreground="{StaticResource Accent}" Width="18"
+                                           VerticalAlignment="Center" Visibility="Collapsed" />
+                                <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}"
+                                                  VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}"
+                                           Style="{StaticResource KeyText}" Margin="12,0,3,0" />
+                                <TextBlock x:Name="SubArrow" Grid.Column="3" Text="&#xE76C;"
+                                           FontFamily="{StaticResource IconFont}" FontSize="9"
+                                           Foreground="{StaticResource Muted}" VerticalAlignment="Center"
+                                           Margin="10,0,0,0" Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="2" VerticalOffset="-4"
+                               IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                               AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                            <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                                    BorderThickness="1" CornerRadius="9" Padding="5" MinWidth="170">
+                                <ScrollViewer CanContentScroll="True" MaxHeight="440" VerticalScrollBarVisibility="Auto">
+                                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsCheckable" Value="True">
+                            <Setter TargetName="CheckGlyph" Property="Visibility" Value="Hidden" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="SubArrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="Row" Property="Background" Value="{StaticResource Hover}" />
                         </Trigger>
@@ -604,32 +701,39 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Expander">
                     <StackPanel>
-                        <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                        <ToggleButton x:Name="HeaderToggle"
+                                      IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                      Foreground="{TemplateBinding Foreground}"
                                       Cursor="Hand" FocusVisualStyle="{StaticResource ButtonFocus}">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border x:Name="Hdr" CornerRadius="6" Padding="4,4" Background="Transparent">
+                                    <Border x:Name="Hdr" CornerRadius="6" Padding="4,5" Background="Transparent">
                                         <DockPanel LastChildFill="True">
                                             <TextBlock x:Name="Chevron" DockPanel.Dock="Left" Text="&#xE76C;"
                                                        FontFamily="{StaticResource IconFont}" FontSize="10"
                                                        Foreground="{StaticResource Muted}" VerticalAlignment="Center"
-                                                       Margin="2,0,7,0" />
-                                            <ContentPresenter ContentSource="Content" RecognizesAccessKey="True"
+                                                       Margin="2,0,8,0" />
+                                            <ContentPresenter x:Name="HeaderContent" ContentSource="Content"
+                                                              RecognizesAccessKey="True"
+                                                              TextElement.Foreground="{TemplateBinding Foreground}"
                                                               VerticalAlignment="Center" />
                                         </DockPanel>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="Hdr" Property="Background" Value="{StaticResource Subtle}" />
+                                            <Setter TargetName="Chevron" Property="Foreground" Value="{StaticResource Ink}" />
+                                            <Setter TargetName="HeaderContent" Property="TextElement.Foreground" Value="{StaticResource Ink}" />
                                         </Trigger>
                                         <Trigger Property="IsChecked" Value="True">
                                             <Setter TargetName="Chevron" Property="Text" Value="&#xE70D;" />
                                             <Setter TargetName="Chevron" Property="Foreground" Value="{StaticResource Ink}" />
+                                            <Setter TargetName="HeaderContent" Property="TextElement.Foreground" Value="{StaticResource Ink}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
                             </ToggleButton.Template>
-                            <ContentPresenter ContentSource="Header" />
+                            <ContentPresenter ContentSource="Header" TextElement.Foreground="{TemplateBinding Foreground}" />
                         </ToggleButton>
                         <ContentPresenter x:Name="Body" Visibility="Collapsed" Margin="0,4,0,0" />
                     </StackPanel>

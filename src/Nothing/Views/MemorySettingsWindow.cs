@@ -56,6 +56,11 @@ internal sealed class MemorySettingsWindow : Window
         close.Click += (_, _) => DialogResult = true;
         DockPanel.SetDock(close, Dock.Right);
         titleRow.Children.Add(close);
+        var minBtn = MakeButton("\uE921", "Minimize memory settings", "IconButton");
+        minBtn.Margin = new Thickness(0, 0, 2, 0);
+        minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        DockPanel.SetDock(minBtn, Dock.Right);
+        titleRow.Children.Add(minBtn);
         titleRow.Children.Add(new TextBlock { Text = "Memory", FontWeight = FontWeights.SemiBold, FontSize = 22 });
         titleRow.MouseLeftButtonDown += (_, args) =>
         {

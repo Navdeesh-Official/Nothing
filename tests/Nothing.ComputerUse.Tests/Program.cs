@@ -3941,5 +3941,117 @@ Run("LiveCall.WorkingMemoryAndNavigationRecall", () =>
         "EndSession must completely wipe RAM-only live call memory");
 });
 
+Run("Ui.ThemeTemplatesEditableComboExpanderMenuItem", () =>
+{
+    string? err = null;
+    var sta = new Thread(() =>
+    {
+        try
+        {
+            var dict = new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml"),
+            };
+            double Lum(System.Windows.Media.Brush? b)
+            {
+                if (b is not System.Windows.Media.SolidColorBrush s) return 0;
+                return (0.2126 * s.Color.R + 0.7152 * s.Color.G + 0.0722 * s.Color.B) / 255.0;
+            }
+            var host = new System.Windows.Controls.StackPanel();
+            host.Resources.MergedDictionaries.Add(dict);
+
+            // 1. Editable FieldCombo (used for Cloud model dropdown)
+            var editCombo = new System.Windows.Controls.ComboBox
+            {
+                Style = (Style)dict["FieldCombo"],
+                IsEditable = true,
+                ItemsSource = new[] { "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna" },
+            };
+            editCombo.SelectedItem = "gpt-6.2-sol";
+            editCombo.Text = "gpt-6.2-sol";
+            host.Children.Add(editCombo);
+
+            // 2. Non-editable FieldCombo
+            var roCombo = new System.Windows.Controls.ComboBox
+            {
+                Style = (Style)dict["FieldCombo"],
+                ItemsSource = new[] { "Off", "Medium" },
+                SelectedIndex = 1,
+            };
+            host.Children.Add(roCombo);
+
+            // 3. Expander with string header ("Advanced options")
+            var expander = new System.Windows.Controls.Expander
+            {
+                Header = "Advanced options",
+                Content = new System.Windows.Controls.TextBlock { Text = "Body" },
+            };
+            host.Children.Add(expander);
+
+            // 4. Checkable MenuItem + SubmenuHeader MenuItem
+            var checkItem = new System.Windows.Controls.MenuItem { Header = "Hands-free voice", IsCheckable = true, IsChecked = true };
+            var subItem = new System.Windows.Controls.MenuItem { Header = "Cursor speed" };
+            subItem.Items.Add(new System.Windows.Controls.MenuItem { Header = "Fast" });
+            var ctx = new System.Windows.Controls.ContextMenu();
+            ctx.Resources.MergedDictionaries.Add(dict);
+            ctx.Items.Add(checkItem);
+            ctx.Items.Add(subItem);
+
+            var win = new Window
+            {
+                Width = 480, Height = 300, Left = -4000, Top = -4000,
+                ShowInTaskbar = false, WindowStyle = WindowStyle.None,
+                AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent,
+                Content = host,
+            };
+            win.Resources.MergedDictionaries.Add(dict);
+            win.Show();
+            win.UpdateLayout();
+            editCombo.ApplyTemplate();
+            roCombo.ApplyTemplate();
+            expander.ApplyTemplate();
+            win.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+
+            var editBox = editCombo.Template.FindName("PART_EditableTextBox", editCombo) as System.Windows.Controls.TextBox
+                ?? throw new Exception("FieldCombo template is missing PART_EditableTextBox!");
+            var editSite = editCombo.Template.FindName("ContentSite", editCombo) as System.Windows.Controls.ContentPresenter
+                ?? throw new Exception("FieldCombo template is missing ContentSite!");
+            if (editBox.Visibility != Visibility.Visible) throw new Exception($"PART_EditableTextBox must be Visible when IsEditable=true, got {editBox.Visibility}");
+            if (editSite.Visibility != Visibility.Hidden) throw new Exception($"ContentSite must be Hidden when IsEditable=true, got {editSite.Visibility}");
+            if (editBox.Text != "gpt-6.2-sol") throw new Exception($"Expected PART_EditableTextBox.Text='gpt-6.2-sol', got '{editBox.Text}'");
+            double panelLum = Lum((System.Windows.Media.Brush)dict["Panel"]);
+            if (Lum(editBox.Foreground) - panelLum < 0.6) throw new Exception($"PART_EditableTextBox foreground contrast too low: fg={Lum(editBox.Foreground):0.00} bg={panelLum:0.00}");
+
+            var roBox = roCombo.Template.FindName("PART_EditableTextBox", roCombo) as System.Windows.Controls.TextBox;
+            var roSite = roCombo.Template.FindName("ContentSite", roCombo) as System.Windows.Controls.ContentPresenter;
+            if (roBox?.Visibility != Visibility.Hidden) throw new Exception("PART_EditableTextBox must be Hidden for non-editable ComboBox");
+            if (roSite?.Visibility != Visibility.Visible) throw new Exception("ContentSite must be Visible for non-editable ComboBox");
+
+            var hdrToggle = expander.Template.FindName("HeaderToggle", expander) as System.Windows.Controls.Primitives.ToggleButton
+                ?? throw new Exception("Expander template is missing HeaderToggle!");
+            if (Lum(hdrToggle.Foreground) - panelLum < 0.55)
+                throw new Exception($"Expander header contrast too low: fg={Lum(hdrToggle.Foreground):0.00} bg={panelLum:0.00}");
+
+            var menuStyle = (Style)dict[typeof(System.Windows.Controls.MenuItem)];
+            checkItem.Style = menuStyle;
+            subItem.Style = menuStyle;
+            checkItem.ApplyTemplate();
+            subItem.ApplyTemplate();
+            if (checkItem.Template.FindName("PART_Popup", checkItem) is not System.Windows.Controls.Primitives.Popup)
+                throw new Exception("MenuItem template is missing PART_Popup (submenus cannot open!)");
+            var chkGlyph = checkItem.Template.FindName("CheckGlyph", checkItem) as System.Windows.Controls.TextBlock
+                ?? throw new Exception("MenuItem template is missing CheckGlyph!");
+            if (chkGlyph.Visibility != Visibility.Visible)
+                throw new Exception($"CheckGlyph must be Visible when IsChecked=true, got {chkGlyph.Visibility}");
+
+            win.Close();
+        }
+        catch (Exception ex) { err = ex.ToString(); }
+    });
+    sta.SetApartmentState(ApartmentState.STA);
+    sta.Start();
+    Assert(sta.Join(10000) && err is null, err ?? "UI template STA test timed out");
+});
+
 Console.WriteLine($"\nTOTAL: {passed} passed, {failed} failed.");
 Environment.Exit(failed == 0 ? 0 : 1);

@@ -43,6 +43,11 @@ internal sealed class ShortcutSettingsWindow : Window
         close.Click += (_, _) => DialogResult = false;
         DockPanel.SetDock(close, Dock.Right);
         title.Children.Add(close);
+        var minBtn = Button("\uE921", "Minimize shortcut settings", "IconButton");
+        minBtn.Margin = new Thickness(0, 0, 2, 0);
+        minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        DockPanel.SetDock(minBtn, Dock.Right);
+        title.Children.Add(minBtn);
         title.Children.Add(new TextBlock { Text = Title, FontWeight = FontWeights.SemiBold, FontSize = 23 });
         title.MouseLeftButtonDown += (_, args) => { if (args.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch (InvalidOperationException) { } } };
         header.Children.Add(title);

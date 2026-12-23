@@ -53,7 +53,7 @@ internal sealed class AppSettingsWindow : Window
         ShowInTaskbar = true;
         Topmost = false;
         Width = Math.Min(560, SystemParameters.WorkArea.Width - 24);
-        Height = Math.Min(590, SystemParameters.WorkArea.Height - 28);
+        Height = Math.Min(660, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
 
         var layout = new DockPanel { LastChildFill = true };

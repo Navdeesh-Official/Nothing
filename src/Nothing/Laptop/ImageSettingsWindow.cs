@@ -45,6 +45,11 @@ internal sealed class ImageSettingsWindow : Window
         close.Click += (_, _) => DialogResult = false;
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
+        var minBtn = Button("\uE921", "Minimize image settings", "IconButton");
+        minBtn.Margin = new Thickness(0, 0, 2, 0);
+        minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        DockPanel.SetDock(minBtn, Dock.Right);
+        header.Children.Add(minBtn);
         header.Children.Add(new TextBlock { Text = Title, FontSize = 23, FontWeight = FontWeights.SemiBold });
         header.MouseLeftButtonDown += (_, args) => { if (args.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch (InvalidOperationException) { } } };
         DockPanel.SetDock(header, Dock.Top);

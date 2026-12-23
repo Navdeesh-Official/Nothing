@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>⬇ Download v2.0.1</strong></a> •
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>⬇ Download v2.0.2</strong></a> •
   <a href="#screenshots--live-demos">Screenshots</a> •
   <a href="#why-nothing">Features</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -130,8 +130,8 @@ Grab the latest Windows x64 build from **[GitHub Releases](https://github.com/Na
 
 | Package | What's inside | Best for |
 | --- | --- | --- |
-| **`Nothing-v2.0.1-win-x64.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU & CPU) + VC++ runtime + licenses + `Models/models.example.json` | Cloud ChatGPT **and** offline local GGUF models |
-| **`Nothing-v2.0.1-win-x64-slim.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users (smallest download) |
+| **`Nothing-v2.0.2-win-x64.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU & CPU) + VC++ runtime + licenses + `Models/models.example.json` | Cloud ChatGPT **and** offline local GGUF models |
+| **`Nothing-v2.0.2-win-x64-slim.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users (smallest download) |
 | **`SHA256SUMS.txt`** | SHA-256 checksums for both archives | Verifying download integrity |
 
 Extract anywhere on Windows 10/11 (x64) and run **`Nothing.exe`**. No model weights or personal data are bundled — connect your ChatGPT subscription immediately, or drop your preferred `.gguf` files into `Models/` and rename `Models/models.example.json` to `Models/models.json`.

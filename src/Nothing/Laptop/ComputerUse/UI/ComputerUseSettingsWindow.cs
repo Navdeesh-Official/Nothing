@@ -103,7 +103,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         ShowInTaskbar = true;
         Topmost = false;
         Width = Math.Min(610, SystemParameters.WorkArea.Width - 24);
-        Height = Math.Min(640, SystemParameters.WorkArea.Height - 24);
+        Height = Math.Min(720, SystemParameters.WorkArea.Height - 24);
         UseLayoutRounding = true;
 
         var layout = new DockPanel { LastChildFill = true };
@@ -277,7 +277,17 @@ internal sealed class ComputerUseSettingsWindow : Window
         };
         AutomationProperties.SetName(_cloudModelCombo, "ChatGPT cloud model");
         AutomationProperties.SetAutomationId(_cloudModelCombo, "NothingCuCloudModel");
-        _cloudModelCombo.SelectionChanged += (_, _) =>
+        _cloudModelCombo.SelectionChanged += (_, e) =>
+        {
+            if (_loadingCloudControls) return;
+            string? picked = e.AddedItems.Count > 0 ? e.AddedItems[0] as string : null;
+            SyncThinkingLevelsForSelectedModel(picked);
+        };
+        _cloudModelCombo.DropDownClosed += (_, _) =>
+        {
+            if (!_loadingCloudControls) SyncThinkingLevelsForSelectedModel();
+        };
+        _cloudModelCombo.LostFocus += (_, _) =>
         {
             if (!_loadingCloudControls) SyncThinkingLevelsForSelectedModel();
         };
@@ -344,10 +354,10 @@ internal sealed class ComputerUseSettingsWindow : Window
             Style = Theme("FieldCombo"),
             ItemsSource = new[]
             {
-                new Option<string>("parakeet", "English — Parakeet TDT 0.6B (Fast & accurate)"),
-                new Option<string>("small.en", "English — Whisper small.en"),
-                new Option<string>("small", "Multilingual (EN / HI / KN) — Whisper small"),
-                new Option<string>("tiny", "Fastest — Whisper tiny"),
+                new Option<string>("parakeet", "English · Parakeet TDT (Recommended)"),
+                new Option<string>("small.en", "English · Whisper small.en"),
+                new Option<string>("small", "Multilingual · Whisper small"),
+                new Option<string>("tiny", "Fastest · Whisper tiny"),
             },
         };
         var micOptions = new List<Option<string?>> { new(null, "System default microphone") };
@@ -567,6 +577,13 @@ internal sealed class ComputerUseSettingsWindow : Window
         };
 
         ApplyToControls(current);
+        Loaded += (_, _) =>
+        {
+            if (!_isClosed &&
+                !string.Equals(_executionMode, ComputerUseSettings.LocalMode, StringComparison.OrdinalIgnoreCase) &&
+                _chatGptAuth is { Current.IsSignedIn: true })
+                _ = RefreshChatGptModelsAsync();
+        };
     }
 
     private Button MakeSegmentButton(string label, string ariaName, string autoId)
@@ -623,18 +640,20 @@ internal sealed class ComputerUseSettingsWindow : Window
             }
 
             _cloudModelCombo.ItemsSource = list;
-            string pick = !string.IsNullOrWhiteSpace(selectedSlug) && list.Any(s => string.Equals(s, selectedSlug.Trim(), StringComparison.OrdinalIgnoreCase))
-                ? selectedSlug.Trim()
-                : list.FirstOrDefault() ?? ChatGptSubscriptionAuth.DefaultModel;
+            string? matched = !string.IsNullOrWhiteSpace(selectedSlug)
+                ? list.FirstOrDefault(s => string.Equals(s, selectedSlug.Trim(), StringComparison.OrdinalIgnoreCase))
+                : null;
+            string pick = matched ?? list.FirstOrDefault() ?? ChatGptSubscriptionAuth.DefaultModel;
+            _cloudModelCombo.SelectedItem = list.FirstOrDefault(s => string.Equals(s, pick, StringComparison.OrdinalIgnoreCase));
             _cloudModelCombo.Text = pick;
         }
         finally { _loadingCloudControls = false; }
         SyncThinkingLevelsForSelectedModel();
     }
 
-    private void SyncThinkingLevelsForSelectedModel()
+    private void SyncThinkingLevelsForSelectedModel(string? slugOverride = null)
     {
-        string slug = CurrentSelectedCloudModel();
+        string slug = !string.IsNullOrWhiteSpace(slugOverride) ? slugOverride.Trim() : CurrentSelectedCloudModel();
         ChatGptModelInfo? info = _loadedModelInfos.FirstOrDefault(m => string.Equals(m.Slug, slug, StringComparison.OrdinalIgnoreCase))
             ?? ChatGptSubscriptionAuth.FallbackModels.FirstOrDefault(m => string.Equals(m.Slug, slug, StringComparison.OrdinalIgnoreCase));
         ThinkingLevel[] supported = info?.SupportedThinking is { Length: > 0 } s
@@ -657,6 +676,8 @@ internal sealed class ComputerUseSettingsWindow : Window
     private string CurrentSelectedCloudModel()
     {
         string raw = (_cloudModelCombo.Text ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(raw) && _cloudModelCombo.SelectedItem is string sel)
+            raw = sel.Trim();
         return string.IsNullOrWhiteSpace(raw) ? (_chatGptAuth?.Current.SelectedModel ?? ChatGptSubscriptionAuth.DefaultModel) : raw;
     }
 
@@ -743,6 +764,8 @@ internal sealed class ComputerUseSettingsWindow : Window
     private async Task RefreshChatGptModelsAsync()
     {
         if (_isClosed || _chatGptAuth is null || !_chatGptAuth.Current.IsSignedIn) return;
+        bool IsCloudActive() => !string.Equals(_executionMode, ComputerUseSettings.LocalMode, StringComparison.OrdinalIgnoreCase);
+        if (!IsCloudActive()) return;
         string keep = CurrentSelectedCloudModel();
         _refreshModelsBtn.IsEnabled = false;
         _endpointStatus.Text = "Loading models from your ChatGPT account…";
@@ -751,11 +774,12 @@ internal sealed class ComputerUseSettingsWindow : Window
             var (ok, models, note) = await _chatGptAuth.FetchAvailableModelsAsync();
             if (_isClosed) return;
             PopulateCloudModelOptions(keep, models.Select(m => m.Slug).ToArray(), liveInfos: models);
-            _endpointStatus.Text = note ?? (ok ? "Models updated." : "Using recommended models.");
+            if (IsCloudActive())
+                _endpointStatus.Text = note ?? (ok ? "Models updated." : "Using recommended models.");
         }
         catch (Exception ex)
         {
-            if (!_isClosed) _endpointStatus.Text = $"Could not refresh models: {ex.Message}";
+            if (!_isClosed && IsCloudActive()) _endpointStatus.Text = $"Could not refresh models: {ex.Message}";
         }
         finally
         {
