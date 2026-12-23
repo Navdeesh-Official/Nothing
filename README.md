@@ -39,6 +39,23 @@ Built for speed, transparency, and community customization — **zero hardcoded 
 
 ---
 
+## Launch Video (30 s · Real UI · With Sound)
+
+Watch the 1080p launch film built directly from Nothing's real Windows WPF components:
+
+<p align="center">
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.0.0/nothing-v2.0.0-launch.mp4">
+    <img src="docs/assets/floating-labels-and-scoreboard.png" alt="Watch Nothing v2.0.0 Launch Video" width="880" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="docs/assets/nothing-v2.0.0-launch.mp4"><strong>▶ Play / Download Launch Video (1080p MP4 · ~6 MB)</strong></a> •
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.0.0/nothing-v2.0.0-launch.mp4">Direct Release Stream</a>
+</p>
+
+---
+
 ## Screenshots & Live Demos
 
 ### Real-Time Skydive Overlays, Permanent Widgets & Live RPS Scoreboard
