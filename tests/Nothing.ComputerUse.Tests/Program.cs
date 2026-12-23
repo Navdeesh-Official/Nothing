@@ -1490,6 +1490,18 @@ Run("ChatGptAuth.PkceJwtModelsAndRouting", () =>
     var hw = SystemHardwareInfo.Detect();
     Assert(hw.LogicalCores >= 1 && hw.RecommendedLocalModelBudgetBytes >= 1_500L * 1024 * 1024,
         $"Hardware budget should be positive and portable across PCs: {hw.FormatShortSummary()}");
+
+    // Clean first-run without Models/models.json must load empty catalog and still expose ChatGPT subscription
+    string emptyRoot = Path.Combine(Path.GetTempPath(), "nothing-empty-cat-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(Path.Combine(emptyRoot, "Models"));
+    try
+    {
+        ModelCatalog firstRun = ModelCatalog.Load(new AppPaths(emptyRoot))
+            .WithChatGptSubscription(new ChatGptAccountState(ProtectedAccessToken: ProviderSecrets.Protect("tok_first"), SelectedModel: "gpt-5.4-mini"));
+        Assert(firstRun.Slots.Any(s => s.Slot == 99 && s.IsAvailable && s.Name == "gpt-5.4-mini"),
+            "First-run without Models/models.json must still expose signed-in ChatGPT subscription");
+    }
+    finally { try { Directory.Delete(emptyRoot, true); } catch { } }
 });
 
 // Simplified 3-tab ComputerUseSettingsWindow + contrast check + Combos + Memory + unified AppSettingsWindow

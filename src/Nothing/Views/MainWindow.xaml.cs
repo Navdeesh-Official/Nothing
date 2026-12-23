@@ -329,10 +329,15 @@ public partial class MainWindow : Window
             _catalog = ModelCatalog.Load(_paths)
                 .WithRemoteProviders(_state.Providers)
                 .WithChatGptSubscription(_engine.ChatGptAuth.Current, _state.ComputerUse?.CloudThinkingLevel);
-            _catalogNotice = SelectedModel is null ? "No models are ready. Check the Models folder." : null;
+            _catalogNotice = SelectedModel is null
+                ? "Connect ChatGPT in Settings → Computer Use, add an API provider, or place GGUF models in Models/models.json."
+                : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
         {
+            _catalog = ModelCatalog.Empty
+                .WithRemoteProviders(_state.Providers)
+                .WithChatGptSubscription(_engine.ChatGptAuth.Current, _state.ComputerUse?.CloudThinkingLevel);
             _catalogNotice = "Couldn't read Models/models.json. Check the model list and try Reload models.";
             Trace.WriteLine(error.Message);
         }

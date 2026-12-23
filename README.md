@@ -9,6 +9,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><img src="https://img.shields.io/github/v/release/Navdeesh-Official/Nothing?label=release&style=flat-square&color=111827" alt="Latest Release" /></a>
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><img src="https://img.shields.io/github/downloads/Navdeesh-Official/Nothing/total?style=flat-square&color=16a34a" alt="Total Downloads" /></a>
   <img src="https://img.shields.io/badge/built%20with-Gemini%20Helium%20in%20Antigravity%20(Extra%20High)-4285F4?style=flat-square" alt="Built with Gemini Helium in Antigravity (Extra High effort)" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/.NET-10%20WPF-512BD4?style=flat-square" alt=".NET 10 WPF" />
@@ -18,6 +20,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>⬇ Download v2.0.0</strong></a> •
   <a href="#screenshots--live-demos">Screenshots</a> •
   <a href="#why-nothing">Features</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -104,7 +107,19 @@ Try these right out of the box with voice or text:
 
 ## Quick Start
 
-### Option A — Build & Run from Source (.NET 10)
+### Option A — Download Ready-to-Run Release (Recommended)
+
+Grab the latest Windows x64 build from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/releases/latest)**:
+
+| Package | What's inside | Best for |
+| --- | --- | --- |
+| **`Nothing-v2.0.0-win-x64.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU & CPU) + VC++ runtime + licenses + `Models/models.example.json` | Cloud ChatGPT **and** offline local GGUF models |
+| **`Nothing-v2.0.0-win-x64-slim.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users (smallest download) |
+| **`SHA256SUMS.txt`** | SHA-256 checksums for both archives | Verifying download integrity |
+
+Extract anywhere on Windows 10/11 (x64) and run **`Nothing.exe`**. No model weights or personal data are bundled — connect your ChatGPT subscription immediately, or drop your preferred `.gguf` files into `Models/` and rename `Models/models.example.json` to `Models/models.json`.
+
+### Option B — Build & Run from Source (.NET 10)
 
 ```powershell
 git clone https://github.com/Navdeesh-Official/Nothing.git
@@ -117,7 +132,7 @@ dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.c
 dotnet publish src/Nothing/Nothing.csproj -c Release -r win-x64 --self-contained true -o out/win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
-### Option B — Full Desktop Install (with Engines & Start Menu Shortcut)
+### Option C — Full Desktop Install (with Engines & Start Menu Shortcut)
 
 Requires **Windows 10/11 (x64 or ARM64)**, **Python 3.11+**, and **Visual Studio C++ Build Tools + Windows SDK**:
 

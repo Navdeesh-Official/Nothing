@@ -121,7 +121,7 @@ internal sealed class ModelCatalog
     {
         string catalogFile = Path.Combine(paths.Models, "models.json");
         if (!System.IO.File.Exists(catalogFile))
-            throw new FileNotFoundException("Put models.json in the Models folder.", catalogFile);
+            return Empty;
 
         using var source = System.IO.File.OpenRead(catalogFile);
         var document = JsonSerializer.Deserialize<CatalogFile>(source)

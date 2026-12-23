@@ -1,0 +1,36 @@
+{
+  "default_slot": "0",
+  "last_vision_slot": "0",
+  "slots": {
+    "0": {
+      "name": "unsloth/Qwen3.5-4B-GGUF",
+      "file": "Qwen3.5-4B-UD-Q4_K_XL.gguf",
+      "vision": true,
+      "mmproj": "qwen3.5-4b-mmproj-F16.gguf",
+      "enabled": true,
+      "quantization": "UD-Q4_K_XL",
+      "context": 8192,
+      "max_context": 32768
+    },
+    "1": {
+      "name": "unsloth/Qwen3.5-2B-GGUF",
+      "file": "Qwen3.5-2B-UD-Q4_K_XL.gguf",
+      "vision": true,
+      "mmproj": "qwen3.5-2b-mmproj-F16.gguf",
+      "enabled": true,
+      "quantization": "UD-Q4_K_XL",
+      "context": 8192,
+      "max_context": 32768
+    },
+    "2": {
+      "name": "empero-ai/Qwen3.8-4B-Distill-GGUF",
+      "file": "Qwen3.8-4B-Q4_K_M.gguf",
+      "vision": false,
+      "mmproj": "",
+      "enabled": true,
+      "quantization": "Q4_K_M",
+      "context": 8192,
+      "max_context": 32768
+    }
+  }
+}
