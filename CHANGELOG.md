@@ -2,7 +2,7 @@
 
 ## 2.0.0 — Open-Source Desktop Release
 
-*Created end to end using **Gemini Helium in Antigravity** on **Extra High effort**.*
+*Created end to end using **Gemini Helium in Antigravity** on **Extra High effort**. Testing and manual verification were performed manually, with all resulting improvements and fixes implemented by the AI.*
 
 ### Added
 - **Direct ChatGPT subscription sign-in (OAuth 2.0 PKCE):** Connect your own ChatGPT account directly inside **Settings → Computer Use** — pick any cloud model from your account and set its default thinking level (`Off`, `Low`, `Medium`, `High`, `XHigh`). Tokens are encrypted locally via Windows DPAPI, with automatic token refresh and optional one-click `~/.codex/auth.json` import.

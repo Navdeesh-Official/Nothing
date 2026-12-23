@@ -32,7 +32,7 @@
 
 Built for speed, transparency, and community customization — **zero hardcoded laptop specs, zero third-party auth proxies, zero telemetry, and RAM-only live perception**.
 
-> **Built End to End with Gemini Helium in Antigravity:** This entire project — architecture, C#/.NET 10 WPF implementation, Computer Use agent, Skydive-style overlays, Live Voice working memory, real-time camera games, direct ChatGPT OAuth PKCE integration, regression tests, and documentation — was created using **Gemini Helium in Antigravity** on **Extra High effort**, end to end.
+> **Built End to End with Gemini Helium in Antigravity:** This entire project — architecture, C#/.NET 10 WPF implementation, Computer Use agent, Skydive-style overlays, Live Voice working memory, real-time camera games, direct ChatGPT OAuth PKCE integration, refinements, and documentation — was created using **Gemini Helium in Antigravity** on **Extra High effort**, end to end. Real-world testing and manual verification were performed manually, and every improvement and fix resulting from that testing was implemented by the AI.
 
 ---
 
