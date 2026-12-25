@@ -9,7 +9,7 @@ using Controls = System.Windows.Controls;
 
 internal static class DesktopBenchmarks
 {
-    public static void Run(Action<string, Action> run)
+    public static void Run(Action<string, Action> run, bool endurance)
     {
         var ready = new TaskCompletionSource<(Window Window, nint Handle)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -149,6 +149,36 @@ internal static class DesktopBenchmarks
                 window.Dispatcher.Invoke(() => window.Left += 20);
                 return refs.TryResolveFresh(before.RefId, out var after, out _) && after!.Bounds.X != before.Bounds.X;
             });
+            Check("OwnedDialogPrivacy", () =>
+            {
+                var dialog = window.Dispatcher.Invoke(() =>
+                {
+                    var input = new Controls.TextBox { Text = "DialogFixture42" };
+                    AutomationProperties.SetAutomationId(input, "DialogEditor");
+                    var child = new Window
+                    {
+                        Owner = window, Width = 300, Height = 120, Content = input, Title = "Details",
+                        WindowStartupLocation = WindowStartupLocation.CenterOwner
+                    };
+                    child.Show();
+                    return child;
+                });
+                try
+                {
+                    if (Find("DialogEditor").Value != "DialogFixture42") throw new InvalidOperationException("Initial dialog value missing");
+                    window.Dispatcher.Invoke(() => dialog.Title = "Password Manager");
+                    var snapshot = Snapshot();
+                    var fields = snapshot.Elements.Where(e => e.AutomationId == "DialogEditor").ToArray();
+                    return fields.Length > 0 && fields.All(e => e.IsRedacted && e.Value == PrivacyRedactor.Mask) &&
+                        !snapshot.FormattedSkeleton.Contains("DialogFixture42") &&
+                        uia.ExtractFormFieldsSummary(hwnd) == PrivacyRedactor.Mask &&
+                        uia.ReadActiveDocumentText(hwnd) is null &&
+                        snapshot.Elements.Any(e => e.AutomationId == "Editor" && !e.IsRedacted);
+                }
+                finally { window.Dispatcher.Invoke(dialog.Close); }
+            });
+            if (endurance)
+                run("Desktop.ChangingValues500", () => CheckChangingValues(window, Snapshot));
             Check("ClosedWindow", () =>
             {
                 string id = Find("Editor").RefId;
@@ -162,6 +192,36 @@ internal static class DesktopBenchmarks
                 window.Dispatcher.Invoke(window.Close);
             thread.Join(3000);
         }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetGuiResources(nint process, int flag);
+
+    private static void CheckChangingValues(Window window, Func<SemanticSnapshot> capture)
+    {
+        var editor = window.Dispatcher.Invoke(() => (Controls.TextBox)((Controls.StackPanel)window.Content).Children[0]);
+        using var process = Process.GetCurrentProcess();
+        var samples = new double[500];
+        string? reference = null;
+        for (int i = -30; i < samples.Length; i++)
+        {
+            string expected = $"Fixture {i}";
+            window.Dispatcher.Invoke(() => editor.Text = expected);
+            var snapshot = capture();
+            var field = snapshot.Elements.Single(e => e.AutomationId == "Editor");
+            reference ??= field.RefId;
+            if (field.Value != expected || field.RefId != reference)
+                throw new InvalidOperationException($"Stale value or unstable reference at step {i}");
+            if (i < 0) continue;
+            samples[i] = snapshot.SnapshotMs;
+            if (i % 100 == 0 || i == samples.Length - 1)
+            {
+                process.Refresh();
+                Console.WriteLine($"UIA step={i} handles={process.HandleCount} GDI={GetGuiResources(process.Handle, 0)} workingMiB={process.WorkingSet64 / 1048576} privateMiB={process.PrivateMemorySize64 / 1048576}");
+            }
+        }
+        Array.Sort(samples);
+        Console.WriteLine(FormattableString.Invariant($"UIA snapshot p50={samples[249]:F2} ms p95={samples[474]:F2} ms"));
     }
 
     public static void CheckOcrCache()
@@ -232,11 +292,14 @@ internal static class DesktopBenchmarks
         file.WriteLine();
         file.WriteLine("| Suite | Passed | Failed |");
         file.WriteLine("|---|---:|---:|");
-        file.WriteLine("| Recovered v2.0.2 contracts on Server 2022 | 86 | 1 |");
         foreach (var group in results.GroupBy(r => r.Name.StartsWith("Desktop.") ? "Live WPF" :
             r.Name.StartsWith("Browser.") ? "Live Edge" :
             r.Name.StartsWith("Upgrade.") ? "New regressions" : "Original registrations"))
             file.WriteLine($"| {group.Key} | {group.Count(r => r.Success)} | {group.Count(r => !r.Success)} |");
+        int passed = results.Count(r => r.Success);
+        file.WriteLine($"| **Current total** | **{passed}** | **{results.Count - passed}** |");
+        file.WriteLine();
+        file.WriteLine("Historical baseline for the recovered v2.0.2 contracts on Server 2022 was 86 passed and 1 failed.");
         file.WriteLine();
         file.WriteLine("Each row measures one whole fixture, including setup inside the test. Model latency and cache use require a separate model run.");
         file.WriteLine();
