@@ -38,7 +38,7 @@ public partial class MainWindow
     public bool TurnActionsEnabled => (bool)GetValue(TurnActionsEnabledProperty);
 
     private Chat? CurrentChat => _state.Chats.FirstOrDefault(chat => chat.Id == _state.ActiveChat);
-    private ModelSlot? SelectedModel => _catalog.Select(_state.PreferredSlot);
+    private ModelSlot? SelectedModel => _catalog.SelectForChat(_state.PreferredSlot);
     private Guid DraftKey => _state.ActiveChat ?? Guid.Empty;
 
     private Draft CurrentDraft
@@ -368,7 +368,7 @@ public partial class MainWindow
         ModelSlot? selected = SelectedModel;
         if (needsVision && selected is not { Vision: true })
         {
-            if (_catalog.FindVision() is not { } vision)
+            if (_catalog.FindVisionForChat() is not { } vision)
             {
                 SetNotice("No vision model is available. Check its model and projector in the Models folder.");
                 return null;

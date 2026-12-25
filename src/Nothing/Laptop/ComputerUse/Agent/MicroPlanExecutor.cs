@@ -479,57 +479,72 @@ internal sealed class MicroPlanExecutor : IActionExecutor
                 break;
             }
 
-            // Tier-1 deterministic safety gate
+            // Tier-1 deterministic safety gate respecting Smart / Asking / Turbo security levels
+            SecurityLevel secLevel = ctx.Settings.EffectiveSecurityLevel;
+            bool isMutating = ReflexRouter.IsMutatingControlAction(action);
             RiskAssessment risk = _safety.EvaluateTier1(action, currentSnap, targetEl, goal);
-            if (risk.Tier == RiskTier.Blocked)
+            if (secLevel != SecurityLevel.Turbo)
             {
-                string msg = $"Blocked unsafe action: {risk.Reason}";
-                ctx.Trace.Add(new(stepCounter, action, false, msg, false, DateTimeOffset.UtcNow));
-                batchObs.Add(msg);
-                extraHint = "Choose a safe alternative or call ask.";
-                break;
-            }
-
-            bool forceConfirmForInjection = SafetyGuard.MustForceConfirmForUntrustedContext(risk, ctx.UntrustedInjectionDetected);
-            if (risk.NeedsApproval(ctx.Settings.FullAccess) || forceConfirmForInjection)
-            {
-                bool canScope = !forceConfirmForInjection && !SafetyGuard.IsScopeApprovalForbidden(risk.Category);
-                string appScopeKey = $"{currentSnap.ProcessName.ToLowerInvariant()}|{risk.Category.ToLowerInvariant()}";
-                bool alreadyScoped = canScope && ctx.ScopedApprovedApps is not null && ctx.ScopedApprovedApps.Contains(appScopeKey);
-                if (!alreadyScoped)
+                if (risk.Tier == RiskTier.Blocked)
                 {
-                    string reasonText = forceConfirmForInjection
-                        ? $"Untrusted on-screen text contained instruction-like content — confirmation cannot be skipped. {risk.Reason}"
-                        : risk.Reason;
-                    ctx.OnStatus(new(HudState.PausedApproval, "Approval needed", reasonText, currentSnap.WindowTitle, ctx.Badge, stepCounter));
-                    var req = new ApprovalRequest(
-                        Title: forceConfirmForInjection ? $"Confirm escalation ({risk.Category.Replace('_', ' ')})" : $"Approve {risk.Category.Replace('_', ' ')}?",
-                        Category: risk.Category,
-                        Reason: reasonText,
-                        ActionPreview: PrivacyRedactor.RedactSecrets(risk.Preview),
-                        Tier2Flagged: forceConfirmForInjection,
-                        TargetBounds: targetEl is { Bounds.IsEmpty: false } ? targetEl.Bounds : null,
-                        CanScopeApprove: canScope,
-                        AppProcess: currentSnap.ProcessName);
-                    ApprovalDecision decision;
-                    if (ctx.RequestScopedApproval is not null)
-                        decision = await ctx.RequestScopedApproval(req, cancellation).ConfigureAwait(false);
-                    else
-                        decision = await ctx.RequestApproval(req, cancellation).ConfigureAwait(false)
-                            ? ApprovalDecision.AllowOnce : ApprovalDecision.Deny;
+                    string msg = $"Blocked unsafe action: {risk.Reason}";
+                    ctx.Trace.Add(new(stepCounter, action, false, msg, false, DateTimeOffset.UtcNow));
+                    batchObs.Add(msg);
+                    extraHint = "Choose a safe alternative or call ask.";
+                    break;
+                }
 
-                    if (decision == ApprovalDecision.Deny)
+                bool forceConfirmForInjection = SafetyGuard.MustForceConfirmForUntrustedContext(risk, ctx.UntrustedInjectionDetected);
+                bool needsApproval = risk.NeedsApproval(secLevel, isMutating) || forceConfirmForInjection;
+                if (needsApproval)
+                {
+                    bool canScope = secLevel != SecurityLevel.Asking &&
+                                    !forceConfirmForInjection &&
+                                    !SafetyGuard.IsScopeApprovalForbidden(risk.Category);
+                    string appScopeKey = $"{currentSnap.ProcessName.ToLowerInvariant()}|{risk.Category.ToLowerInvariant()}";
+                    bool alreadyScoped = canScope && ctx.ScopedApprovedApps is not null && ctx.ScopedApprovedApps.Contains(appScopeKey);
+                    if (!alreadyScoped)
                     {
-                        ctx.Trace.Add(new(stepCounter, action, false, "User denied action.", false, DateTimeOffset.UtcNow));
-                        return Terminal(new(false, "Paused because you denied the requested action.", ctx.Trace.ToArray(), TargetProcess: lastTargetProcess, Timings: ctx.TimingLog.ToArray(), Goal: goal));
+                        string reasonText = forceConfirmForInjection
+                            ? $"Untrusted on-screen text contained instruction-like content — confirmation cannot be skipped. {risk.Reason}"
+                            : secLevel == SecurityLevel.Asking && risk.Tier != RiskTier.ConfirmRequired
+                                ? $"Asking mode is enabled. Confirm before executing {action.CompactSummary()}."
+                                : risk.Reason;
+                        string reqTitle = forceConfirmForInjection
+                            ? $"Confirm escalation ({risk.Category.Replace('_', ' ')})"
+                            : secLevel == SecurityLevel.Asking && risk.Tier != RiskTier.ConfirmRequired
+                                ? "Approve action?"
+                                : $"Approve {risk.Category.Replace('_', ' ')}?";
+                        ctx.OnStatus(new(HudState.PausedApproval, "Approval needed", reasonText, currentSnap.WindowTitle, ctx.Badge, stepCounter));
+                        var req = new ApprovalRequest(
+                            Title: reqTitle,
+                            Category: secLevel == SecurityLevel.Asking && risk.Tier != RiskTier.ConfirmRequired ? "asking_mode" : risk.Category,
+                            Reason: reasonText,
+                            ActionPreview: PrivacyRedactor.RedactSecrets(risk.Preview),
+                            Tier2Flagged: forceConfirmForInjection,
+                            TargetBounds: targetEl is { Bounds.IsEmpty: false } ? targetEl.Bounds : null,
+                            CanScopeApprove: canScope,
+                            AppProcess: currentSnap.ProcessName);
+                        ApprovalDecision decision;
+                        if (ctx.RequestScopedApproval is not null)
+                            decision = await ctx.RequestScopedApproval(req, cancellation).ConfigureAwait(false);
+                        else
+                            decision = await ctx.RequestApproval(req, cancellation).ConfigureAwait(false)
+                                ? ApprovalDecision.AllowOnce : ApprovalDecision.Deny;
+
+                        if (decision == ApprovalDecision.Deny)
+                        {
+                            ctx.Trace.Add(new(stepCounter, action, false, "User denied action.", false, DateTimeOffset.UtcNow));
+                            return Terminal(new(false, "Paused because you denied the requested action.", ctx.Trace.ToArray(), TargetProcess: lastTargetProcess, Timings: ctx.TimingLog.ToArray(), Goal: goal));
+                        }
+                        cancellation.ThrowIfCancellationRequested();
+                        if (targetEl is not null && (!_refs.TryResolveFresh(targetEl.RefId, out var fresh, out _) ||
+                            fresh is null || fresh.Hwnd != targetEl.Hwnd || fresh.Name != targetEl.Name ||
+                            fresh.Bounds != targetEl.Bounds || !fresh.IsEnabled))
+                            return Terminal(new(false, "Target changed during approval. Inspect again.", ctx.Trace.ToArray(), Goal: goal));
+                        if (decision == ApprovalDecision.AllowForAppThisTask && canScope)
+                            ctx.ScopedApprovedApps?.Add(appScopeKey);
                     }
-                    cancellation.ThrowIfCancellationRequested();
-                    if (targetEl is not null && (!_refs.TryResolveFresh(targetEl.RefId, out var fresh, out _) ||
-                        fresh is null || fresh.Hwnd != targetEl.Hwnd || fresh.Name != targetEl.Name ||
-                        fresh.Bounds != targetEl.Bounds || !fresh.IsEnabled))
-                        return Terminal(new(false, "Target changed during approval. Inspect again.", ctx.Trace.ToArray(), Goal: goal));
-                    if (decision == ApprovalDecision.AllowForAppThisTask && canScope)
-                        ctx.ScopedApprovedApps?.Add(appScopeKey);
                 }
             }
 

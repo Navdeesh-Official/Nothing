@@ -20,6 +20,20 @@ internal enum ExecutionPosture
     Tutor,
 }
 
+/// <summary>
+/// Controls confirmation prompts for local Computer Use actions.
+/// External MCP clients always enforce a separate human-only confirmation gate.
+/// </summary>
+internal enum SecurityLevel
+{
+    /// <summary>AI/deterministic safety guard decides when to ask (default).</summary>
+    Smart,
+    /// <summary>Asks for confirmation before every mutating action.</summary>
+    Asking,
+    /// <summary>Full access with no confirmation prompts or guardrails in local Computer Use.</summary>
+    Turbo,
+}
+
 internal enum HudState
 {
     Hidden,
@@ -173,6 +187,7 @@ internal sealed record ComputerUseSettings(
     bool LiveCallBargeIn = true,
     bool ShowLiveText = true,
     string ExecutionMode = "cloud", // "cloud" (ChatGPT subscription or configured cloud model) | "local" (best auto-selected on-device model)
+    string LocalProfile = "smart", // "smart" (Qwen3.5-4B vision) | "fast" (Qwen3.8-4B + Vocaela-500M sidecar)
     bool AutoChromeCdp = false,
     string VoiceLanguage = "en",
     string? PreferredLabelAnchor = null,
@@ -184,15 +199,21 @@ internal sealed record ComputerUseSettings(
     bool BackgroundMode = false,
     bool RealtimeVoiceEnabled = false,
     string RealtimeProvider = "gemini",
-    string? RealtimeModel = null)
+    string? RealtimeModel = null,
+    SecurityLevel? SecurityLevel = null)
 {
     public const string CloudMode = "cloud";
     public const string LocalMode = "local";
+    public const string LocalSmartProfile = "smart";
+    public const string LocalFastProfile = "fast";
     public const int FollowChatModelSentinel = -1;
     public const int DisabledSentinel = -1;
     public static ComputerUseSettings Default { get; } = new();
 
     public bool IsLocalMode => string.Equals(ExecutionMode, LocalMode, StringComparison.OrdinalIgnoreCase);
+    public bool IsLocalFastProfile => string.Equals(LocalProfile, LocalFastProfile, StringComparison.OrdinalIgnoreCase);
+    public SecurityLevel EffectiveSecurityLevel =>
+        SecurityLevel ?? (FullAccess ? ComputerUse.SecurityLevel.Turbo : ComputerUse.SecurityLevel.Smart);
 
     public string EffectivePreferredLabelAnchor =>
         string.IsNullOrWhiteSpace(PreferredLabelAnchor) ? "center" : PreferredLabelAnchor.Trim();
@@ -357,6 +378,13 @@ internal sealed record RiskAssessment(
 {
     public bool NeedsApproval(bool fullAccess) =>
         Tier == RiskTier.ConfirmRequired && (!fullAccess || SafetyGuard.IsScopeApprovalForbidden(Category));
+
+    public bool NeedsApproval(SecurityLevel securityLevel, bool isMutating = true) => securityLevel switch
+    {
+        SecurityLevel.Turbo => false,
+        SecurityLevel.Asking => isMutating || Tier is RiskTier.ConfirmRequired or RiskTier.Blocked,
+        _ => Tier == RiskTier.ConfirmRequired,
+    };
 
     public static RiskAssessment Safe(string preview) => new(RiskTier.Safe, "safe", "Low-risk action", preview, false);
 }

@@ -11,12 +11,18 @@ internal sealed class ComputerUseSettingsWindow : Window
 {
     private readonly Button _cloudModeBtn;
     private readonly Button _localModeBtn;
+    private readonly Button _localSmartBtn;
+    private readonly Button _localFastBtn;
+    private readonly StackPanel _localControlsPanel;
     private readonly ComboBox _speedCombo;
     private readonly ComboBox _whisperCombo;
     private readonly ComboBox _callVoiceCombo;
     private readonly ComboBox _micCombo;
     private readonly CheckBox _guidedOnlyCheck;
-    private readonly CheckBox _askBeforeRiskyCheck;
+    private readonly Button _secSmartBtn;
+    private readonly Button _secAskingBtn;
+    private readonly Button _secTurboBtn;
+    private readonly TextBlock _securityHint;
     private readonly ComboBox _postureCombo;
     private readonly CheckBox _blackoutCheck;
     private readonly CheckBox _backgroundModeCheck;
@@ -57,6 +63,8 @@ internal sealed class ComputerUseSettingsWindow : Window
     private readonly ModelSlot[] _allAvailableModels;
     private readonly ChatGptSubscriptionAuth? _chatGptAuth;
     private string _executionMode;
+    private string _localProfile;
+    private SecurityLevel _securityLevel;
     private bool _loadingCloudControls;
     private bool _isSigningIn;
     private bool _isClosed;
@@ -99,6 +107,8 @@ internal sealed class ComputerUseSettingsWindow : Window
         _saveCuMcp = saveCuMcp;
         _allAvailableModels = availableModels.Where(m => m.IsAvailable).OrderBy(m => m.Slot).ToArray();
         _executionMode = current.IsLocalMode ? ComputerUseSettings.LocalMode : ComputerUseSettings.CloudMode;
+        _localProfile = current.IsLocalFastProfile ? ComputerUseSettings.LocalFastProfile : ComputerUseSettings.LocalSmartProfile;
+        _securityLevel = current.EffectiveSecurityLevel;
 
         _routines = routines;
         _mcpClient = mcpClient;
@@ -347,10 +357,35 @@ internal sealed class ComputerUseSettingsWindow : Window
             _chatGptAuth?.Current.CachedModels);
         SelectOption(_cloudThinkingCombo, current.CloudThinkingLevel);
 
+        _localSmartBtn = MakeSegmentButton("Smart · Best accuracy", "Use Smart local mode (Qwen3.5-4B with built-in vision)", "NothingCuLocalSmart");
+        _localFastBtn = MakeSegmentButton("Fast · Speed + Vocaela", "Use Fast local mode (Qwen3.8-4B on GPU with Vocaela-500M helper)", "NothingCuLocalFast");
+        _localSmartBtn.Click += (_, _) => { _localProfile = ComputerUseSettings.LocalSmartProfile; UpdateModelStatus(); };
+        _localFastBtn.Click += (_, _) => { _localProfile = ComputerUseSettings.LocalFastProfile; UpdateModelStatus(); };
+
+        var localProfileGrid = new Grid();
+        localProfileGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        localProfileGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_localSmartBtn, 0);
+        Grid.SetColumn(_localFastBtn, 1);
+        localProfileGrid.Children.Add(_localSmartBtn);
+        localProfileGrid.Children.Add(_localFastBtn);
+
+        _localControlsPanel = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        _localControlsPanel.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x13, 0x13, 0x17)),
+            BorderBrush = Brush("Line"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(3),
+            Child = localProfileGrid,
+        });
+
         general.Children.Add(SectionCard("AI engine",
             modeTrack,
             _hint,
             statusRow,
+            _localControlsPanel,
             _cloudControlsPanel));
 
         _speedCombo = new ComboBox
@@ -407,7 +442,38 @@ internal sealed class ComputerUseSettingsWindow : Window
         };
         AutomationProperties.SetAutomationId(_postureCombo, "NothingCuPosture");
         _guidedOnlyCheck = MakeCheck("Guide only — show steps without controlling the mouse or keyboard", "NothingCuGuideOnly");
-        _askBeforeRiskyCheck = MakeCheck("Ask before risky actions or closing windows unexpectedly", "NothingCuAskBeforeRisky");
+        _secSmartBtn = MakeSegmentButton("Smart", "AI safety guard asks only on risky or sensitive actions", "NothingCuSecuritySmart");
+        _secAskingBtn = MakeSegmentButton("Asking", "Ask confirmation before every action", "NothingCuSecurityAsking");
+        _secTurboBtn = MakeSegmentButton("Turbo", "Full access without guardrails or confirmations", "NothingCuSecurityTurbo");
+        _secSmartBtn.Click += (_, _) => { _securityLevel = SecurityLevel.Smart; UpdateSecurityLevelUi(); };
+        _secAskingBtn.Click += (_, _) => { _securityLevel = SecurityLevel.Asking; UpdateSecurityLevelUi(); };
+        _secTurboBtn.Click += (_, _) => { _securityLevel = SecurityLevel.Turbo; UpdateSecurityLevelUi(); };
+        var secGrid = new Grid();
+        secGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        secGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        secGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_secSmartBtn, 0);
+        Grid.SetColumn(_secAskingBtn, 1);
+        Grid.SetColumn(_secTurboBtn, 2);
+        secGrid.Children.Add(_secSmartBtn);
+        secGrid.Children.Add(_secAskingBtn);
+        secGrid.Children.Add(_secTurboBtn);
+        var secTrack = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x13, 0x13, 0x17)),
+            BorderBrush = Brush("Line"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(3),
+            Child = secGrid,
+        };
+        _securityHint = new TextBlock
+        {
+            Style = Theme("MutedText"),
+            FontSize = 11.2,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(1, 5, 1, 8),
+        };
         _blackoutCheck = MakeCheck("Blackout sensitive windows (password managers, auth prompts) in captures", "NothingCuBlackoutSensitive");
         _backgroundModeCheck = MakeCheck("Background mode (avoid moving cursor or stealing focus when possible)", "NothingCuBackgroundMode");
         _continuousVoiceCheck = MakeCheck("Hands-free voice (keep listening after each turn)", "NothingCuContinuousVoice");
@@ -433,10 +499,11 @@ internal sealed class ComputerUseSettingsWindow : Window
 
         general.Children.Add(SectionCard("Safety & behavior",
             Labeled("Execution posture", _postureCombo),
+            Labeled("Security level", secTrack),
+            _securityHint,
             _guidedOnlyCheck,
             _blackoutCheck,
             _backgroundModeCheck,
-            _askBeforeRiskyCheck,
             _continuousVoiceCheck,
             _voiceReplyCheck,
             _hideCapsuleCheck,
@@ -977,21 +1044,37 @@ internal sealed class ComputerUseSettingsWindow : Window
 
         if (isLocal)
         {
-            ModelSlot? bestLocal = ComputerUseController.SelectBestLocalModel(_allAvailableModels);
+            bool isFast = string.Equals(_localProfile, ComputerUseSettings.LocalFastProfile, StringComparison.OrdinalIgnoreCase);
+            _localSmartBtn.Background = !isFast ? activeBg : Brushes.Transparent;
+            _localSmartBtn.Foreground = !isFast ? activeFg : idleFg;
+            _localFastBtn.Background = isFast ? activeBg : Brushes.Transparent;
+            _localFastBtn.Foreground = isFast ? activeFg : idleFg;
+
+            ModelSlot? smartPick = ComputerUseController.SelectBestLocalModel(_allAvailableModels, preferFast: false);
+            ModelSlot? fastPick = ComputerUseController.SelectBestLocalModel(_allAvailableModels, preferFast: true);
+            bool hasVocaela = _allAvailableModels.Any(m => m.IsAvailable && !m.IsRemote && VocaelaAdapter.IsVocaelaModel(m));
+            _localSmartBtn.Content = $"Smart · {smartPick?.DisplayName ?? "Auto"}";
+            _localFastBtn.Content = $"Fast · {fastPick?.DisplayName ?? "Auto"}{(hasVocaela ? " + Vocaela" : "")}";
+
+            ModelSlot? activeLocal = isFast ? fastPick : smartPick;
             string hw = SystemHardwareInfo.Detect().FormatShortSummary();
-            string localName = bestLocal?.DisplayName ?? "No local model installed";
-            _hint.Text = bestLocal is not null
-                ? $"Automatically picks {localName} for your hardware ({hw})."
+            string localDesc = activeLocal is not null
+                ? isFast
+                    ? $"{activeLocal.DisplayName}{(hasVocaela ? " + Vocaela-500M visual clicker" : "")} — faster dedicated-GPU execution."
+                    : $"{activeLocal.DisplayName} (built-in vision) — highest local accuracy across UI, vision, and games."
                 : $"No local model found in the Models folder yet ({hw}).";
+            _hint.Text = $"{localDesc} ({hw})";
             _endpointStatus.Text = "100% on-device · offline · zero cloud calls";
             _testEndpointBtn.Visibility = Visibility.Collapsed;
             _signOutChatGptBtn.Visibility = Visibility.Collapsed;
+            _localControlsPanel.Visibility = Visibility.Visible;
             _cloudControlsPanel.Visibility = Visibility.Collapsed;
         }
         else
         {
             ChatGptAccountState? acct = _chatGptAuth?.Current;
             bool signedIn = acct is { IsSignedIn: true };
+            _localControlsPanel.Visibility = Visibility.Collapsed;
             _cloudControlsPanel.Visibility = Visibility.Visible;
             _signedOutRow.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
             _signedInControls.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
@@ -1103,10 +1186,34 @@ internal sealed class ComputerUseSettingsWindow : Window
         _skillsPanel.Children.Clear();
     }
 
+    private void UpdateSecurityLevelUi()
+    {
+        var activeBg = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF7));
+        var activeFg = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0D));
+        var idleFg = new SolidColorBrush(Color.FromRgb(0x98, 0x98, 0xA4));
+
+        _secSmartBtn.Background = _securityLevel == SecurityLevel.Smart ? activeBg : Brushes.Transparent;
+        _secSmartBtn.Foreground = _securityLevel == SecurityLevel.Smart ? activeFg : idleFg;
+        _secAskingBtn.Background = _securityLevel == SecurityLevel.Asking ? activeBg : Brushes.Transparent;
+        _secAskingBtn.Foreground = _securityLevel == SecurityLevel.Asking ? activeFg : idleFg;
+        _secTurboBtn.Background = _securityLevel == SecurityLevel.Turbo ? activeBg : Brushes.Transparent;
+        _secTurboBtn.Foreground = _securityLevel == SecurityLevel.Turbo ? activeFg : idleFg;
+
+        _securityHint.Text = _securityLevel switch
+        {
+            SecurityLevel.Asking => "Asking — requests your approval before every click, key press, or action.",
+            SecurityLevel.Turbo => "Turbo — full access with no confirmations or guardrails for local Computer Use (external MCP remains human-approved).",
+            _ => "Smart — AI decides when to check in, asking only before risky or sensitive actions.",
+        };
+    }
+
     private void ApplyToControls(ComputerUseSettings s)
     {
         _executionMode = s.IsLocalMode ? ComputerUseSettings.LocalMode : ComputerUseSettings.CloudMode;
+        _localProfile = s.IsLocalFastProfile ? ComputerUseSettings.LocalFastProfile : ComputerUseSettings.LocalSmartProfile;
+        _securityLevel = s.EffectiveSecurityLevel;
         UpdateModelStatus();
+        UpdateSecurityLevelUi();
         SelectOption(_speedCombo, s.MouseSpeed);
         SelectOption(_whisperCombo, s.WhisperModel);
         SelectOption(_callVoiceCombo, string.IsNullOrWhiteSpace(s.LiveCallVoice) ? "en-US-AriaNeural" : s.LiveCallVoice);
@@ -1114,7 +1221,6 @@ internal sealed class ComputerUseSettingsWindow : Window
         _showLiveTextCheck.IsChecked = s.ShowLiveText;
         _bargeInCheck.IsChecked = s.LiveCallBargeIn;
         _guidedOnlyCheck.IsChecked = s.GuidedOnly;
-        _askBeforeRiskyCheck.IsChecked = !s.FullAccess;
         SelectOption(_postureCombo, s.Posture);
         _blackoutCheck.IsChecked = s.BlackoutSensitiveWindows;
         _backgroundModeCheck.IsChecked = s.BackgroundMode;
@@ -1148,14 +1254,17 @@ internal sealed class ComputerUseSettingsWindow : Window
         string chosenCloudModel = CurrentSelectedCloudModel();
         ThinkingLevel chosenCloudThinking = (_cloudThinkingCombo.SelectedItem as Option<ThinkingLevel>)?.Value ?? ThinkingLevel.Off;
 
+        bool isLocalFast = string.Equals(_localProfile, ComputerUseSettings.LocalFastProfile, StringComparison.OrdinalIgnoreCase);
         Settings = Settings with
         {
             ExecutionMode = _executionMode,
+            LocalProfile = isLocalFast ? ComputerUseSettings.LocalFastProfile : ComputerUseSettings.LocalSmartProfile,
             CloudModel = string.IsNullOrWhiteSpace(chosenCloudModel) ? null : chosenCloudModel,
             CloudThinkingLevel = chosenCloudThinking,
             ActiveComboId = null,
             PreferredModelSlot = null,
-            EnableVocaelaSidecar = false,
+            VisionQaModelSlot = null,
+            EnableVocaelaSidecar = isLocalFast,
             MouseSpeed = (_speedCombo.SelectedItem as Option<MouseSpeed>)?.Value ?? MouseSpeed.Fast,
             WhisperModel = (_whisperCombo.SelectedItem as Option<string>)?.Value ?? "parakeet",
             LiveCallVoice = (_callVoiceCombo.SelectedItem as Option<string>)?.Value ?? "en-US-AriaNeural",
@@ -1164,7 +1273,8 @@ internal sealed class ComputerUseSettingsWindow : Window
             AudioDeviceName = (_micCombo.SelectedItem as Option<string?>)?.Value,
             MaxSteps = maxSteps,
             GuidedOnly = _guidedOnlyCheck.IsChecked == true,
-            FullAccess = _askBeforeRiskyCheck.IsChecked != true,
+            SecurityLevel = _securityLevel,
+            FullAccess = _securityLevel == SecurityLevel.Turbo,
             Posture = (_postureCombo.SelectedItem as Option<ExecutionPosture>)?.Value ?? ExecutionPosture.Drive,
             BlackoutSensitiveWindows = _blackoutCheck.IsChecked == true,
             BackgroundMode = _backgroundModeCheck.IsChecked == true,

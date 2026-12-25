@@ -105,7 +105,7 @@ internal sealed class TieredPlanner
         onStatus(new(HudState.Thinking, planningHeadline,
             windowTitle, windowTitle, activeBadge, stepDisplay, maxTurnsDisplay, lastStepMs));
 
-        int defaultMaxTokens = model.IsRemote ? 900 : 280;
+        int defaultMaxTokens = model.IsRemote ? 900 : 420;
         ThinkingLevel? effectiveThinking = thinkingOverride;
         if (effectiveThinking is null && model.IsRemote && (escalated || attachImage || turn > 1 && lastStepMs is > 0))
             effectiveThinking = escalated ? ThinkingLevel.Low : null;
@@ -177,15 +177,16 @@ internal sealed class TieredPlanner
             new { type = "image_url", image_url = new { url = "data:image/png;base64," + Convert.ToBase64String(labeledBoardPng) } },
             new { type = "text", text = prompt },
         };
+        bool allowThink = model.IsRemote;
         return await _engine.CompleteMultiTurnStructuredAsync(
             model,
             [
                 ("system", "You are a precise chess board vision reader. Never guess or assume a previous board state. Output ONLY the exact 8-rank FEN piece placement string (no commentary, no backticks, no quotes)."),
                 ("user", userContent),
             ],
-            null, cpuOnly, 1024, 0.0, _ => { }, cancellation,
-            hasImage: true, allowThinking: true,
-            thinkingOverride: model.IsRemote ? ThinkingLevel.Medium : null).ConfigureAwait(false);
+            null, cpuOnly, allowThink ? 1024 : 160, 0.0, _ => { }, cancellation,
+            hasImage: true, allowThinking: allowThink,
+            thinkingOverride: model.IsRemote ? ThinkingLevel.Medium : ThinkingLevel.Off).ConfigureAwait(false);
     }
 
     public async Task<string> AnswerQuickQuestionAsync(

@@ -407,10 +407,11 @@ internal sealed class LocalVoiceEngine : IDisposable
 
     public Task<string> RecordAndTranscribeAsync(string preferredWhisperModel, bool autoStopOnSilence,
         Action<string>? statusCallback, CancellationToken cancellation) =>
-        RecordAndTranscribeAsync(preferredWhisperModel, autoStopOnSilence, statusCallback, onInterimTranscript: null, cancellation);
+        RecordAndTranscribeAsync(preferredWhisperModel, autoStopOnSilence, statusCallback, onInterimTranscript: null, cancellation, initialPrompt: null);
 
     public async Task<string> RecordAndTranscribeAsync(string preferredWhisperModel, bool autoStopOnSilence,
-        Action<string>? statusCallback, Action<string>? onInterimTranscript, CancellationToken cancellation)
+        Action<string>? statusCallback, Action<string>? onInterimTranscript, CancellationToken cancellation,
+        string? initialPrompt = null)
     {
         // 1. Native bundled whisper-server.exe (whisper.cpp CPU loopback HTTP, zero Python, zero VRAM, streaming interim chunks)
         var backend = DetectPreferredBackend(preferredWhisperModel);
@@ -420,13 +421,13 @@ internal sealed class LocalVoiceEngine : IDisposable
             byte[] pcm = await CaptureInMemoryPcmAsync(autoStopOnSilence, cancellation, onInterimChunk: async chunk =>
             {
                 if (onInterimTranscript is null || chunk.Length < SampleRate) return;
-                string? partial = await TryTranscribeNativeServerAsync(backend.ExePath, backend.ModelPath, chunk, cancellation).ConfigureAwait(false);
+                string? partial = await TryTranscribeNativeServerAsync(backend.ExePath, backend.ModelPath, chunk, cancellation, initialPrompt).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(partial))
                     onInterimTranscript(partial.Trim());
             }).ConfigureAwait(false);
             if (pcm.Length < SampleRate / 2) return "";
             statusCallback?.Invoke("Transcribing locally…");
-            string? text = await TryTranscribeNativeServerAsync(backend.ExePath, backend.ModelPath, pcm, cancellation).ConfigureAwait(false);
+            string? text = await TryTranscribeNativeServerAsync(backend.ExePath, backend.ModelPath, pcm, cancellation, initialPrompt).ConfigureAwait(false);
             Array.Clear(pcm, 0, pcm.Length);
             if (text is not null) return text.Trim();
             // Seamless fallback to cached Python Whisper or WinRT Speech if native server fails transiently.
@@ -579,7 +580,7 @@ internal sealed class LocalVoiceEngine : IDisposable
         _soundPlaying = PlaySound(_playingSoundPtr, 0, 0x0004 /* SND_MEMORY */ | 0x0001 /* SND_ASYNC */ | 0x0002 /* SND_NODEFAULT */);
     }
 
-    private async Task<string?> TryTranscribeNativeServerAsync(string exePath, string modelPath, byte[] pcm, CancellationToken cancellation)
+    private async Task<string?> TryTranscribeNativeServerAsync(string exePath, string modelPath, byte[] pcm, CancellationToken cancellation, string? initialPrompt = null)
     {
         await _workerLock.WaitAsync(cancellation).ConfigureAwait(false);
         try
@@ -591,6 +592,8 @@ internal sealed class LocalVoiceEngine : IDisposable
             audioContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
             form.Add(audioContent, "file", "audio.wav");
             form.Add(new System.Net.Http.StringContent("json"), "response_format");
+            if (!string.IsNullOrWhiteSpace(initialPrompt))
+                form.Add(new System.Net.Http.StringContent(initialPrompt), "prompt");
             using var resp = await SttHttp.PostAsync($"http://127.0.0.1:{_nativeSttPort}/inference", form, cancellation).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
             string body = await resp.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false);

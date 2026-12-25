@@ -242,6 +242,7 @@ internal sealed class ComputerUseController : IDisposable
             },
             TryHandleRealtimeCommand = text => _realtime.TryHandleCommand(text),
             GetLiveMemoryContext = () => _liveMemory.FormatForVoicePrompt(),
+            GetScreenVocabulary = CaptureQuickScreenVocabulary,
             RecordLiveUtterance = (role, text) => _liveMemory.RecordUtterance(role, text),
             TryHandleVoiceApproval = text =>
             {
@@ -360,10 +361,40 @@ internal sealed class ComputerUseController : IDisposable
         _hud.ListModelSwitchesRequested += BuildHudModelChoices;
         _hud.SwitchModelRequested += (_, modeKey) =>
         {
-            string mode = string.Equals(modeKey, ComputerUseSettings.LocalMode, StringComparison.OrdinalIgnoreCase)
-                ? ComputerUseSettings.LocalMode
-                : ComputerUseSettings.CloudMode;
-            _settings = _settings with { ExecutionMode = mode, ActiveComboId = null, PreferredModelSlot = null };
+            string key = (modeKey ?? "").Trim().ToLowerInvariant();
+            if (key is "local:fast")
+            {
+                _settings = _settings with
+                {
+                    ExecutionMode = ComputerUseSettings.LocalMode,
+                    LocalProfile = ComputerUseSettings.LocalFastProfile,
+                    ActiveComboId = null,
+                    PreferredModelSlot = null,
+                    VisionQaModelSlot = null,
+                    EnableVocaelaSidecar = true,
+                };
+            }
+            else if (key is "local:smart" or ComputerUseSettings.LocalMode)
+            {
+                _settings = _settings with
+                {
+                    ExecutionMode = ComputerUseSettings.LocalMode,
+                    LocalProfile = ComputerUseSettings.LocalSmartProfile,
+                    ActiveComboId = null,
+                    PreferredModelSlot = null,
+                    VisionQaModelSlot = null,
+                    EnableVocaelaSidecar = false,
+                };
+            }
+            else
+            {
+                _settings = _settings with
+                {
+                    ExecutionMode = ComputerUseSettings.CloudMode,
+                    ActiveComboId = null,
+                    PreferredModelSlot = null,
+                };
+            }
             _saveSettings(_settings);
             _hud.ApplySettings(_settings);
         };
@@ -387,9 +418,9 @@ internal sealed class ComputerUseController : IDisposable
             if (!enabled) _voice.StopSpeaking();
             _saveSettings(_settings);
         };
-        _hud.FullAccessChangedRequested += enabled =>
+        _hud.SecurityLevelChangedRequested += level =>
         {
-            _settings = _settings with { FullAccess = enabled };
+            _settings = _settings with { SecurityLevel = level, FullAccess = level == SecurityLevel.Turbo };
             _saveSettings(_settings);
         };
         _hud.PostureChangedRequested += posture =>
@@ -1009,7 +1040,6 @@ internal sealed class ComputerUseController : IDisposable
 
     private ModelSlot? ResolveVisionQaModel()
     {
-        if (_settings.VisionQaModelSlot == ComputerUseSettings.DisabledSentinel) return null;
         if (_settings.VisionQaModelSlot is >= 0 and int slot && _getAllModels is not null)
         {
             ModelSlot? pinned = _getAllModels().FirstOrDefault(m => m.Slot == slot && m.IsAvailable);
@@ -1020,25 +1050,32 @@ internal sealed class ComputerUseController : IDisposable
 
     private (string Label, string? ComboId, string? ModelKey, bool IsActive)[] BuildHudModelChoices()
     {
+        ModelSlot[] all = _getAllModels?.Invoke() ?? [];
+        ModelSlot? smart = SelectBestLocalModel(all, _getModel(), ComputeDefaultLocalBudgetBytes(_engine.DetectHardwareProfile()), preferFast: false);
+        ModelSlot? fast = SelectBestLocalModel(all, _getModel(), ComputeDefaultLocalBudgetBytes(_engine.DetectHardwareProfile()), preferFast: true);
+        bool hasVocaela = all.Any(m => m.IsAvailable && !m.IsRemote && VocaelaAdapter.IsVocaelaModel(m));
         string cloudLabel = _engine.ChatGptAuth.Current is { IsSignedIn: true } acct
             ? $"Cloud ({(string.IsNullOrWhiteSpace(_settings.CloudModel) ? acct.SelectedModel : _settings.CloudModel)})"
             : "Cloud (ChatGPT)";
+        string smartLabel = $"Local · Smart ({smart?.DisplayName ?? "On-device"})";
+        string fastLabel = $"Local · Fast ({fast?.DisplayName ?? "On-device"}{(hasVocaela ? " + Vocaela" : "")})";
         return
         [
             (cloudLabel, null, ComputerUseSettings.CloudMode, !_settings.IsLocalMode),
-            ("Local (On-device)", null, ComputerUseSettings.LocalMode, _settings.IsLocalMode),
+            (smartLabel, null, "local:smart", _settings.IsLocalMode && !_settings.IsLocalFastProfile),
+            (fastLabel, null, "local:fast", _settings.IsLocalMode && _settings.IsLocalFastProfile),
         ];
     }
 
     private ModelSlot? ResolveEscalationModel(ModelSlot? tier1) => null;
 
-    internal static ModelSlot? SelectBestLocalModel(ModelSlot[] all, ModelSlot? chatFallback = null, long? maxBudgetBytes = null)
+    internal static ModelSlot? SelectBestLocalModel(ModelSlot[] all, ModelSlot? chatFallback = null, long? maxBudgetBytes = null, bool preferFast = false)
     {
         ModelSlot[] local = all.Where(m => m.IsAvailable && !m.IsRemote && !m.UsesInferSsd && !VocaelaAdapter.IsVocaelaModel(m)).ToArray();
         if (local.Length == 0)
             return chatFallback is { IsRemote: false, IsAvailable: true } ? chatFallback : null;
 
-        long budget = maxBudgetBytes ?? SystemHardwareInfo.Detect().RecommendedLocalModelBudgetBytes;
+        long budget = maxBudgetBytes ?? ComputeDefaultLocalBudgetBytes();
         ModelSlot[] fits = local.Where(m =>
         {
             long bytes = EstimateFootprintBytes(m);
@@ -1046,22 +1083,48 @@ internal sealed class ComputerUseController : IDisposable
         }).ToArray();
         ModelSlot[] pool = fits.Length > 0 ? fits : local;
 
-        // Prefer balanced instruct/vision models that fit comfortably inside this PC's available memory/VRAM.
-        return pool.FirstOrDefault(m => m.Name.Contains("Qwen3.8-4B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("Qwen3.8-4B", StringComparison.OrdinalIgnoreCase))
-            ?? pool.FirstOrDefault(m => m.Name.Contains("Qwen3.5-2B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("Qwen3.5-2B", StringComparison.OrdinalIgnoreCase))
+        if (preferFast)
+        {
+            // Empirically ranked for speed + accuracy on GTX 1650 (4 GB VRAM):
+            // Qwen3.8-4B (4/8, 2.86s warm, 26.7 t/s, fits 100% on GTX 1650) -> MiniCPM5-2B (3/8, 1.34s, 53.9 t/s) -> Qwen3.8-2B (3/8, 3.01s).
+            return pool.FirstOrDefault(m => m.Name.Contains("Qwen3.8-4B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("Qwen3.8-4B", StringComparison.OrdinalIgnoreCase))
+                ?? pool.FirstOrDefault(m => m.Name.Contains("MiniCPM5-2B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("MiniCPM5-2B", StringComparison.OrdinalIgnoreCase))
+                ?? pool.FirstOrDefault(m => m.Name.Contains("Qwen3.8-2B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("Qwen3.8-2B", StringComparison.OrdinalIgnoreCase))
+                ?? pool.FirstOrDefault(m => m.Vision && (m.Name.Contains("Qwen3.5-4B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("Qwen3.5-4B", StringComparison.OrdinalIgnoreCase)))
+                ?? pool.OrderBy(EstimateFootprintBytes).FirstOrDefault()
+                ?? local.FirstOrDefault()
+                ?? (chatFallback is { IsRemote: false, IsAvailable: true } ? chatFallback : null);
+        }
+
+        // Smart mode empirically ranked for Computer Use accuracy + vision + warm latency on Windows laptops:
+        // Qwen3.5-4B (vision, 6/8 CU benchmark) -> Qwen3.8-4B (4/8 fallback) -> Qwen3.8-2B (3/8) -> other vision -> Mage-VL.
+        return pool.FirstOrDefault(m => m.Vision && (m.Name.Contains("Qwen3.5-4B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("Qwen3.5-4B", StringComparison.OrdinalIgnoreCase)))
+            ?? pool.FirstOrDefault(m => m.Name.Contains("Qwen3.8-4B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("Qwen3.8-4B", StringComparison.OrdinalIgnoreCase))
             ?? pool.FirstOrDefault(m => m.Name.Contains("Qwen3.8-2B", StringComparison.OrdinalIgnoreCase) || m.File.Contains("Qwen3.8-2B", StringComparison.OrdinalIgnoreCase))
-            ?? pool.Where(m => m.Vision).OrderByDescending(EstimateFootprintBytes).FirstOrDefault()
+            ?? pool.Where(m => m.Vision && !MageVlAdapter.IsMageVlModel(m)).OrderByDescending(EstimateFootprintBytes).FirstOrDefault()
             ?? pool.FirstOrDefault(MageVlAdapter.IsMageVlModel)
             ?? pool.OrderByDescending(EstimateFootprintBytes).FirstOrDefault()
             ?? local.FirstOrDefault()
             ?? (chatFallback is { IsRemote: false, IsAvailable: true } ? chatFallback : null);
     }
 
+    internal static long ComputeDefaultLocalBudgetBytes(SystemHardwareInfo.HardwareProfile? hwOverride = null)
+    {
+        var hw = hwOverride ?? SystemHardwareInfo.Detect();
+        long budget = hw.RecommendedLocalModelBudgetBytes;
+        // On 12 GB+ RAM laptops, transient browser/app RAM dips should not silently downgrade Qwen3.5-4B (~3.42 GB)
+        // to a blind 2B text-only model; llama.cpp Vulkan can spill safely across iGPU/shared RAM.
+        if (hw.TotalRamBytes >= 12L * 1024 * 1024 * 1024)
+            budget = Math.Max(budget, 4_200L * 1024 * 1024);
+        return budget;
+    }
+
     private (ModelSlot? Primary, ModelSlot? VocaelaGrounder) ResolveComputerUseModels(string prompt)
     {
         ModelSlot[] all = _getAllModels?.Invoke() ?? [];
         ModelSlot? chat = _getModel();
-        return SelectComputerUseModels(_settings, all, chat, prompt, ResolveVisionQaModel());
+        long budget = ComputeDefaultLocalBudgetBytes(_engine.DetectHardwareProfile());
+        return SelectComputerUseModels(_settings, all, chat, prompt, ResolveVisionQaModel(), budget);
     }
 
     internal static (ModelSlot? Primary, ModelSlot? VocaelaGrounder) SelectComputerUseModels(
@@ -1069,15 +1132,26 @@ internal sealed class ComputerUseController : IDisposable
         ModelSlot[] all,
         ModelSlot? chat,
         string prompt,
-        ModelSlot? visionQaFallback = null)
+        ModelSlot? visionQaFallback = null,
+        long? maxLocalBudgetBytes = null)
     {
         // Two clean user-facing modes:
         // - Cloud: Direct ChatGPT subscription model (with selected thinking level), or any vision-capable configured remote provider; falls back to best local model if offline/signed out.
         // - Local: Best on-device model sized dynamically for this PC's available memory/GPU (zero cloud calls).
         if (settings.IsLocalMode)
         {
-            ModelSlot? bestLocal = SelectBestLocalModel(all, chat);
-            return (bestLocal, null);
+            bool preferFast = settings.IsLocalFastProfile;
+            ModelSlot? vocaelaSidecar = preferFast && settings.EnableVocaelaSidecar
+                ? all.FirstOrDefault(m => m.IsAvailable && !m.IsRemote && VocaelaAdapter.IsVocaelaModel(m))
+                : null;
+            if (settings.PreferredModelSlot is >= 0 and int pinnedSlot)
+            {
+                ModelSlot? pinned = all.FirstOrDefault(m => m.Slot == pinnedSlot && m.IsAvailable && !m.IsRemote && !m.UsesInferSsd && !VocaelaAdapter.IsVocaelaModel(m));
+                if (pinned is not null)
+                    return (pinned, vocaelaSidecar);
+            }
+            ModelSlot? bestLocal = SelectBestLocalModel(all, chat, maxLocalBudgetBytes, preferFast);
+            return (bestLocal, vocaelaSidecar);
         }
 
         ModelSlot? chatGptSlot = all.FirstOrDefault(m => m.IsAvailable && ProviderPresets.IsCloudSubscriptionSlot(m));
@@ -1153,7 +1227,10 @@ internal sealed class ComputerUseController : IDisposable
         // Tier 0 zero-LLM instant commands run immediately (<20 ms) BEFORE model resolution or grounding waits!
         // Respect Tutor (Read-Only) and Dry Run postures so instant commands never bypass the safety gate.
         string peekProc = peekHwnd != 0 ? UiaGroundingEngine.GetProcessName(peekHwnd) : "";
-        if (!GuideOnly(prompt) && _settings.Posture == ExecutionPosture.Drive && InstantCommandEngine.TryParse(prompt, peekProc, out _))
+        if (!GuideOnly(prompt) &&
+            _settings.Posture == ExecutionPosture.Drive &&
+            _settings.EffectiveSecurityLevel != SecurityLevel.Asking &&
+            InstantCommandEngine.TryParse(prompt, peekProc, out _))
         {
             SystemCursorManager.Pin("instant");
             try
@@ -1387,7 +1464,7 @@ internal sealed class ComputerUseController : IDisposable
             AgentRunResult result = await Task.Run(() =>
                 _routines.ReplayAsync(prepared, liveHwnd, _uia, _agent, _safety,
                     (req, ct) => WaitForApprovalAndRearmAsync(req, cts, true, ct),
-                    PublishStatus, cts.Token, _settings.FullAccess, _ocr), cts.Token);
+                    PublishStatus, cts.Token, _settings.EffectiveSecurityLevel == SecurityLevel.Turbo, _ocr), cts.Token);
             PublishStatus(new(result.Succeeded ? HudState.Done : HudState.Ready, result.Succeeded ? "Routine done" : "Stopped"));
             _hud.ShowResult(result.Summary, canSaveRoutine: false, canUndo: _undoStack.CanUndo);
             _recordToHistory?.Invoke($"[Routine] {routine.Name}", result.Summary, result.Trace, null);
@@ -1461,6 +1538,8 @@ internal sealed class ComputerUseController : IDisposable
         {
             nint warmHwnd = ResolveLiveExternalHwnd();
             if (warmHwnd != 0) StartSpeculativeGrounding(warmHwnd);
+            string[] screenVocab = CaptureQuickScreenVocabulary(warmHwnd);
+            string initialPrompt = ScreenVocabularyCorrector.BuildInitialPrompt(screenVocab);
             string? preTriggeredReflex = null;
             PublishStatus(new(HudState.Listening, "Listening…", _voice.ProviderLabel));
             string spoken = await Task.Run(() =>
@@ -1468,20 +1547,23 @@ internal sealed class ComputerUseController : IDisposable
                     msg => PublishStatus(new(HudState.Listening, msg)),
                     partial =>
                     {
-                        PublishStatus(new(HudState.Listening, partial.Length > 42 ? "…" + partial[^41..] : partial, "Listening…"));
-                        if (preTriggeredReflex is null && ReflexRouter.IsSafeInterimReflex(partial, out string? norm) && norm is not null)
+                        string alignedPartial = ScreenVocabularyCorrector.CorrectTranscript(partial, screenVocab);
+                        PublishStatus(new(HudState.Listening, alignedPartial.Length > 42 ? "…" + alignedPartial[^41..] : alignedPartial, "Listening…"));
+                        if (preTriggeredReflex is null && ReflexRouter.IsSafeInterimReflex(alignedPartial, out string? norm) && norm is not null)
                         {
-                            preTriggeredReflex = partial;
+                            preTriggeredReflex = alignedPartial;
                             _voice.StopRecording();
                         }
                     },
-                    cts.Token), cts.Token);
+                    cts.Token,
+                    initialPrompt), cts.Token);
             if (string.IsNullOrWhiteSpace(spoken)) spoken = preTriggeredReflex ?? "";
             if (string.IsNullOrWhiteSpace(spoken))
             {
                 PublishStatus(new(HudState.Ready, "No speech detected"));
                 return;
             }
+            spoken = ScreenVocabularyCorrector.CorrectTranscript(spoken, screenVocab);
             _hud.SetInputText(spoken);
             EndActiveRun(cts);
             await HandleSubmitAsync(spoken).ConfigureAwait(false);
@@ -1498,6 +1580,23 @@ internal sealed class ComputerUseController : IDisposable
         {
             EndActiveRun(cts);
         }
+    }
+
+    private string[] CaptureQuickScreenVocabulary() => CaptureQuickScreenVocabulary(ResolveLiveExternalHwnd(consumeEphemeral: false));
+
+    private string[] CaptureQuickScreenVocabulary(nint hwnd)
+    {
+        if (hwnd == 0 || !ElementRefTable.IsWindowAlive(hwnd)) return [];
+        try
+        {
+            string title = UiaGroundingEngine.GetWindowTitle(hwnd);
+            string proc = UiaGroundingEngine.GetProcessName(hwnd);
+            if (proc.Equals("Nothing", StringComparison.OrdinalIgnoreCase)) return [];
+            if (PrivacyRedactor.IsSensitiveWindow(title, proc)) return [];
+            SemanticSnapshot snap = _uia.CaptureSnapshot(hwnd, resetRefs: false);
+            return ScreenVocabularyCorrector.ExtractVocabulary(snap, title, proc);
+        }
+        catch { return []; }
     }
 
     private bool CanSaveTrace(AgentRunResult run) =>

@@ -97,9 +97,137 @@ internal sealed partial class InferenceEngine : IInferenceBackend
             allowThinking: allowThinking);
     }
 
+    internal static (string Role, object Content)[] SanitizeMessagesForLocalServer(
+        IReadOnlyList<(string Role, object Content)> messages)
+    {
+        var result = new List<(string Role, object Content)>(messages.Count);
+        var extraSystem = new System.Text.StringBuilder();
+        foreach (var (rawRole, rawContent) in messages)
+        {
+            string role = (rawRole ?? "user").Trim().ToLowerInvariant();
+            if (role is not ("system" or "user" or "assistant")) role = "user";
+            object content = rawContent is string s ? SanitizeText(s) : rawContent;
+
+            if (role == "system")
+            {
+                if (result.Count == 0)
+                {
+                    result.Add(("system", content));
+                }
+                else if (content is string sysText && !string.IsNullOrWhiteSpace(sysText))
+                {
+                    if (extraSystem.Length > 0) extraSystem.Append("\n\n");
+                    extraSystem.Append(sysText);
+                }
+                continue;
+            }
+
+            if (content is string str && str.Length == 0)
+                content = role == "assistant" ? "{}" : "Continue.";
+            result.Add((role, content));
+        }
+
+        if (extraSystem.Length > 0)
+        {
+            if (result.Count > 0 && result[0].Role == "system" && result[0].Content is string head)
+                result[0] = ("system", head + "\n\n" + extraSystem);
+            else
+                result.Insert(0, ("system", extraSystem.ToString()));
+        }
+        return result.ToArray();
+    }
+
+    internal static (string Role, object Content)[] TrimHistoryForContextRetry(
+        IReadOnlyList<(string Role, object Content)> messages)
+    {
+        if (messages.Count <= 3) return messages.ToArray();
+        var trimmed = new List<(string Role, object Content)>(4);
+        int start = 0;
+        if (messages[0].Role == "system")
+        {
+            trimmed.Add(messages[0]);
+            start = 1;
+        }
+        if (start < messages.Count && messages[start].Role == "user")
+            trimmed.Add(messages[start]);
+        // Keep the latest user message (always preserving attached images/state on the active turn).
+        int lastIdx = messages.Count - 1;
+        if (lastIdx > start)
+        {
+            var last = messages[lastIdx];
+            if (trimmed.Count > 0 && trimmed[^1].Role == last.Role && last.Role == "user")
+            {
+                // Replace initial user only if initial user is not the sole goal carrier; merge goal line cleanly.
+                if (trimmed[^1].Content is string goalText && last.Content is string latestText)
+                {
+                    string goalLine = goalText.Split('\n', 2)[0];
+                    trimmed[^1] = ("user", goalLine.StartsWith("GOAL:", StringComparison.Ordinal) && !latestText.Contains(goalLine, StringComparison.Ordinal)
+                        ? goalLine + "\n\n" + latestText
+                        : latestText);
+                }
+                else
+                {
+                    trimmed[^1] = last;
+                }
+            }
+            else
+            {
+                trimmed.Add(last);
+            }
+        }
+        return trimmed.ToArray();
+    }
+
+    private static string SanitizeText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        bool needsClean = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\0' || char.IsSurrogate(c))
+            {
+                needsClean = true;
+                break;
+            }
+        }
+        if (!needsClean) return text;
+        var sb = new System.Text.StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\0') continue;
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    sb.Append(c);
+                    sb.Append(text[i + 1]);
+                    i++;
+                }
+                continue;
+            }
+            if (char.IsLowSurrogate(c)) continue;
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    private static int EstimateLocalPromptTokens(IReadOnlyList<(string Role, object Content)> messages, int maxTokens, bool hasImage)
+    {
+        int charSum = 0;
+        foreach (var (_, c) in messages)
+            if (c is string s) charSum += s.Length;
+        // JSON punctuation & chess state tokenize denser (~2.5 chars/token) than plain prose.
+        int est = (int)(charSum * 0.4) + Math.Max(256, maxTokens) + 768;
+        if (hasImage) est += InferencePlan.ImageTokenLimit;
+        return est;
+    }
+
     /// <summary>
     /// Multi-turn structured completion keeping prefix messages 100% byte-identical across turns,
-    /// pinning id_slot=0 with cache_prompt=true on llama-server for >85% KV-cache reuse.
+    /// pinning id_slot=0 with cache_prompt=true on llama-server for >85% KV-cache reuse,
+    /// with automatic diagnostics logging, context trimming, slot reset, and schema/CPU fallback.
     /// </summary>
     public async Task<string> CompleteMultiTurnStructuredAsync(
         ModelSlot model,
@@ -132,21 +260,19 @@ internal sealed partial class InferenceEngine : IInferenceBackend
             return res;
         }
 
-        int charSum = 0;
-        foreach (var (_, c) in messages)
-            if (c is string s) charSum += s.Length;
-        int est = (charSum / 3) + Math.Max(256, maxTokens) + 512;
-        if (hasImage) est += InferencePlan.ImageTokenLimit;
+        (string Role, object Content)[] sanitized = SanitizeMessagesForLocalServer(messages);
+        int est = EstimateLocalPromptTokens(sanitized, maxTokens, hasImage);
         int context = Math.Clamp(Math.Max(model.InitialContext, est), 4096, model.ContextLimit);
+        bool isMageVlVision = hasImage && Nothing.ComputerUse.MageVlAdapter.IsMageVlModel(model);
+        bool useCachePrompt = true;
+        bool useJsonSchema = jsonSchema.HasValue && !model.UsesInferSsd;
+        bool attemptCpuOnly = cpuOnly;
+        int safeSlot = 0; // llama-server is launched with --parallel 1
 
-        await _gate.WaitAsync(cancellation).ConfigureAwait(false);
-        try
+        Dictionary<string, object> BuildBody((string Role, object Content)[] msgs, bool cachePrompt, bool includeSchema)
         {
-            Session session = await EnsureSession(model, context, cpuOnly, status, cancellation).ConfigureAwait(false);
-            var wireMsgs = messages.Select(m => (object)new { role = m.Role, content = m.Content }).ToArray();
-
-            bool isMageVlVision = hasImage && Nothing.ComputerUse.MageVlAdapter.IsMageVlModel(model);
-            var body = new Dictionary<string, object>
+            var wireMsgs = msgs.Select(m => (object)new { role = m.Role, content = m.Content }).ToArray();
+            var b = new Dictionary<string, object>
             {
                 ["model"] = model.Alias,
                 ["messages"] = wireMsgs,
@@ -155,87 +281,163 @@ internal sealed partial class InferenceEngine : IInferenceBackend
                 ["temperature"] = isMageVlVision ? Math.Max(temperature, 0.2) : temperature,
                 ["top_p"] = 0.90,
                 ["top_k"] = 20,
-                ["cache_prompt"] = true,
-                ["id_slot"] = slotId,
+                ["cache_prompt"] = cachePrompt,
             };
+            if (cachePrompt)
+                b["id_slot"] = safeSlot;
             if (isMageVlVision)
-                body["repeat_penalty"] = 1.05;
+                b["repeat_penalty"] = 1.05;
 
             if (model.UsesInferSsd)
-                body["chat_template_kwargs"] = InferSsdThinking(qwenReasoning);
+                b["chat_template_kwargs"] = InferSsdThinking(qwenReasoning);
             else
             {
-                body["chat_template_kwargs"] = new { enable_thinking = allowThinking };
-                if (!allowThinking) body["reasoning_effort"] = "none";
+                b["chat_template_kwargs"] = new { enable_thinking = allowThinking };
+                if (!allowThinking) b["reasoning_effort"] = "none";
             }
 
-            if (jsonSchema.HasValue && !model.UsesInferSsd)
+            if (includeSchema && jsonSchema.HasValue)
             {
-                body["response_format"] = new
+                b["response_format"] = new
                 {
                     type = "json_schema",
                     json_schema = new { name = "computer_use_action", strict = true, schema = jsonSchema.Value },
                 };
             }
+            return b;
+        }
 
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            timeout.CancelAfter(TimeSpan.FromSeconds(150));
-
-            try
+        await _gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
             {
-                HttpResponseMessage response;
+                Session session = await EnsureSession(model, context, attemptCpuOnly, status, cancellation).ConfigureAwait(false);
+                var body = BuildBody(sanitized, useCachePrompt, useJsonSchema);
+
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                timeout.CancelAfter(TimeSpan.FromSeconds(150));
+
                 try
                 {
-                    response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                }
-                catch (HttpRequestException) when (session.Process.HasExited && !timeout.IsCancellationRequested)
-                {
-                    Reset();
-                    session = await EnsureSession(model, context, cpuOnly, status, timeout.Token).ConfigureAwait(false);
-                    response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                }
-                using (response)
-                {
-                    if (!response.IsSuccessStatusCode)
+                    HttpResponseMessage response;
+                    try
                     {
-                        string err = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-                        throw ToInferenceError(err, (int)response.StatusCode >= 500);
+                        response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
+                    }
+                    catch (HttpRequestException hex) when (!timeout.IsCancellationRequested && attempt < 2)
+                    {
+                        LogDiagnosticError(model.DisplayName, $"Connection error (attempt {attempt + 1})", $"{hex.Message} | log={session.Process.LastLog}");
+                        Reset();
+                        useCachePrompt = false;
+                        continue;
+                    }
+                    catch (IOException iox) when (!timeout.IsCancellationRequested && attempt < 2)
+                    {
+                        LogDiagnosticError(model.DisplayName, $"IO error (attempt {attempt + 1})", $"{iox.Message} | log={session.Process.LastLog}");
+                        Reset();
+                        useCachePrompt = false;
+                        continue;
                     }
 
-                    JsonDocument? doc = await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token).ConfigureAwait(false);
-                    using (doc)
+                    using (response)
                     {
-                        wallSw.Stop();
-                        if (doc is not null)
+                        if (!response.IsSuccessStatusCode)
                         {
-                            LastTimings = ReadTimings(doc.RootElement, wallSw.Elapsed.TotalMilliseconds);
-                            if (doc.RootElement.TryGetProperty("choices", out JsonElement choices) &&
-                                choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 &&
-                                choices[0].TryGetProperty("message", out JsonElement message))
+                            string err = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                            Exception parsed = ToInferenceError(err, (int)response.StatusCode >= 500, (int)response.StatusCode);
+                            if (parsed is ContextException ctxErr)
                             {
-                                string? content = Text(message, "content");
-                                if (!string.IsNullOrWhiteSpace(content))
+                                LogDiagnosticError(model.DisplayName, $"Context exceeded ({ctxErr.Tokens} > {context}, attempt {attempt + 1})", err);
+                                if (attempt < 2)
                                 {
-                                    int thinkEnd = content.LastIndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-                                    if (thinkEnd >= 0)
-                                    {
-                                        string stripped = content[(thinkEnd + 8)..].Trim();
-                                        if (!string.IsNullOrWhiteSpace(stripped)) return stripped;
-                                    }
-                                    return content;
+                                    sanitized = TrimHistoryForContextRetry(sanitized);
+                                    int newEst = EstimateLocalPromptTokens(sanitized, maxTokens, hasImage);
+                                    context = Math.Clamp(Math.Max(Math.Max(context, newEst), Math.Min(model.ContextLimit, ctxErr.Tokens + 1024)), 4096, model.ContextLimit);
+                                    useCachePrompt = false;
+                                    continue;
                                 }
-                                string? reasoning = Text(message, "reasoning_content");
-                                if (!string.IsNullOrWhiteSpace(reasoning)) return reasoning;
+                                throw new InferenceException($"Prompt exceeded {model.DisplayName}'s context window ({context} tokens). Try a shorter task or restart.");
+                            }
+
+                            string diag = parsed is InferenceException pie ? (pie.Diagnostic ?? err) : err;
+                            LogDiagnosticError(model.DisplayName, $"HTTP {(int)response.StatusCode} (attempt {attempt + 1}, cache={useCachePrompt}, schema={useJsonSchema}, gpu={session.Gpu})", $"{diag} | log={session.Process.LastLog}");
+
+                            if (attempt < 2)
+                            {
+                                bool schemaIssue = diag.Contains("grammar", StringComparison.OrdinalIgnoreCase) ||
+                                                   diag.Contains("schema", StringComparison.OrdinalIgnoreCase) ||
+                                                   diag.Contains("response_format", StringComparison.OrdinalIgnoreCase) ||
+                                                   diag.Contains("json", StringComparison.OrdinalIgnoreCase);
+                                if (attempt == 0)
+                                {
+                                    useCachePrompt = false;
+                                    if (schemaIssue) useJsonSchema = false;
+                                    // Reset session on HTTP 500 to clear any corrupted KV/slot/Vulkan state.
+                                    if ((int)response.StatusCode >= 500)
+                                        Reset();
+                                }
+                                else
+                                {
+                                    Reset();
+                                    useCachePrompt = false;
+                                    useJsonSchema = false;
+                                    sanitized = TrimHistoryForContextRetry(sanitized);
+                                    if (session.Gpu && (int)response.StatusCode >= 500)
+                                    {
+                                        attemptCpuOnly = true;
+                                        status(new($"GPU hiccup on {model.DisplayName}; retrying on CPU…"));
+                                    }
+                                }
+                                continue;
+                            }
+                            throw parsed;
+                        }
+
+                        JsonDocument? doc = await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token).ConfigureAwait(false);
+                        using (doc)
+                        {
+                            wallSw.Stop();
+                            if (doc is not null)
+                            {
+                                LastTimings = ReadTimings(doc.RootElement, wallSw.Elapsed.TotalMilliseconds);
+                                if (doc.RootElement.TryGetProperty("choices", out JsonElement choices) &&
+                                    choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 &&
+                                    choices[0].TryGetProperty("message", out JsonElement message))
+                                {
+                                    string? content = Text(message, "content");
+                                    if (!string.IsNullOrWhiteSpace(content))
+                                    {
+                                        int thinkEnd = content.LastIndexOf("</think>", StringComparison.OrdinalIgnoreCase);
+                                        if (thinkEnd >= 0)
+                                        {
+                                            string stripped = content[(thinkEnd + 8)..].Trim();
+                                            if (!string.IsNullOrWhiteSpace(stripped)) return stripped;
+                                        }
+                                        return content;
+                                    }
+                                    string? reasoning = Text(message, "reasoning_content");
+                                    if (!string.IsNullOrWhiteSpace(reasoning)) return reasoning;
+                                }
                             }
                         }
+                        if (attempt < 2)
+                        {
+                            LogDiagnosticError(model.DisplayName, $"Empty structured response (attempt {attempt + 1})", session.Process.LastLog);
+                            useCachePrompt = false;
+                            if (attempt == 1) useJsonSchema = false;
+                            continue;
+                        }
+                        throw new InferenceException("The local model returned an empty structured response.");
                     }
-                    throw new InferenceException("The local model returned an empty structured response.");
+                }
+                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                {
+                    LogDiagnosticError(model.DisplayName, $"Timed out after 150s (attempt {attempt + 1})", session.Process.LastLog);
+                    throw new InferenceException($"Timed out waiting for local model ({model.DisplayName}) after 150s.");
                 }
             }
-            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-            {
-                throw new InferenceException($"Timed out waiting for local model ({model.DisplayName}) after 150s.");
-            }
+            throw new InferenceException($"The local model ({model.DisplayName}) could not process this prompt.");
         }
         finally
         {
@@ -276,58 +478,78 @@ internal sealed partial class InferenceEngine : IInferenceBackend
         await _vocaelaGate.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
-            Session session = await EnsureVocaelaSidecarAsync(vocaelaModel, cpuOnly, cancellation).ConfigureAwait(false);
-            var body = new Dictionary<string, object>
+            string safeInstr = SanitizeText(instruction);
+            bool tryCpuOnly = cpuOnly;
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                ["model"] = vocaelaModel.Alias,
-                ["messages"] = new object[]
+                Session session = await EnsureVocaelaSidecarAsync(vocaelaModel, tryCpuOnly, cancellation).ConfigureAwait(false);
+                var body = new Dictionary<string, object>
                 {
-                    new { role = "system", content = systemPrompt },
-                    new
+                    ["model"] = vocaelaModel.Alias,
+                    ["messages"] = new object[]
                     {
-                        role = "user",
-                        content = new object[]
+                        new { role = "system", content = systemPrompt },
+                        new
                         {
-                            new { type = "image_url", image_url = new { url = "data:image/png;base64," + Convert.ToBase64String(imagePng) } },
-                            new { type = "text", text = instruction },
+                            role = "user",
+                            content = new object[]
+                            {
+                                new { type = "image_url", image_url = new { url = "data:image/png;base64," + Convert.ToBase64String(imagePng) } },
+                                new { type = "text", text = safeInstr },
+                            },
                         },
                     },
-                },
-                ["stream"] = false,
-                ["max_tokens"] = 96,
-                ["temperature"] = 0.0,
-                ["cache_prompt"] = true,
-                ["id_slot"] = 0,
-                ["stop"] = new[] { "</Action>", "<|reserved_special_token_51|>", "<end_of_utterance>" },
-            };
+                    ["stream"] = false,
+                    ["max_tokens"] = 96,
+                    ["temperature"] = 0.0,
+                    ["cache_prompt"] = attempt == 0,
+                    ["id_slot"] = 0,
+                    ["stop"] = new[] { "</Action>", "<|reserved_special_token_51|>", "<end_of_utterance>" },
+                };
 
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            timeout.CancelAfter(TimeSpan.FromSeconds(45));
-            try
-            {
-                using HttpResponseMessage response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                timeout.CancelAfter(TimeSpan.FromSeconds(45));
+                try
                 {
-                    string err = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-                    throw ToInferenceError(err, (int)response.StatusCode >= 500);
-                }
-                JsonDocument? doc = await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token).ConfigureAwait(false);
-                using (doc)
-                {
-                    if (doc is not null && doc.RootElement.TryGetProperty("choices", out JsonElement choices) &&
-                        choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 &&
-                        choices[0].TryGetProperty("message", out JsonElement message))
+                    using HttpResponseMessage response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
+                    if (!response.IsSuccessStatusCode)
                     {
-                        string? content = Text(message, "content");
-                        if (!string.IsNullOrWhiteSpace(content)) return content;
+                        string err = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                        LogDiagnosticError(vocaelaModel.DisplayName, $"HTTP {(int)response.StatusCode} (attempt {attempt + 1}, gpu={session.Gpu})", $"{err} | log={session.Process.LastLog}");
+                        if (attempt == 0)
+                        {
+                            ResetVocaela();
+                            tryCpuOnly = true;
+                            continue;
+                        }
+                        throw ToInferenceError(err, (int)response.StatusCode >= 500, (int)response.StatusCode);
                     }
+                    JsonDocument? doc = await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token).ConfigureAwait(false);
+                    using (doc)
+                    {
+                        if (doc is not null && doc.RootElement.TryGetProperty("choices", out JsonElement choices) &&
+                            choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 &&
+                            choices[0].TryGetProperty("message", out JsonElement message))
+                        {
+                            string? content = Text(message, "content");
+                            if (!string.IsNullOrWhiteSpace(content)) return content;
+                        }
+                    }
+                    throw new InferenceException("Vocaela-500M returned an empty action response.");
                 }
-                throw new InferenceException("Vocaela-500M returned an empty action response.");
+                catch (HttpRequestException ex) when (attempt == 0 && !timeout.IsCancellationRequested)
+                {
+                    LogDiagnosticError(vocaelaModel.DisplayName, "Connection error; retrying on CPU", ex.Message);
+                    ResetVocaela();
+                    tryCpuOnly = true;
+                }
+                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                {
+                    LogDiagnosticError(vocaelaModel.DisplayName, "Timed out after 45s", session.Process.LastLog);
+                    throw new InferenceException("Timed out waiting for Vocaela-500M after 45s.");
+                }
             }
-            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-            {
-                throw new InferenceException("Timed out waiting for Vocaela-500M after 45s.");
-            }
+            throw new InferenceException("Vocaela-500M could not complete the visual action.");
         }
         finally
         {
@@ -347,14 +569,16 @@ internal sealed partial class InferenceEngine : IInferenceBackend
         if (!File.Exists(model.File) || (model.Vision && !File.Exists(model.Projector)))
             throw new InferenceException("Couldn't find Vocaela-500M model files.");
 
-        // Reserve headroom on the detected GPU VRAM budget before starting a sidecar.
+        // Keep substantial free VRAM headroom when sharing the machine with a main local GPU model.
+        // If a main GPU session is already active, avoid squeezing the dedicated GPU below 1.5 GB free.
+        bool mainUsingGpu = _current is { Gpu: true, Process.HasExited: false };
         if (!cpuOnly && File.Exists(_paths.Server(vulkan: true)))
         {
             Device[] liveDevices = await DetectDevices(cancellation).ConfigureAwait(false);
             long modelMiB = (new FileInfo(model.File).Length + (model.Vision ? new FileInfo(model.Projector!).Length : 0)) / (1024 * 1024);
-            long needMiB = modelMiB + 750L;
+            long needMiB = modelMiB + (mainUsingGpu ? 1536L : 750L);
             Device? gpu = liveDevices.Where(d => d.FreeMiB >= needMiB)
-                .OrderByDescending(d => Dedicated().IsMatch(d.Name))
+                .OrderByDescending(d => mainUsingGpu ? !Dedicated().IsMatch(d.Name) : Dedicated().IsMatch(d.Name))
                 .ThenByDescending(d => d.FreeMiB).FirstOrDefault();
             if (gpu is not null)
             {
@@ -363,7 +587,10 @@ internal sealed partial class InferenceEngine : IInferenceBackend
                     _vocaelaSession = await Start(model, sidecarContext, cpuOnly: false, gpu, cancellation, imageMaxTokensOverride: 1024).ConfigureAwait(false);
                     return _vocaelaSession;
                 }
-                catch (InferenceException) { }
+                catch (InferenceException ex)
+                {
+                    LogDiagnosticError(model.DisplayName, "GPU sidecar start failed; falling back to CPU", ex.Diagnostic);
+                }
             }
         }
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.3.0
+
+### Added
+- **Local Computer Use profiles (`Smart` / `Fast`):** Choose between **Smart** (highest accuracy with built-in vision, prioritizing `Qwen3.5-4B` with automatic layer-split across dedicated + integrated GPUs when VRAM is tight) and **Fast** (prioritizing dedicated-GPU speed with `Qwen3.8-4B` and optional `Vocaela-500M` visual sidecar, falling back to `MiniCPM5-2B` / `Qwen3.8-2B`) from Settings or the HUD Engine menu.
+- **3-tier Computer Use security level (`Smart` / `Asking` / `Turbo`):** Switch in Settings or the HUD context menu between **Smart** (asks only before risky or sensitive actions), **Asking** (confirms every mutating action, including Tier-0 instant commands), and **Turbo** (full local access with no confirmation prompts or guardrails). External Computer Use MCP clients continue enforcing a separate human-only confirmation gate.
+- **Screen-context speech transcription (`ScreenVocabularyCorrector`):** Extracts visible non-sensitive terms from the active window title and UI elements (excluding password/redacted fields and password managers) and aligns spoken dictation phonetically across all STT backends (Parakeet TDT, faster-whisper, native whisper.cpp `prompt`, Windows Speech) — including split words and spelled-out letter sequences — so on-screen names are transcribed accurately without corrupting common English words.
+- **Zero-VLM pixel-polarity chess tracking (`ChessBoardVision` / `ChessEngine`):** Deterministically tracks opening positions, legal moves, captures, castling, en passant, and rematch resets directly from board pixels in local mode so small local models no longer stall on VLM FEN hallucinations.
+- **Resilient local structured inference & diagnostics:** Sanitizes lone UTF-16 surrogates, null characters, and mid-conversation `system` roles; keeps `id_slot = 0` safe under `--parallel 1`; writes redacted diagnostic errors to `Data\logs\cu-errors.log`; auto-recovers from context overflows, KV/slot glitches, `json_schema` rejections, and Vulkan HTTP 500s (resetting session, disabling `cache_prompt`/strict grammar, trimming stale history, and retrying on CPU when needed); and keeps VRAM headroom when running the `Vocaela-500M` sidecar alongside a main GPU model.
+
+### Fixed
+- **Fast-mode chess reliability & history compaction:** Compacts stale board briefings out of older turns while keeping the latest turn and recent move log, strictly preserving role alternation and keeping prompt tokens compact across long games instead of bloating VRAM or triggering `"The model couldn't process this prompt"` errors.
+- **False-positive `"Complete the sensitive step manually."` on normal websites:** `RunVocaelaDirectAsync` no longer blocks entire pages (such as LinkedIn profiles) just because an unrelated element is password/redacted; it checks only password-manager windows and the actual target element under the predicted click, and falls back gracefully to the main planner if Vocaela declines, misses, or errors.
+- **Hide Computer Use–only models from Chat:** `Vocaela-500M` and `Mage-VL-Cowork` are now marked `IsComputerUseOnly` and excluded from Chat model pickers, hotkeys, and vision auto-switching while remaining fully available inside Computer Use.
+- **Chess/search reliability:** Capped repeated chess FEN sync failures and invalid JSON retries with clear messages, and auto-redirected bare Google/Bing/DuckDuckGo `web(go)` calls with query text to direct search URLs.
+
 ## 2.2.0
 
 ### Added

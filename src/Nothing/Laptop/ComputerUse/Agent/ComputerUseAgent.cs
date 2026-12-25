@@ -65,6 +65,8 @@ internal sealed class ComputerUseAgent
     private string _activeGoalLower = "";
     private DetectedChessBoard? _activeChessBoard;
     private byte[]? _lastChessSig;
+    private int[]? _lastChessPolarity;
+    private bool _chessUseLocalPixelTracking;
     private readonly List<string> _chessMoveHistory = [];
     private string[]? _lastChessChangedSquares;
     private bool? _chessExplicitWhiteHint;
@@ -340,6 +342,8 @@ internal sealed class ComputerUseAgent
         _abortBatch = false;
         _activeChessBoard = null;
         _lastChessSig = null;
+        _lastChessPolarity = null;
+        _chessUseLocalPixelTracking = false;
         _chessMoveHistory.Clear();
         _lastChessChangedSquares = null;
         _chessExplicitWhiteHint = ChessBoardVision.InferSideFromGoal(goal);
@@ -358,7 +362,7 @@ internal sealed class ComputerUseAgent
         _activeOnStatus = onStatus;
         _inMacroReplay = false;
         _currentMacroStepNo = 0;
-        _activeFullAccess = settings.FullAccess;
+        _activeFullAccess = settings.EffectiveSecurityLevel == SecurityLevel.Turbo;
         _undoStack?.BeginRun(goal);
         var runSw = Stopwatch.StartNew();
         var scopedApprovedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -434,8 +438,11 @@ internal sealed class ComputerUseAgent
         if (vocaelaGrounder is not null && !NeedsUnifiedPlanner(goalLower) &&
             (VocaelaAdapter.IsDirectLowLevelCommand(goal) || VocaelaAdapter.IsVocaelaModel(model)))
         {
-            return await RunVocaelaDirectAsync(vocaelaGrounder, cpuOnly, activeHwnd, goal, onStatus, requestApproval, cancellation)
+            AgentRunResult? vocResult = await RunVocaelaDirectAsync(vocaelaGrounder, cpuOnly, activeHwnd, goal, settings, onStatus, requestApproval, cancellation)
                 .ConfigureAwait(false);
+            if (vocResult is not null)
+                return vocResult;
+            // Seamlessly fall back to the main unified planner when Vocaela declines, misses, or errors.
         }
 
         ActionActuator.WaitForModifiersReleased(180);
@@ -526,21 +533,24 @@ internal sealed class ComputerUseAgent
                 TargetProcess: UiaGroundingEngine.GetProcessName(activeHwnd), Goal: goal);
         }
 
-        // Tier 0: Instant < 20–80 ms local reflexes (tabs, zoom, scroll, keys, type, cursor move/click, snap, calc, shortcuts)
-        if (_reflex.TryRunInstantReflex(goal, goalLower, activeHwnd, out AgentRunResult? reflexResult, out string? reflexBadge) && reflexResult is not null)
+        // Tier 0: Instant < 20–80 ms local reflexes (skipped in Asking mode so every mutating action confirms first)
+        if (settings.EffectiveSecurityLevel != SecurityLevel.Asking)
         {
-            _sessionMemory?.RecordTurn(goal, reflexResult.Summary, reflexResult.TargetProcess, activeHwnd);
-            onStatus(new(HudState.Done, reflexResult.Summary, reflexResult.Summary, GroundingBadge: reflexBadge ?? "FAST"));
-            return reflexResult;
-        }
-        if (settings.Posture == ExecutionPosture.Drive)
-        {
-            var (instantOk, instantRes, instantBadge) = await InstantCommandEngine.TryExecuteAsync(goal, activeHwnd, _uia, _actuator, cancellation).ConfigureAwait(false);
-            if (instantOk && instantRes is not null)
+            if (_reflex.TryRunInstantReflex(goal, goalLower, activeHwnd, out AgentRunResult? reflexResult, out string? reflexBadge) && reflexResult is not null)
             {
-                _sessionMemory?.RecordTurn(goal, instantRes.Summary, instantRes.TargetProcess, activeHwnd);
-                onStatus(new(HudState.Done, instantRes.Summary, instantRes.Summary, GroundingBadge: instantBadge ?? "FAST"));
-                return instantRes;
+                _sessionMemory?.RecordTurn(goal, reflexResult.Summary, reflexResult.TargetProcess, activeHwnd);
+                onStatus(new(HudState.Done, reflexResult.Summary, reflexResult.Summary, GroundingBadge: reflexBadge ?? "FAST"));
+                return reflexResult;
+            }
+            if (settings.Posture == ExecutionPosture.Drive)
+            {
+                var (instantOk, instantRes, instantBadge) = await InstantCommandEngine.TryExecuteAsync(goal, activeHwnd, _uia, _actuator, cancellation).ConfigureAwait(false);
+                if (instantOk && instantRes is not null)
+                {
+                    _sessionMemory?.RecordTurn(goal, instantRes.Summary, instantRes.TargetProcess, activeHwnd);
+                    onStatus(new(HudState.Done, instantRes.Summary, instantRes.Summary, GroundingBadge: instantBadge ?? "FAST"));
+                    return instantRes;
+                }
             }
         }
 
@@ -795,6 +805,7 @@ internal sealed class ComputerUseAgent
 
         bool windowChangedForVision = true;
         bool lastStepFailedForVision = false;
+        int consecutiveInvalidJson = 0;
 
         try
         {
@@ -807,6 +818,7 @@ internal sealed class ComputerUseAgent
                 var (wantEscalate, escReason) = recovery.ConsumeEscalation();
                 var (turnModel, escalated, _) = TieredPlanner.SelectModelForTurn(
                     model, escalationModel, settings.AutoEscalation && escalationModel is not null, wantEscalate, escReason);
+                _chessUseLocalPixelTracking = !turnModel.IsRemote;
 
                 if (!isChessGoal && SmartHarness.IsChessGoal(goal, currentSnap.WindowTitle, currentSnap.CdpUrl))
                 {
@@ -837,7 +849,7 @@ internal sealed class ComputerUseAgent
                 bool wantVision = (isChessGoal && activeHwnd != 0 && turnModel.Vision) ||
                     (activeHwnd != 0 && SmartHarness.ShouldAttachVisionImage(
                         turnModel, currentSnap, turn, windowChangedForVision, recovery.ConsecutiveNoChange, lastStepFailedForVision, goal));
-                if (wantVision && isChessGoal && turnModel.Vision)
+                if (isChessGoal && activeHwnd != 0)
                 {
                     CapturedFrame? winFrame = _ocr.Capture.CaptureWindow(activeHwnd, clientAreaOnly: false);
                     if (winFrame is null && activeHwnd != 0 && ElementRefTable.IsWindowAlive(activeHwnd))
@@ -864,25 +876,55 @@ internal sealed class ComputerUseAgent
                         byte[]? freshSig = ChessBoardVision.CaptureBoardSignatures(winFrame, det);
                         _lastChessSig = freshSig;
 
-                        // ALWAYS look at the actual live screen image via vision FEN transcription
-                        // whenever starting a game, after our own move, or after ANY board change!
-                        // Never guess the opponent's move purely from pixel diffs.
                         ChessSyncOutcome syncOutcome = ChessSyncOutcome.Synced;
                         if (_chessPos is null || _chessNeedsFenSync || !_chessScreenVerifiedForTurn)
                         {
-                            syncOutcome = await SyncOrVerifyChessFromScreenAsync(
-                                turnModel, activeHwnd, winFrame, det, cdpChessHint, cpuOnly, onAnnotate, onStatus, cancellation).ConfigureAwait(false);
+                            if (_chessUseLocalPixelTracking)
+                            {
+                                syncOutcome = SyncOrVerifyChessLocalByPixels(
+                                    activeHwnd, winFrame, det, turnModel.Vision, onAnnotate, onStatus);
+                                if (syncOutcome == ChessSyncOutcome.RetryLater && _chessPos is null && turnModel.Vision && _chessFenSyncFailures < 3)
+                                {
+                                    syncOutcome = await SyncOrVerifyChessFromScreenAsync(
+                                        turnModel, activeHwnd, winFrame, det, cdpChessHint, cpuOnly, onAnnotate, onStatus, cancellation).ConfigureAwait(false);
+                                }
+                            }
+                            else if (turnModel.Vision)
+                            {
+                                syncOutcome = await SyncOrVerifyChessFromScreenAsync(
+                                    turnModel, activeHwnd, winFrame, det, cdpChessHint, cpuOnly, onAnnotate, onStatus, cancellation).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                _chessFenSyncFailures = 3;
+                                syncOutcome = ChessSyncOutcome.RetryLater;
+                            }
                         }
 
                         if (syncOutcome == ChessSyncOutcome.RetryLater)
                         {
+                            if (_chessFenSyncFailures >= 3 && _chessPos is null)
+                            {
+                                string failMsg = turnModel.Vision
+                                    ? "Could not read this mid-game chess position reliably with the local model. Start a new game (or enable Browser CDP / switch to Cloud mode) and try again."
+                                    : "Could not identify the chess board state with a text-only local model. Switch to a vision model (Qwen3.5-4B) or start from the opening position.";
+                                onStatus(new(HudState.Error, "Chess board unreadable", failMsg, currentSnap.WindowTitle, "CHESS", stepCounter));
+                                return new(false, failMsg, _lastTrace.ToArray(), TargetProcess: lastTargetProcess, Timings: timingLog.ToArray(), Goal: goal);
+                            }
+                            if (_chessFenSyncFailures >= 4)
+                            {
+                                const string failMsg = "Lost track of the chessboard after repeated sync failures. Re-center the board or restart the task.";
+                                onStatus(new(HudState.Error, "Chess sync failed", failMsg, currentSnap.WindowTitle, "CHESS", stepCounter));
+                                return new(false, failMsg, _lastTrace.ToArray(), TargetProcess: lastTargetProcess, Timings: timingLog.ToArray(), Goal: goal);
+                            }
                             await Task.Delay(320, cancellation).ConfigureAwait(false);
                             windowChangedForVision = true;
                             continue;
                         }
 
                         // Re-render labeled crop AFTER verification so cyan highlights mark ONLY the true verified opponent move!
-                        somPng = ChessBoardVision.RenderLabeledBoardPng(winFrame, det, _lastChessChangedSquares, targetBoardPx: 720);
+                        if (turnModel.Vision)
+                            somPng = ChessBoardVision.RenderLabeledBoardPng(winFrame, det, _lastChessChangedSquares, targetBoardPx: 720);
 
                         if (_chessPos is not null)
                         {
@@ -937,12 +979,15 @@ internal sealed class ComputerUseAgent
                     else
                     {
                         // Lobby, popup, or game-over screen — attach clean full-window capture without UIA boxes over prior board area
-                        somPng = _ocr.Capture.CaptureSetOfMarkPng(
-                            activeHwnd, currentSnap.Elements,
-                            maxDimension: turnModel.IsRemote ? 1280 : 896,
-                            maxBoxes: 80,
-                            suppressBoxesInRect: _activeChessBoard?.BoardRect,
-                            usePng: true);
+                        if (turnModel.Vision)
+                        {
+                            somPng = _ocr.Capture.CaptureSetOfMarkPng(
+                                activeHwnd, currentSnap.Elements,
+                                maxDimension: turnModel.IsRemote ? 1280 : 896,
+                                maxBoxes: 80,
+                                suppressBoxesInRect: _activeChessBoard?.BoardRect,
+                                usePng: true);
+                        }
                         if (!string.IsNullOrWhiteSpace(cdpChessHint))
                             chessTurnContext = cdpChessHint;
                     }
@@ -1021,10 +1066,18 @@ internal sealed class ComputerUseAgent
                     ComputerUseSchema.ParseActionBatch(rawJson), _refs, currentSnap.ProcessName);
                 if (batch.Length == 0)
                 {
-                    messages.Add(("assistant", rawJson));
+                    consecutiveInvalidJson++;
+                    if (consecutiveInvalidJson >= 4)
+                    {
+                        string invMsg = $"Stopped because {turnModel.DisplayName} returned invalid action JSON {consecutiveInvalidJson} times in a row.";
+                        onStatus(new(HudState.Error, "Invalid model output", invMsg, currentSnap.WindowTitle, badge, stepCounter));
+                        return new(false, invMsg, _lastTrace.ToArray(), TargetProcess: lastTargetProcess, Timings: timingLog.ToArray(), Goal: goal);
+                    }
+                    messages.Add(("assistant", TrimCaption(rawJson, 300)));
                     messages.Add(("user", "Invalid JSON. Respond ONLY with {\"steps\":[{\"tool\":\"...\"}]}."));
                     continue;
                 }
+                consecutiveInvalidJson = 0;
 
                 messages.Add(("assistant", rawJson));
                 _abortBatch = false;
@@ -1234,16 +1287,7 @@ internal sealed class ComputerUseAgent
                 }
 
                 messages.Add(("user", nextUser.ToString().TrimEnd()));
-
-                if (messages.Count > 18)
-                {
-                    string summary = string.Join("; ", _lastTrace.TakeLast(6).Select(t => $"{t.StepNumber}:{t.Action.CompactSummary()}={(t.Succeeded ? "OK" : "FAIL")}"));
-                    string chessNote = _chessMoveHistory.Count > 0
-                        ? $" | CHESS MOVES ({_chessMoveHistory.Count}): {string.Join(" ", _chessMoveHistory.TakeLast(24))}"
-                        : "";
-                    messages.RemoveRange(2, messages.Count - 8);
-                    messages.Insert(2, ("user", $"EARLIER STEPS: {summary}{chessNote}"));
-                }
+                CompactConversationMessages(messages, isChessGoal, _lastTrace, _chessMoveHistory);
             }
 
             string limitSummary = BuildTurnLimitSummary(maxTurns, unlimited, _lastTrace);
@@ -1935,6 +1979,15 @@ internal sealed class ComputerUseAgent
         if (op is "go" or "navigate")
         {
             if (string.IsNullOrWhiteSpace(target)) return new(false, "Provide a URL.", StateMayHaveChanged: false);
+            string trimmedTarget = target.TrimEnd('/').ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(action.Text) &&
+                trimmedTarget is "https://www.google.com" or "https://google.com" or "http://www.google.com" or
+                    "https://www.bing.com" or "https://bing.com" or "https://duckduckgo.com")
+            {
+                string q = LoopRecovery.SanitizeSearchQuery(action.Text, null, "");
+                if (!string.IsNullOrWhiteSpace(q))
+                    target = SmartHarness.ResolveSmartUrl(q);
+            }
             return (await OpenUrlAndFollowBrowserAsync(target, hwnd, cancellation).ConfigureAwait(false)).Result;
         }
         if (op is "forms")
@@ -2165,6 +2218,94 @@ internal sealed class ComputerUseAgent
 
     private enum ChessSyncOutcome { Synced, OpponentMoved, OpponentHasNotMoved, RetryLater }
 
+    private ChessSyncOutcome SyncOrVerifyChessLocalByPixels(
+        nint hwnd,
+        CapturedFrame winFrame,
+        DetectedChessBoard det,
+        bool hasVisionModel,
+        Action<AnnotationItem>? onAnnotate,
+        Action<HudStatusUpdate> onStatus)
+    {
+        int[]? livePol = ChessBoardVision.DetectPiecePolarity(winFrame, det);
+        if (livePol is null)
+        {
+            _chessFenSyncFailures++;
+            return ChessSyncOutcome.RetryLater;
+        }
+
+        // First sync: match opening position deterministically from pixels (zero VLM hallucinations!).
+        if (_chessPos is null)
+        {
+            ChessPosition? openPos = ChessPosition.TryDetectOpeningPosition(livePol, out ChessMove? openingMove, out _);
+            if (openPos is not null)
+            {
+                _chessPos = openPos;
+                _lastChessPolarity = livePol;
+                _chessNeedsFenSync = false;
+                _chessScreenVerifiedForTurn = true;
+                _chessFenSyncFailures = 0;
+                _lastChessChangedSquares = openingMove.HasValue
+                    ? [new ChessSquare(openingMove.Value.From >> 3, openingMove.Value.From & 7).ToAlgebraic(),
+                       new ChessSquare(openingMove.Value.To >> 3, openingMove.Value.To & 7).ToAlgebraic()]
+                    : null;
+                _lastOppMoveSan = openingMove.HasValue
+                    ? ChessPosition.StartPosition().FormatSan(openingMove.Value)
+                    : null;
+                _chessRecentPositions.Clear();
+                _chessRecentPositions.Add(openPos.PositionKey());
+                onStatus(new(HudState.Thinking, "Board synced",
+                    _chessPos.WhiteToMove ? "Opening position ready (White to move)" : $"Opening move {_lastOppMoveSan} detected",
+                    GroundingBadge: "CHESS"));
+                return ChessSyncOutcome.Synced;
+            }
+            if (!hasVisionModel)
+                _chessFenSyncFailures++;
+            return ChessSyncOutcome.RetryLater;
+        }
+
+        // Subsequent turn: compare live 64-square pixel polarity against current board & all legal moves.
+        var (matchedMove, matchesCurrent) = _chessPos.MatchPositionByPolarity(livePol);
+        if (matchedMove is { } mv && _chessPos.WhiteToMove != _chessWeAreWhite)
+        {
+            _lastChessPolarity = livePol;
+            ApplyVerifiedOpponentMove(mv, det, hwnd, onAnnotate, onStatus);
+            return ChessSyncOutcome.OpponentMoved;
+        }
+        if (matchesCurrent)
+        {
+            _lastChessPolarity = livePol;
+            _chessNeedsFenSync = false;
+            _chessScreenVerifiedForTurn = true;
+            _chessFenSyncFailures = 0;
+            return _chessPos.WhiteToMove != _chessWeAreWhite
+                ? ChessSyncOutcome.OpponentHasNotMoved
+                : ChessSyncOutcome.Synced;
+        }
+
+        // Handle new game / rematch reset immediately without invoking VLM FEN transcription.
+        ChessPosition? resetPos = ChessPosition.TryDetectOpeningPosition(livePol, out ChessMove? resetMove, out _);
+        if (resetPos is not null)
+        {
+            _chessPos = resetPos;
+            _lastChessPolarity = livePol;
+            _chessNeedsFenSync = false;
+            _chessScreenVerifiedForTurn = true;
+            _chessFenSyncFailures = 0;
+            _lastChessCandidates = [];
+            _lastChessChangedSquares = resetMove.HasValue
+                ? [new ChessSquare(resetMove.Value.From >> 3, resetMove.Value.From & 7).ToAlgebraic(),
+                   new ChessSquare(resetMove.Value.To >> 3, resetMove.Value.To & 7).ToAlgebraic()]
+                : null;
+            _lastOppMoveSan = null;
+            _chessRecentPositions.Clear();
+            _chessRecentPositions.Add(resetPos.PositionKey());
+            return ChessSyncOutcome.Synced;
+        }
+
+        _chessFenSyncFailures++;
+        return ChessSyncOutcome.RetryLater;
+    }
+
     private async Task<string?> ReadFreshBoardPlacementAsync(
         ModelSlot turnModel,
         CapturedFrame frame,
@@ -2382,9 +2523,15 @@ internal sealed class ComputerUseAgent
 
         if (_chessPos is null || !_chessScreenVerifiedForTurn)
         {
+            if (_activeChessBoard is null)
+                return new(false, "No 8x8 chessboard detected on screen right now. Open a visible chess board first.", StateMayHaveChanged: false);
             _chessNeedsFenSync = true;
             _chessScreenVerifiedForTurn = false;
-            return new(false, "Re-checking the live chessboard on screen before moving.", StateMayHaveChanged: true);
+            bool validShape = ChessBoardVision.TryParseChessMove(rawMove, _activeChessBoard.WhiteAtBottom) is not null;
+            string detail = validShape
+                ? $"Board state is not verified yet for '{rawMove}'."
+                : $"'{rawMove}' is not a valid chess move (expected e.g. e2e4), and the live board state is not verified yet.";
+            return new(false, $"{detail} Re-checking the live chessboard on screen before moving.", StateMayHaveChanged: true);
         }
 
         if (_chessPos is not null)
@@ -2568,8 +2715,10 @@ internal sealed class ComputerUseAgent
 
         _chessMoveHistory.Add(move.ToUci());
         _lastChessSig = afterSig;
-        // CRITICAL: Never keep our own move squares as _lastChessChangedSquares, and ALWAYS re-read
-        // the real screen image via vision after our move to verify the opponent's actual move!
+        if (afterFrame is not null)
+            _lastChessPolarity = ChessBoardVision.DetectPiecePolarity(afterFrame, board);
+        // CRITICAL: Never keep our own move squares as _lastChessChangedSquares, and ALWAYS verify
+        // the opponent's actual reply directly from the screen (pixels on local, VLM FEN on cloud)!
         _lastChessChangedSquares = null;
         _chessNeedsFenSync = true;
         _chessScreenVerifiedForTurn = false;
@@ -2787,27 +2936,114 @@ internal sealed class ComputerUseAgent
     private SemanticElement? ResolveActionTarget(ComputerUseAction action) =>
         SmartHarness.ResolveElementSmart(_refs, _uia, action.Ref, action.Query, action.Zone, action.Op);
 
-    private async Task<AgentRunResult> RunVocaelaDirectAsync(ModelSlot vocaelaModel, bool cpuOnly, nint hwnd,
-        string goal, Action<HudStatusUpdate> onStatus,
+    internal static void CompactConversationMessages(
+        List<(string Role, object Content)> messages,
+        bool isChessMode,
+        IReadOnlyList<AgentStepRecord> trace,
+        IReadOnlyList<string> chessMoveHistory)
+    {
+        if (messages.Count <= 2) return;
+
+        // In chess mode, strip stale board briefings from older turns so prompt tokens stay tiny (~1,800-2,500)
+        // and fast across 100+ moves instead of bloating VRAM and latency.
+        if (isChessMode)
+        {
+            for (int i = 1; i < messages.Count - 1; i++)
+            {
+                if (messages[i].Role != "user" || messages[i].Content is not string u) continue;
+                int cut = u.IndexOf("\n\nCHESS BOARD DETECTED:", StringComparison.Ordinal);
+                if (cut < 0) cut = u.IndexOf("\n\nVERIFIED BOARD STATE (FEN):", StringComparison.Ordinal);
+                if (cut > 0)
+                    messages[i] = ("user", u[..cut]);
+            }
+
+            // Keep [system, initial user, latest turn] (plus at most 1 previous assistant/user exchange = max 5 msgs)
+            if (messages.Count > 6)
+            {
+                var tail = new List<(string Role, object Content)>();
+                int startTail = Math.Max(2, messages.Count - 4);
+                // Ensure tail starts on an assistant turn so [system, user, assistant, user...] strictly alternates!
+                while (startTail < messages.Count && messages[startTail].Role != "assistant")
+                    startTail++;
+                for (int i = startTail; i < messages.Count; i++)
+                    tail.Add(messages[i]);
+
+                string moveSummary = chessMoveHistory.Count > 0
+                    ? $"CHESS MOVES ({chessMoveHistory.Count}): {string.Join(" ", chessMoveHistory.TakeLast(32))}"
+                    : "";
+                var head = messages[0];
+                string initGoal = messages[1].Content is string ig ? ig : "";
+                int oldSummaryIdx = initGoal.IndexOf("\n\n[PROGRESS:", StringComparison.Ordinal);
+                if (oldSummaryIdx >= 0) initGoal = initGoal[..oldSummaryIdx];
+                if (!string.IsNullOrEmpty(moveSummary))
+                    initGoal = $"{initGoal}\n\n[PROGRESS: {moveSummary}]";
+
+                messages.Clear();
+                messages.Add(head);
+                messages.Add(("user", initGoal));
+                messages.AddRange(tail);
+            }
+            return;
+        }
+
+        if (messages.Count > 18)
+        {
+            string summary = string.Join("; ", trace.TakeLast(6).Select(t => $"{t.StepNumber}:{t.Action.CompactSummary()}={(t.Succeeded ? "OK" : "FAIL")}"));
+            int startTail = Math.Max(2, messages.Count - 6);
+            // Strictly preserve [system, user, assistant, user...] alternation.
+            while (startTail < messages.Count && messages[startTail].Role != "assistant")
+                startTail++;
+            var tail = messages.Skip(startTail).ToList();
+            var head = messages[0];
+            string initUser = messages[1].Content is string iu ? iu : "";
+            int oldIdx = initUser.IndexOf("\n\nEARLIER STEPS:", StringComparison.Ordinal);
+            if (oldIdx >= 0) initUser = initUser[..oldIdx];
+            initUser = $"{initUser}\n\nEARLIER STEPS: {summary}";
+
+            messages.Clear();
+            messages.Add(head);
+            messages.Add(("user", initUser));
+            messages.AddRange(tail);
+        }
+    }
+
+    private async Task<AgentRunResult?> RunVocaelaDirectAsync(ModelSlot vocaelaModel, bool cpuOnly, nint hwnd,
+        string goal, ComputerUseSettings settings, Action<HudStatusUpdate> onStatus,
         Func<ApprovalRequest, CancellationToken, Task<bool>> requestApproval, CancellationToken cancellation)
     {
+        SecurityLevel secLevel = settings.EffectiveSecurityLevel;
         var snapshot = _uia.CaptureSnapshot(hwnd);
-        if (snapshot.Elements.Any(e => e.IsPassword || e.IsRedacted) ||
-            PrivacyRedactor.IsSensitiveWindow(snapshot.WindowTitle, snapshot.ProcessName))
-            return new(false, "Complete the sensitive step manually.", [], Goal: goal);
+        // Only treat the window as sensitive when the window itself is a password manager / credential vault.
+        // Never block regular websites (e.g. LinkedIn profile pages) just because an unrelated hidden or nav element is redacted.
+        if (secLevel != SecurityLevel.Turbo &&
+            PrivacyRedactor.IsSensitiveWindow(snapshot.WindowTitle, snapshot.ProcessName, snapshot.CdpUrl))
+        {
+            return null; // Fall back to the main unified planner which handles approvals cleanly.
+        }
         string title = hwnd != 0 ? UiaGroundingEngine.GetWindowTitle(hwnd) : "";
         string proc = hwnd != 0 ? UiaGroundingEngine.GetProcessName(hwnd) : "";
         onStatus(new(HudState.Thinking, "Grounding with Vocaela-500M…", title, title, "VOC"));
 
         byte[]? png = _ocr.CaptureVocaelaCropPngBytes(hwnd, null, out ScreenRect cropRect, maxDimension: 960);
         if (png is null || png.Length == 0 || cropRect.IsEmpty)
-            return new(false, "Could not capture the target window for Vocaela-500M.", [], TargetProcess: proc, Goal: goal);
+            return null;
 
-        string raw = await _engine.CompleteVocaelaActionAsync(
-            vocaelaModel, VocaelaAdapter.SystemPrompt, PrivacyRedactor.RedactSecrets(goal), png, cpuOnly, cancellation).ConfigureAwait(false);
+        string raw;
+        try
+        {
+            raw = await _engine.CompleteVocaelaActionAsync(
+                vocaelaModel, VocaelaAdapter.SystemPrompt, PrivacyRedactor.RedactSecrets(goal), png, cpuOnly, cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            _engine.LogDiagnosticError("VocaelaDirect", "Falling back to main planner", ex.Message);
+            return null;
+        }
+
         ComputerUseAction[] actions = VocaelaAdapter.ParseActions(raw, cropRect);
         if (actions.Length == 0)
-            return new(false, $"Vocaela-500M could not locate \"{goal}\".", [], TargetProcess: proc, Goal: goal);
+            return null;
 
         int step = 1;
         string lastMsg = "Done.";
@@ -2817,13 +3053,20 @@ internal sealed class ComputerUseAgent
             if (act.Action == "ask") return new(false, act.Reason ?? "Need clarification.", _lastTrace.ToArray(), TargetProcess: proc, Goal: goal);
             var target = snapshot.Elements.FirstOrDefault(e => act.X is int x && act.Y is int y &&
                 e.IsInteractive && e.Bounds.Contains(x, y));
-            var risk = _safety.EvaluateTier1(act, snapshot, target, goal);
-            if (risk.Tier == RiskTier.Blocked)
-                return new(false, risk.Reason, _lastTrace.ToArray(), Goal: goal);
-            if (risk.NeedsApproval(false) &&
-                !await requestApproval(new("Approve visual action?", risk.Category, risk.Reason,
-                    risk.Preview, false, CanScopeApprove: false), cancellation).ConfigureAwait(false))
-                return new(false, "Visual action denied.", _lastTrace.ToArray(), Goal: goal);
+            if (secLevel != SecurityLevel.Turbo)
+            {
+                bool isMutating = ReflexRouter.IsMutatingControlAction(act);
+                var risk = _safety.EvaluateTier1(act, snapshot, target, goal);
+                if (risk.Tier == RiskTier.Blocked)
+                    return new(false, risk.Reason, _lastTrace.ToArray(), Goal: goal);
+                if (risk.NeedsApproval(secLevel, isMutating) &&
+                    !await requestApproval(new(
+                        secLevel == SecurityLevel.Asking && risk.Tier != RiskTier.ConfirmRequired ? "Approve action?" : "Approve visual action?",
+                        secLevel == SecurityLevel.Asking && risk.Tier != RiskTier.ConfirmRequired ? "asking_mode" : risk.Category,
+                        secLevel == SecurityLevel.Asking && risk.Tier != RiskTier.ConfirmRequired ? $"Asking mode is enabled. Confirm before executing {act.CompactSummary()}." : risk.Reason,
+                        risk.Preview, false, CanScopeApprove: false), cancellation).ConfigureAwait(false))
+                    return new(false, "Visual action denied.", _lastTrace.ToArray(), Goal: goal);
+            }
             cancellation.ThrowIfCancellationRequested();
             onStatus(new(HudState.Acting, MicroPlanExecutor.FriendlyCaption(act, target), null, title, "VOC"));
             ToolExecutionResult exec = await ExecuteActionAsync(act, snapshot, true, null, cancellation).ConfigureAwait(false);

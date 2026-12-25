@@ -19,6 +19,15 @@ internal sealed record ModelSlot(int Slot, string Name, string File, bool Vision
     public bool UsesInferSsd { get; init; }
     public ProviderConfig? RemoteProvider { get; init; }
     public bool IsRemote => RemoteProvider is not null;
+    public bool IsComputerUseOnly =>
+        !IsRemote &&
+        (Name.Contains("vocaela", StringComparison.OrdinalIgnoreCase) ||
+         DisplayName.Contains("vocaela", StringComparison.OrdinalIgnoreCase) ||
+         Name.Contains("mage-vl", StringComparison.OrdinalIgnoreCase) ||
+         Name.Contains("mage_vl", StringComparison.OrdinalIgnoreCase) ||
+         Name.Contains("magevl", StringComparison.OrdinalIgnoreCase) ||
+         DisplayName.Contains("mage-vl", StringComparison.OrdinalIgnoreCase) ||
+         DisplayName.Contains("magevl", StringComparison.OrdinalIgnoreCase));
     public string Alias => RemoteProvider?.Model ?? (UsesInferSsd ? Path.GetFileName(File) : $"nothing-{Slot}");
     public bool IsAvailable => RemoteProvider is { } rp ? rp.IsConfigured : MissingFile is null;
     public int InitialContext => Math.Clamp(Context == 0 ? 8192 : Context, 1024, 65536);
@@ -43,10 +52,22 @@ internal sealed class ModelCatalog
     public ModelSlot? Select(int? preferred) =>
         Find(preferred) ?? Find(DefaultSlot) ?? Slots.FirstOrDefault(slot => slot.IsAvailable);
 
+    public ModelSlot? SelectForChat(int? preferred)
+    {
+        if (Find(preferred) is { IsComputerUseOnly: false } pref) return pref;
+        if (Find(DefaultSlot) is { IsComputerUseOnly: false } def) return def;
+        return Slots.FirstOrDefault(slot => slot.IsAvailable && !slot.IsComputerUseOnly);
+    }
+
     public ModelSlot? Find(int? number) => Slots.FirstOrDefault(slot => slot.Slot == number && slot.IsAvailable);
 
     public ModelSlot? FindVision() => Find(LastVisionSlot) is { Vision: true } preferred
         ? preferred : Slots.FirstOrDefault(slot => slot.Vision && slot.IsAvailable);
+
+    public ModelSlot? FindVisionForChat() =>
+        Find(LastVisionSlot) is { Vision: true, IsComputerUseOnly: false } preferred
+            ? preferred
+            : Slots.FirstOrDefault(slot => slot.Vision && slot.IsAvailable && !slot.IsComputerUseOnly);
 
     public ModelCatalog WithRemoteProviders(ProviderConfig[]? providers)
     {

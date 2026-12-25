@@ -56,6 +56,7 @@ public partial class ComputerUseHud : Window
     private TaskCompletionSource<ApprovalDecision>? _pendingApproval;
     private MouseSpeed _speed;
     private ExecutionPosture _posture;
+    private SecurityLevel _securityLevel;
     private bool _fullAccess;
     private bool _continuousVoice;
     private bool _voiceReply;
@@ -87,7 +88,7 @@ public partial class ComputerUseHud : Window
     internal event Action<RoutineDefinition>? RunRoutineRequested;
     internal event Action<MouseSpeed>? SpeedChangedRequested;
     internal event Action<ExecutionPosture>? PostureChangedRequested;
-    internal event Action<bool>? FullAccessChangedRequested;
+    internal event Action<SecurityLevel>? SecurityLevelChangedRequested;
     internal event Action<bool>? ContinuousVoiceChangedRequested;
     internal event Action<bool>? VoiceReplyChangedRequested;
     internal event Action? SettingsRequested;
@@ -114,6 +115,7 @@ public partial class ComputerUseHud : Window
         InitializeComponent();
         _speed = settings.MouseSpeed;
         _posture = settings.Posture;
+        _securityLevel = settings.EffectiveSecurityLevel;
         _fullAccess = settings.FullAccess;
         _continuousVoice = settings.ContinuousVoice;
         _voiceReply = settings.EnableVoiceReply;
@@ -131,6 +133,7 @@ public partial class ComputerUseHud : Window
     {
         _speed = settings.MouseSpeed;
         _posture = settings.Posture;
+        _securityLevel = settings.EffectiveSecurityLevel;
         _fullAccess = settings.FullAccess;
         _continuousVoice = settings.ContinuousVoice;
         _voiceReply = settings.EnableVoiceReply;
@@ -705,18 +708,25 @@ public partial class ComputerUseHud : Window
         };
         menu.Items.Add(voiceReplyItem);
 
-        var askRiskyItem = new MenuItem
+        var secRoot = new MenuItem { Header = $"Security  ({_securityLevel})" };
+        foreach ((SecurityLevel lvl, string lbl) in new[]
         {
-            Header = "Ask before closing windows unexpectedly",
-            IsCheckable = true,
-            IsChecked = !_fullAccess,
-        };
-        askRiskyItem.Click += (_, _) =>
+            (SecurityLevel.Smart, "Smart (ask on risky)"),
+            (SecurityLevel.Asking, "Asking (ask every action)"),
+            (SecurityLevel.Turbo, "Turbo (full access)"),
+        })
         {
-            _fullAccess = !_fullAccess;
-            FullAccessChangedRequested?.Invoke(_fullAccess);
-        };
-        menu.Items.Add(askRiskyItem);
+            SecurityLevel chosen = lvl;
+            var mi = new MenuItem { Header = lbl, IsCheckable = true, IsChecked = _securityLevel == lvl };
+            mi.Click += (_, _) =>
+            {
+                _securityLevel = chosen;
+                _fullAccess = chosen == SecurityLevel.Turbo;
+                SecurityLevelChangedRequested?.Invoke(chosen);
+            };
+            secRoot.Items.Add(mi);
+        }
+        menu.Items.Add(secRoot);
 
         var modeRoot = new MenuItem { Header = $"Mode  ({_posture})" };
         foreach ((ExecutionPosture val, string lbl) in new[]

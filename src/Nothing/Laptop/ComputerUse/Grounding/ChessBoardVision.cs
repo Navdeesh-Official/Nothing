@@ -550,6 +550,90 @@ internal static partial class ChessBoardVision
         return fallback ?? explicitSideHint ?? true;
     }
 
+    /// <summary>
+    /// Classifies each of the 64 squares (top-down index a8..h1) directly from pixels as
+    /// 0 = empty, +1 = White (light) piece, -1 = Black (dark) piece.
+    /// Zero-VLM, &lt;2 ms, and resilient to yellow/green last-move highlight tinting because each
+    /// square is compared against its own perimeter ring color.
+    /// </summary>
+    public static int[]? DetectPiecePolarity(CapturedFrame frame, DetectedChessBoard board)
+    {
+        if (frame is null || board is null) return null;
+        int localX = board.BoardRect.X - frame.ScreenBounds.X;
+        int localY = board.BoardRect.Y - frame.ScreenBounds.Y;
+        if (localX < 0 || localY < 0 || localX + board.BoardRect.Width > frame.Width || localY + board.BoardRect.Height > frame.Height)
+            return null;
+
+        double sw = board.BoardRect.Width / 8.0;
+        double sh = board.BoardRect.Height / 8.0;
+        var hitsArr = new int[64];
+        var lumaArr = new double[64];
+
+        for (int rankFromTop = 0; rankFromTop < 8; rankFromTop++)
+        {
+            for (int colFromLeft = 0; colFromLeft < 8; colFromLeft++)
+            {
+                int file = board.WhiteAtBottom ? colFromLeft : 7 - colFromLeft;
+                int rank = board.WhiteAtBottom ? 7 - rankFromTop : rankFromTop;
+                int algIdx = (7 - rank) * 8 + file; // 0=a8..63=h1
+
+                int sx = localX + (int)Math.Round(colFromLeft * sw);
+                int sy = localY + (int)Math.Round(rankFromTop * sh);
+                int cw = Math.Max(8, (int)Math.Round(sw));
+                int ch = Math.Max(8, (int)Math.Round(sh));
+
+                (int br, int bg, int bb) = SampleSquareRingRgb(frame, sx, sy, cw, ch);
+                double sumLuma = 0;
+                int hits = 0;
+                int total = 0;
+                int step = Math.Max(1, Math.Min(cw, ch) / 16);
+                int xStart = sx + (int)(cw * 0.22);
+                int xEnd = Math.Min(frame.Width - 1, sx + (int)(cw * 0.78));
+                int yStart = sy + (int)(ch * 0.20);
+                int yEnd = Math.Min(frame.Height - 1, sy + (int)(ch * 0.80));
+                for (int y = yStart; y < yEnd; y += step)
+                {
+                    int rowOff = y * frame.Stride;
+                    for (int x = xStart; x < xEnd; x += step)
+                    {
+                        total++;
+                        int off = rowOff + x * 4;
+                        int r = frame.BgraPixels[off + 2];
+                        int g = frame.BgraPixels[off + 1];
+                        int b = frame.BgraPixels[off];
+                        int dist = Math.Abs(r - br) + Math.Abs(g - bg) + Math.Abs(b - bb);
+                        if (dist >= 54)
+                        {
+                            sumLuma += (r * 3 + g * 6 + b) / 10.0;
+                            hits++;
+                        }
+                    }
+                }
+                hitsArr[algIdx] = total > 0 && hits * 100 >= total * 12 ? hits : 0;
+                lumaArr[algIdx] = hits > 0 ? sumLuma / hits : 0;
+            }
+        }
+
+        // Compute adaptive luma split between light and dark pieces on this specific theme/piece set.
+        var occupiedLumas = new List<double>(32);
+        for (int i = 0; i < 64; i++)
+            if (hitsArr[i] > 0) occupiedLumas.Add(lumaArr[i]);
+        if (occupiedLumas.Count < 2)
+            return new int[64];
+        occupiedLumas.Sort();
+        double minL = occupiedLumas[0];
+        double maxL = occupiedLumas[^1];
+        double split = maxL - minL >= 35.0 ? (minL + maxL) / 2.0 : 128.0;
+
+        var polarity = new int[64];
+        for (int i = 0; i < 64; i++)
+        {
+            if (hitsArr[i] == 0) continue;
+            polarity[i] = lumaArr[i] >= split ? 1 : -1;
+        }
+        return polarity;
+    }
+
     private static (int R, int G, int B) SampleSquareRingRgb(CapturedFrame frame, int sx, int sy, int cw, int ch)
     {
         // Sample 8 perimeter points avoiding center piece and tiny bottom-right/top-left coord glyphs

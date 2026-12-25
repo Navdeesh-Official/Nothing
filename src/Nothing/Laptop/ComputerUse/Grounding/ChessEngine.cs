@@ -798,6 +798,171 @@ internal sealed partial class ChessPosition
         return best.HasValue && !tie && bestScore >= 12 ? best : null;
     }
 
+    /// <summary>
+    /// Returns this position's 64-square piece polarity in top-down index (0=a8..63=h1):
+    /// 0 = empty, +1 = White piece, -1 = Black piece.
+    /// </summary>
+    public int[] ToTopDownPolarity()
+    {
+        var pol = new int[64];
+        for (int rank = 0; rank < 8; rank++)
+        {
+            for (int file = 0; file < 8; file++)
+            {
+                char p = _board[rank * 8 + file];
+                if (p == '\0') continue;
+                pol[ChessSquare.TopDownIndex(rank, file)] = IsWhite(p) ? 1 : -1;
+            }
+        }
+        return pol;
+    }
+
+    private static int CountPolarityMatches(int[] expected, int[] observed)
+    {
+        int match = 0;
+        for (int i = 0; i < 64; i++)
+            if (expected[i] == observed[i]) match++;
+        return match;
+    }
+
+    private static int CountOccupancyMatches(int[] expected, int[] observed)
+    {
+        int match = 0;
+        for (int i = 0; i < 64; i++)
+            if ((expected[i] != 0) == (observed[i] != 0)) match++;
+        return match;
+    }
+
+    /// <summary>
+    /// Zero-VLM deterministic opening position detector for local models:
+    /// matches exact starting board (Move 0), 1 White opening move (Move 0.5), or 1 White + 1 Black reply (Move 1).
+    /// Returns null on mid-game boards so mid-game falls back cleanly to CDP or vision sync.
+    /// </summary>
+    public static ChessPosition? TryDetectOpeningPosition(int[]? topDownPolarity, out ChessMove? lastOpeningMove, out int matchedSquares)
+    {
+        lastOpeningMove = null;
+        matchedSquares = 0;
+        if (topDownPolarity is null || topDownPolarity.Length != 64) return null;
+
+        ChessPosition start = StartPosition();
+        int[] startPol = start.ToTopDownPolarity();
+        int startExact = CountPolarityMatches(startPol, topDownPolarity);
+        int startOcc = CountOccupancyMatches(startPol, topDownPolarity);
+        if (startExact == 64 || (startOcc == 64 && startExact >= 60))
+        {
+            matchedSquares = startExact;
+            return start;
+        }
+
+        // Check exact 1 White opening move from start (all 20 moves are uniquely identifiable even by occupancy!).
+        ChessMove? bestW = null;
+        int bestWScore = -1;
+        bool tieW = false;
+        foreach (ChessMove wm in start.GenerateLegalMoves())
+        {
+            ChessPosition child = start.ApplyMove(wm);
+            int[] cp = child.ToTopDownPolarity();
+            int exact = CountPolarityMatches(cp, topDownPolarity);
+            int occ = CountOccupancyMatches(cp, topDownPolarity);
+            int score = exact * 2 + occ;
+            if (occ == 64 && exact >= 60 && score > bestWScore)
+            {
+                bestWScore = score;
+                bestW = wm;
+                tieW = false;
+            }
+            else if (occ == 64 && exact >= 60 && score == bestWScore)
+            {
+                tieW = true;
+            }
+        }
+        if (bestW.HasValue && !tieW)
+        {
+            lastOpeningMove = bestW;
+            ChessPosition pos = start.ApplyMove(bestW.Value);
+            matchedSquares = CountPolarityMatches(pos.ToTopDownPolarity(), topDownPolarity);
+            return pos;
+        }
+
+        // Check exact 1 White + 1 Black reply (only if unambiguous 64/64 polarity match).
+        ChessPosition? bestWB = null;
+        ChessMove? bestBMove = null;
+        int wbHits = 0;
+        foreach (ChessMove wm in start.GenerateLegalMoves())
+        {
+            ChessPosition afterW = start.ApplyMove(wm);
+            foreach (ChessMove bm in afterW.GenerateLegalMoves())
+            {
+                ChessPosition afterB = afterW.ApplyMove(bm);
+                if (CountPolarityMatches(afterB.ToTopDownPolarity(), topDownPolarity) == 64)
+                {
+                    bestWB = afterB;
+                    bestBMove = bm;
+                    wbHits++;
+                }
+            }
+        }
+        if (wbHits == 1 && bestWB is not null)
+        {
+            lastOpeningMove = bestBMove;
+            matchedSquares = 64;
+            return bestWB;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Matches a live 64-square pixel polarity array against this position and all legal moves.
+    /// Returns:
+    /// - matchedMove != null if a unique legal move matches the screen cleanly (zero phantom moves!).
+    /// - matchesCurrent == true if the screen still matches our current position (opponent hasn't moved).
+    /// - both false/null if the board diverged (e.g., mid-slide animation, new game reset, or manual drag).
+    /// </summary>
+    public (ChessMove? MatchedMove, bool MatchesCurrent) MatchPositionByPolarity(int[]? observedTopDownPolarity)
+    {
+        if (observedTopDownPolarity is null || observedTopDownPolarity.Length != 64)
+            return (null, false);
+
+        int[] curPol = ToTopDownPolarity();
+        int curExact = CountPolarityMatches(curPol, observedTopDownPolarity);
+        if (curExact == 64)
+            return (null, true);
+
+        ChessMove? best = null;
+        int bestExact = -1;
+        int secondExact = -1;
+        foreach (ChessMove m in GenerateLegalMoves())
+        {
+            int exact = CountPolarityMatches(ApplyMove(m).ToTopDownPolarity(), observedTopDownPolarity);
+            if (exact > bestExact)
+            {
+                // Promotion ambiguity (q/r/b/n) has identical polarity — keep Queen as default.
+                if (best.HasValue && best.Value.From == m.From && best.Value.To == m.To && m.Promotion is 'Q' or 'q')
+                    best = m;
+                else
+                {
+                    secondExact = bestExact;
+                    bestExact = exact;
+                    best = m;
+                }
+            }
+            else if (exact == bestExact && best.HasValue && best.Value.From == m.From && best.Value.To == m.To)
+            {
+                if (m.Promotion is 'Q' or 'q') best = m;
+            }
+            else if (exact > secondExact)
+            {
+                secondExact = exact;
+            }
+        }
+
+        if (best.HasValue && bestExact >= 62 && bestExact > curExact + 1 && bestExact >= secondExact + 2)
+            return (best, false);
+        if (curExact >= 62 && curExact > bestExact)
+            return (null, true);
+        return (null, false);
+    }
+
     public ChessThreatSummary AnalyzeThreats(bool forWhite)
     {
         ChessMove[] myLegal = GenerateLegalMoves();

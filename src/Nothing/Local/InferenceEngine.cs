@@ -294,9 +294,24 @@ internal sealed partial class InferenceEngine : IAsyncDisposable
         long modelSize = new FileInfo(model.File).Length;
         if (model.Vision) modelSize += new FileInfo(model.Projector!).Length;
         long requiredMiB = modelSize / (1024 * 1024) + 384L + context / 32;
-        return _devices.Where(device => device.FreeMiB >= requiredMiB)
+        Device? bestSingle = _devices.Where(device => device.FreeMiB >= requiredMiB)
             .OrderByDescending(device => Dedicated().IsMatch(device.Name))
             .ThenByDescending(device => device.FreeMiB).FirstOrDefault();
+
+        // When a model slightly exceeds a dedicated GPU (e.g. Qwen3.5-4B vision on 4 GB GTX 1650),
+        // split layers across dedicated + integrated Vulkan GPUs so the mmproj vision encoder and
+        // most transformer layers run on fast GDDR6 instead of falling back wholly to slower iGPU RAM.
+        if (bestSingle is not null && !Dedicated().IsMatch(bestSingle.Name))
+        {
+            Device? dedicated = _devices
+                .Where(d => d.Id != bestSingle.Id && Dedicated().IsMatch(d.Name) && d.FreeMiB >= 2048)
+                .OrderByDescending(d => d.FreeMiB)
+                .FirstOrDefault();
+            if (dedicated is not null && dedicated.FreeMiB + bestSingle.FreeMiB >= requiredMiB + 512)
+                return new Device($"{dedicated.Id},{bestSingle.Id}", $"{dedicated.Name} + {bestSingle.Name}",
+                    dedicated.FreeMiB + bestSingle.FreeMiB, SplitLayer: true);
+        }
+        return bestSingle;
     }
 
     private async Task<Device[]> DetectDevices(CancellationToken cancellation)
@@ -346,7 +361,7 @@ internal sealed partial class InferenceEngine : IAsyncDisposable
             if (isMageVl) arguments.AddRange(["--cache-type-v", "q8_0"]);
         }
         arguments.AddRange(gpu is null ? ["--gpu-layers", "0", "--device", "none"]
-            : ["--gpu-layers", "auto", "--device", gpu.Id, "--split-mode", "none", "--fit-target", isMageVl ? "512" : "384"]);
+            : ["--gpu-layers", "auto", "--device", gpu.Id, "--split-mode", gpu.SplitLayer ? "layer" : "none", "--fit-target", isMageVl ? "512" : gpu.SplitLayer ? "256" : "384"]);
         if (model.Vision)
         {
             int imgLimit = imageMaxTokensOverride ?? (model.Name.Contains("Vocaela", StringComparison.OrdinalIgnoreCase)
@@ -663,8 +678,34 @@ internal sealed partial class InferenceEngine : IAsyncDisposable
         public ModelToolCall Build() => new(_id ?? $"call_{Guid.NewGuid():N}", _name.ToString(), _arguments.ToString());
     }
 
-    private static Exception ToInferenceError(string payload, bool retryOnCpu)
+    internal void LogDiagnosticError(string context, string message, string? detail = null)
     {
+        try
+        {
+            string logDir = Path.Combine(_paths.Data, "logs");
+            Directory.CreateDirectory(logDir);
+            string logPath = Path.Combine(logDir, "cu-errors.log");
+            if (File.Exists(logPath) && new FileInfo(logPath).Length > 256 * 1024)
+                File.WriteAllText(logPath, "");
+            string safeMsg = message;
+            string safeDetail = detail ?? "";
+#if NOTHING_LAPTOP
+            safeMsg = Nothing.ComputerUse.PrivacyRedactor.RedactForLog(safeMsg);
+            safeDetail = Nothing.ComputerUse.PrivacyRedactor.RedactForLog(safeDetail);
+#else
+            safeMsg = safeMsg.ReplaceLineEndings(" ");
+            safeDetail = safeDetail.ReplaceLineEndings(" ");
+#endif
+            if (safeDetail.Length > 1200) safeDetail = safeDetail[^1200..];
+            File.AppendAllText(logPath,
+                $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff}] [{context}] {safeMsg}{(safeDetail.Length > 0 ? $" | {safeDetail}" : "")}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    private static Exception ToInferenceError(string payload, bool retryOnCpu, int statusCode = 0)
+    {
+        string prefix = statusCode > 0 ? $"HTTP {statusCode}: " : "";
         try
         {
             using JsonDocument document = JsonDocument.Parse(payload);
@@ -676,11 +717,13 @@ internal sealed partial class InferenceEngine : IAsyncDisposable
                     return new ContextException(error.TryGetProperty("n_prompt_tokens", out JsonElement tokens) &&
                         tokens.TryGetInt32(out int count) ? count : 0);
                 return new InferenceException("The model couldn't process this prompt. Try again or switch models.",
-                    retryOnCpu, detail);
+                    retryOnCpu, prefix + detail);
             }
         }
         catch (JsonException) { }
-        return new InferenceException("The local engine rejected the request. Use Retry or switch models.", retryOnCpu);
+        string fallbackDetail = payload.Length > 400 ? payload[..400] : payload;
+        return new InferenceException("The local engine rejected the request. Use Retry or switch models.",
+            retryOnCpu, prefix + fallbackDetail);
     }
 
     private static HttpRequestMessage MakeRequest(EngineProcess process, HttpMethod method, string path)
@@ -723,7 +766,7 @@ internal sealed partial class InferenceEngine : IAsyncDisposable
     }
 
     private sealed record Session(EngineProcess Process, ModelSlot Model, int Context, bool CpuOnly, bool Gpu);
-    private sealed record Device(string Id, string Name, int FreeMiB);
+    private sealed record Device(string Id, string Name, int FreeMiB, bool SplitLayer = false);
     private sealed class ContextException(int tokens) : Exception
     {
         public int Tokens { get; } = tokens;

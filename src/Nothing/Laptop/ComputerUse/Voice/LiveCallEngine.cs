@@ -1950,6 +1950,7 @@ internal sealed class LiveCallSession : IDisposable
     public Func<string, bool>? TryMutateLabel { get; set; }
     public Func<string, string?, bool, string?>? UpsertLiveLabel { get; set; }
     public Func<string>? GetLiveMemoryContext { get; set; }
+    public Func<IReadOnlyList<string>>? GetScreenVocabulary { get; set; }
     public Action<string, string>? RecordLiveUtterance { get; set; }
     public Func<string, CancellationToken, Task<(bool Handled, string? Summary)>>? TryRunInstantCommand { get; set; }
     public Action<MouseSpeed>? OnSpeedChangeRequested { get; set; }
@@ -2113,6 +2114,9 @@ internal sealed class LiveCallSession : IDisposable
             if (!_active || _disposed || Volatile.Read(ref _utteranceSeq) != myUtt || string.IsNullOrWhiteSpace(partial))
                 return;
 
+            IReadOnlyList<string>? vocab = GetScreenVocabulary?.Invoke();
+            if (vocab is { Count: > 0 })
+                partial = ScreenVocabularyCorrector.CorrectTranscript(partial, vocab);
             _lastPartialTranscript = partial;
 
             // Instant mid-sentence label mutation ("make it red", "bigger", "top right", "pin it") — works while labeling OR acting!
@@ -2341,6 +2345,12 @@ internal sealed class LiveCallSession : IDisposable
         if (!_active || callCt.IsCancellationRequested) return;
         if (string.IsNullOrWhiteSpace(transcript) && !string.IsNullOrWhiteSpace(fallbackPartial) && fallbackPartial.Trim().Length >= 3)
             transcript = fallbackPartial.Trim();
+        if (!string.IsNullOrWhiteSpace(transcript))
+        {
+            IReadOnlyList<string>? vocab = GetScreenVocabulary?.Invoke();
+            if (vocab is { Count: > 0 })
+                transcript = ScreenVocabularyCorrector.CorrectTranscript(transcript, vocab);
+        }
 
         if (string.IsNullOrWhiteSpace(transcript) ||
             LocalVoiceEngine.IsLikelyHallucination(transcript, peakRms) ||

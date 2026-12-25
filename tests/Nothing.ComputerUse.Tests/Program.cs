@@ -1438,9 +1438,10 @@ await RunAsync("Phase4.MockLoopMultiAppEscalatesOnceThenTier1", async () =>
     finally { serverCts.Cancel(); listener.Stop(); }
 });
 
-// Local auto-tuning & Mage-VL-Cowork detection check
+// Local auto-tuning & empirical ranking check (Qwen3.5-4B vision #1 -> Qwen3.8-4B -> Qwen3.8-2B -> other vision -> Mage-VL)
 Run("MageVl.DefaultRouting", () =>
 {
+    var q35_4b = new ModelSlot(0, "unsloth/Qwen3.5-4B-GGUF", "Qwen3.5-4B-UD-Q4_K_XL.gguf", true, "qwen3.5-4b-mmproj-F16.gguf", "UD-Q4_K_XL", 8192, 32768, null, null, 0);
     var q2b = new ModelSlot(2, "empero-ai/Qwen3.8-2B-Distill-GGUF", "Qwen3.8-2B-Q4_K_M.gguf", false, null, "Q4_K_M", 8192, 32768, null, null, 0);
     var q35 = new ModelSlot(1, "unsloth/Qwen3.5-2B-GGUF", "Qwen3.5-2B-UD-Q4_K_XL.gguf", true, "qwen3.5-2b-mmproj-F16.gguf", "UD-Q4_K_XL", 8192, 32768, null, null, 0);
     var q4b = new ModelSlot(3, "empero-ai/Qwen3.8-4B-Distill-GGUF", "Qwen3.8-4B-Q4_K_M.gguf", false, null, "Q4_K_M", 8192, 32768, null, null, 0);
@@ -1450,17 +1451,42 @@ Run("MageVl.DefaultRouting", () =>
     Assert(!MageVlAdapter.IsMageVlModel(q2b) && !MageVlAdapter.IsMageVlModel(voc), "Must not misidentify other models");
 
     var localMode = ComputerUseSettings.Default with { ExecutionMode = ComputerUseSettings.LocalMode };
+    var (bestVis, sidecarVis) = ComputerUseController.SelectComputerUseModels(localMode, [q35_4b, q2b, voc, q35, q4b, mage], q2b, "Play chess");
+    Assert(bestVis == q35_4b && sidecarVis is null, $"Expected Qwen3.5-4B vision local winner, got primary={bestVis?.DisplayName} sidecar={sidecarVis?.DisplayName}");
+
     var (best, sidecar) = ComputerUseController.SelectComputerUseModels(localMode, [q2b, voc, q35, q4b, mage], q2b, "Open Chrome");
-    Assert(best == q4b && sidecar is null, $"Expected Qwen3.8-4B standalone local winner, got primary={best?.DisplayName} sidecar={sidecar?.DisplayName}");
+    Assert(best == q4b && sidecar is null, $"Expected Qwen3.8-4B fallback when Qwen3.5-4B absent, got primary={best?.DisplayName} sidecar={sidecar?.DisplayName}");
 
     var (p2, s2) = ComputerUseController.SelectComputerUseModels(localMode, [q2b, voc, q35, mage], q2b, "Open Chrome");
-    Assert(p2 == q35 && s2 is null, $"Expected Qwen3.5-2B second rank, got {p2?.DisplayName}");
+    Assert(p2 == q2b && s2 is null, $"Expected Qwen3.8-2B ahead of Qwen3.5-2B (0/8 CU score), got {p2?.DisplayName}");
 
-    var (p3, s3) = ComputerUseController.SelectComputerUseModels(localMode, [q2b, voc, mage], q2b, "Open Chrome");
-    Assert(p3 == q2b && s3 is null, $"Expected Qwen3.8-2B third rank, got {p3?.DisplayName}");
+    var (p3, s3) = ComputerUseController.SelectComputerUseModels(localMode, [voc, q35, mage], q35, "Open Chrome");
+    Assert(p3 == q35 && s3 is null, $"Expected Qwen3.5-2B ahead of Mage-VL when Qwen3.8 absent, got {p3?.DisplayName}");
 
     var (p4, s4) = ComputerUseController.SelectComputerUseModels(localMode, [voc, mage], mage, "Open Chrome");
     Assert(p4 == mage && s4 is null, $"Expected Mage-VL-Cowork fallback when Qwen models absent, got {p4?.DisplayName}");
+
+    var pinnedLocal = localMode with { PreferredModelSlot = 2 };
+    var (pPin, _) = ComputerUseController.SelectComputerUseModels(pinnedLocal, [q35_4b, q2b, q4b], q35_4b, "Open Chrome");
+    Assert(pPin == q2b, $"Explicit PreferredModelSlot should be honored in Local mode, got {pPin?.DisplayName}");
+
+    var hw16 = new SystemHardwareInfo.HardwareProfile(16L * 1024 * 1024 * 1024, 5L * 1024 * 1024 * 1024, 12, 0, null);
+    Assert(ComputerUseController.ComputeDefaultLocalBudgetBytes(hw16) >= 4_200L * 1024 * 1024,
+        "16 GB laptop budget must stay large enough for Qwen3.5-4B despite transient RAM dips");
+
+    // Fast profile selects Qwen3.8-4B + Vocaela-500M sidecar (falls back to MiniCPM5-2B -> Qwen3.8-2B)
+    var mini = new ModelSlot(4, "openbmb/MiniCPM5-2B-GGUF", "MiniCPM5-2B-Q4_K_M.gguf", false, null, "Q4_K_M", 8192, 32768, null, null, 0);
+    var fastMode = localMode with { LocalProfile = ComputerUseSettings.LocalFastProfile, EnableVocaelaSidecar = true };
+    var (fastPrimary, fastSidecar) = ComputerUseController.SelectComputerUseModels(fastMode, [q35_4b, q2b, mini, voc, q35, q4b, mage], q35_4b, "Open Chrome");
+    Assert(fastPrimary == q4b && fastSidecar == voc,
+        $"Expected Fast mode Qwen3.8-4B + Vocaela-500M, got primary={fastPrimary?.DisplayName} sidecar={fastSidecar?.DisplayName}");
+
+    var (fastFallback, fastFallbackVoc) = ComputerUseController.SelectComputerUseModels(fastMode, [q35_4b, q2b, mini, voc], q35_4b, "Open Chrome");
+    Assert(fastFallback == mini && fastFallbackVoc == voc,
+        $"Expected Fast fallback MiniCPM5-2B + Vocaela-500M, got primary={fastFallback?.DisplayName}");
+
+    var (fastNoVoc, fastNoVocSidecar) = ComputerUseController.SelectComputerUseModels(fastMode with { EnableVocaelaSidecar = false }, [q35_4b, q4b, voc], q35_4b, "Open Chrome");
+    Assert(fastNoVoc == q4b && fastNoVocSidecar is null, "Fast mode with EnableVocaelaSidecar=false must omit Vocaela sidecar");
 });
 
 // Direct ChatGPT Subscription (OAuth PKCE) + Cloud vs Local strictly two-mode routing
@@ -1601,13 +1627,21 @@ Run("Settings.SimplifiedTabbedUiAndHub", () =>
             Assert(Math.Abs(bgLum - fgLum) > 0.6,
                 $"Selected TabItem has poor contrast! bg={pillBrush.Color} ({bgLum:0.00}) fg={fgBrush.Color} ({fgLum:0.00})");
 
-            var askRisky = FindVisualByAutoId<System.Windows.Controls.CheckBox>(cuWin, "NothingCuAskBeforeRisky");
-            Assert(askRisky is not null && askRisky.IsChecked == true, "AskBeforeRisky must be checked when FullAccess=false");
+            Assert(FindVisualByAutoId<System.Windows.Controls.Button>(cuWin, "NothingCuSecuritySmart") is not null,
+                "Missing Smart security level button");
+            Assert(FindVisualByAutoId<System.Windows.Controls.Button>(cuWin, "NothingCuSecurityAsking") is not null,
+                "Missing Asking security level button");
+            Assert(FindVisualByAutoId<System.Windows.Controls.Button>(cuWin, "NothingCuSecurityTurbo") is not null,
+                "Missing Turbo security level button");
             // Strictly two-option AI engine switch (Cloud GPT-6 Luna vs Local On-device) — no combo/model pickers!
             Assert(FindVisualByAutoId<System.Windows.Controls.Button>(cuWin, "NothingCuModeCloud") is not null,
                 "Missing Cloud (GPT-6 Luna) segmented switch button");
             Assert(FindVisualByAutoId<System.Windows.Controls.Button>(cuWin, "NothingCuModeLocal") is not null,
                 "Missing Local (On-device) segmented switch button");
+            Assert(FindVisualByAutoId<System.Windows.Controls.Button>(cuWin, "NothingCuLocalSmart") is not null,
+                "Missing Local Smart profile button");
+            Assert(FindVisualByAutoId<System.Windows.Controls.Button>(cuWin, "NothingCuLocalFast") is not null,
+                "Missing Local Fast profile button");
             Assert(FindVisualByAutoId<System.Windows.Controls.TextBlock>(cuWin, "NothingCuEngineStatus") is not null,
                 "Missing AI engine status label");
             Assert(FindVisualByAutoId<System.Windows.Controls.ComboBox>(cuWin, "NothingCuModelCombo") is null,
@@ -3593,6 +3627,78 @@ Run("Chess.EngineRulesSanAndTactics", () =>
         "Starting board must always be White to move even when we play Black!");
     Assert(ChessPosition.InferOpeningSideToMove(afterE4.ToFen(boardOnly: true), null, fallbackWeAreWhite: false) == "b",
         "Board after 1. e4 must always be Black to move!");
+
+    // 8. Zero-VLM deterministic local pixel-polarity tracking (opening detection, opponent move match, fading-highlight immunity, castling, EP, 1-sq noise tolerance!)
+    int[] startPol = start.ToTopDownPolarity();
+    ChessPosition? detStart = ChessPosition.TryDetectOpeningPosition(startPol, out ChessMove? detStartMv, out int detStartMatch);
+    Assert(detStart is not null && detStart.WhiteToMove && detStartMv is null && detStartMatch == 64,
+        "TryDetectOpeningPosition must detect exact starting position (White to move)");
+
+    int[] afterE4Pol = afterE4.ToTopDownPolarity();
+    ChessPosition? detE4 = ChessPosition.TryDetectOpeningPosition(afterE4Pol, out ChessMove? detE4Mv, out _);
+    Assert(detE4 is not null && !detE4.WhiteToMove && detE4Mv?.ToUci() == "e2e4",
+        $"TryDetectOpeningPosition must detect 1. e4 (Black to move), got mv={detE4Mv?.ToUci()}");
+
+    int[] afterE4E5Pol = afterE4E5.ToTopDownPolarity();
+    ChessPosition? detE4E5 = ChessPosition.TryDetectOpeningPosition(afterE4E5Pol, out ChessMove? detE4E5Mv, out _);
+    Assert(detE4E5 is not null && detE4E5.WhiteToMove && detE4E5Mv?.ToUci() == "e7e5",
+        $"TryDetectOpeningPosition must detect 1. e4 e5 (White to move), got mv={detE4E5Mv?.ToUci()}");
+
+    var (polMove, polCur) = afterE4.MatchPositionByPolarity(afterE4E5Pol);
+    Assert(polMove?.ToUci() == "e7e5" && !polCur, $"MatchPositionByPolarity must detect e7e5, got {polMove?.ToUci()}");
+
+    var (noMove, sameCur) = afterE4.MatchPositionByPolarity(afterE4Pol);
+    Assert(noMove is null && sameCur, "Unchanged polarity (fading highlight) must report MatchesCurrent=true and zero phantom moves!");
+
+    // 1 noisy square (cursor hovering over a1) must still cleanly match e7e5!
+    int[] noisyE4E5 = (int[])afterE4E5Pol.Clone();
+    noisyE4E5[56] = 0; // hide a1 rook under cursor
+    var (noisyMv, _) = afterE4.MatchPositionByPolarity(noisyE4E5);
+    Assert(noisyMv?.ToUci() == "e7e5", $"1-square cursor occlusion must still match e7e5, got {noisyMv?.ToUci()}");
+
+    // Castling + En Passant polarity transitions
+    var (castlePolMv, _) = castlePos.MatchPositionByPolarity(castlePos.ApplyMove(castlePos.TryParseLegalMove("O-O")!.Value).ToTopDownPolarity());
+    Assert(castlePolMv?.ToUci() == "e1g1", "Polarity transition must match castling O-O");
+    var (epPolMv, _) = epPos.MatchPositionByPolarity(epPos.ApplyMove(epPos.TryParseLegalMove("e5d6")!.Value).ToTopDownPolarity());
+    Assert(epPolMv?.ToUci() == "e5d6", "Polarity transition must match en passant e5d6");
+
+    // Mid-game board must NOT falsely match opening detector
+    Assert(ChessPosition.TryDetectOpeningPosition(castlePos.ToTopDownPolarity(), out _, out _) is null,
+        "Mid-game board must return null from TryDetectOpeningPosition");
+
+    // Synthesized pixel frame polarity extraction matches true White & Black starting ranks cleanly!
+    using var polBmp = new System.Drawing.Bitmap(640, 640, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+    using (var g = System.Drawing.Graphics.FromImage(polBmp))
+    {
+        g.Clear(System.Drawing.Color.FromArgb(42, 40, 38));
+        for (int r = 0; r < 8; r++)
+        {
+            for (int c = 0; c < 8; c++)
+            {
+                var bg = (r + c) % 2 == 0 ? System.Drawing.Color.FromArgb(238, 238, 210) : System.Drawing.Color.FromArgb(118, 150, 86);
+                using var br = new System.Drawing.SolidBrush(bg);
+                g.FillRectangle(br, 80 + c * 60, 80 + r * 60, 60, 60);
+                if (r <= 1 || r >= 6)
+                {
+                    var fg = r <= 1 ? System.Drawing.Color.FromArgb(22, 22, 24) : System.Drawing.Color.FromArgb(248, 248, 246);
+                    var ol = r <= 1 ? System.Drawing.Color.FromArgb(220, 220, 220) : System.Drawing.Color.FromArgb(25, 25, 25);
+                    using var pbr = new System.Drawing.SolidBrush(fg);
+                    using var pen = new System.Drawing.Pen(ol, 2f);
+                    g.FillEllipse(pbr, 80 + c * 60 + 13, 80 + r * 60 + 13, 34, 34);
+                    g.DrawEllipse(pen, 80 + c * 60 + 13, 80 + r * 60 + 13, 34, 34);
+                }
+            }
+        }
+    }
+    var polData = polBmp.LockBits(new System.Drawing.Rectangle(0, 0, 640, 640), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+    byte[] polPx = new byte[640 * 640 * 4];
+    System.Runtime.InteropServices.Marshal.Copy(polData.Scan0, polPx, 0, polPx.Length);
+    polBmp.UnlockBits(polData);
+    var polFrame = new CapturedFrame(polPx, 640, 640, 640 * 4, new ScreenRect(0, 0, 640, 640), 0, "Test");
+    var polBoard = new DetectedChessBoard(new ScreenRect(80, 80, 480, 480), WhiteAtBottom: true, 0.99);
+    int[]? extractedPol = ChessBoardVision.DetectPiecePolarity(polFrame, polBoard);
+    Assert(extractedPol is not null && ChessPosition.TryDetectOpeningPosition(extractedPol, out _, out int extMatch) is { WhiteToMove: true } && extMatch == 64,
+        "DetectPiecePolarity on synthesized starting board must match 64/64 squares!");
 });
 
 Run("Chess.EngineSelfPlayVsAiAndHuman", () =>
@@ -4587,6 +4693,147 @@ Run("Upgrade.WorkspaceBoundary", () =>
 });
 Run("Upgrade.SecretRoutine", () =>
     Assert(!RoutineStore.CanReplay(new("interact", Text: "password=FixtureOnly42"), null), "Do not persist secret assignments"));
+
+Run("Security.ThreeTierLevelsAndLinkedIn", () =>
+{
+    var smart = ComputerUseSettings.Default;
+    var asking = smart with { SecurityLevel = SecurityLevel.Asking, FullAccess = false };
+    var turbo = smart with { SecurityLevel = SecurityLevel.Turbo, FullAccess = true };
+    var legacyFull = smart with { SecurityLevel = null, FullAccess = true };
+    Assert(smart.EffectiveSecurityLevel == SecurityLevel.Smart, "Default must be Smart");
+    Assert(legacyFull.EffectiveSecurityLevel == SecurityLevel.Turbo, "Legacy FullAccess=true must map to Turbo");
+    Assert(asking.EffectiveSecurityLevel == SecurityLevel.Asking, "Asking must stay Asking");
+    Assert(turbo.EffectiveSecurityLevel == SecurityLevel.Turbo, "Turbo must stay Turbo");
+
+    var guard = new SafetyGuard(Path.GetTempPath());
+    var benignClick = new ComputerUseAction("interact", Op: "click", Query: "Navdeesh");
+    var riskyDelete = new ComputerUseAction("keys", Keys: "shift+delete");
+    var benignRisk = guard.EvaluateTier1(benignClick, null, null, "click on Navdeesh");
+    var riskyRisk = guard.EvaluateTier1(riskyDelete, null, null, "delete file");
+
+    Assert(!benignRisk.NeedsApproval(SecurityLevel.Smart, isMutating: true), "Smart must allow benign click");
+    Assert(riskyRisk.NeedsApproval(SecurityLevel.Smart, isMutating: true), "Smart must confirm risky delete");
+    Assert(benignRisk.NeedsApproval(SecurityLevel.Asking, isMutating: true), "Asking must confirm benign mutating click");
+    Assert(!benignRisk.NeedsApproval(SecurityLevel.Asking, isMutating: false), "Asking must allow non-mutating reads");
+    Assert(!benignRisk.NeedsApproval(SecurityLevel.Turbo, isMutating: true), "Turbo must allow benign click without asking");
+    Assert(!riskyRisk.NeedsApproval(SecurityLevel.Turbo, isMutating: true), "Turbo must bypass confirmations in local CU");
+    Assert(!PrivacyRedactor.IsSensitiveWindow("Navdeesh | LinkedIn - Google Chrome", "chrome", "https://www.linkedin.com/feed/"),
+        "LinkedIn profile/feed must NOT be treated as a password-manager window");
+    Assert(PrivacyRedactor.IsSensitiveWindow("Bitwarden", "bitwarden", null),
+        "Bitwarden must still be detected as a sensitive window");
+});
+
+Run("Chat.HidesComputerUseOnlyModels", () =>
+{
+    var tmp = Directory.CreateTempSubdirectory();
+    try
+    {
+        Directory.CreateDirectory(Path.Combine(tmp.FullName, "Models"));
+        File.WriteAllText(Path.Combine(tmp.FullName, "Models", "q35.gguf"), "a");
+        File.WriteAllText(Path.Combine(tmp.FullName, "Models", "q35-mm.gguf"), "a");
+        File.WriteAllText(Path.Combine(tmp.FullName, "Models", "voc.gguf"), "a");
+        File.WriteAllText(Path.Combine(tmp.FullName, "Models", "voc-mm.gguf"), "a");
+        File.WriteAllText(Path.Combine(tmp.FullName, "Models", "mage.gguf"), "a");
+        File.WriteAllText(Path.Combine(tmp.FullName, "Models", "mage-mm.gguf"), "a");
+        File.WriteAllText(Path.Combine(tmp.FullName, "Models", "models.json"), """
+        {
+          "default_slot": "0",
+          "last_vision_slot": "1",
+          "slots": {
+            "0": { "name": "vocaela/Vocaela-500M-GGUF", "file": "voc.gguf", "mmproj": "voc-mm.gguf", "vision": true, "enabled": true },
+            "1": { "name": "microsoft/Mage-VL-Cowork-GGUF", "file": "mage.gguf", "mmproj": "mage-mm.gguf", "vision": true, "enabled": true },
+            "2": { "name": "unsloth/Qwen3.5-4B-GGUF", "file": "q35.gguf", "mmproj": "q35-mm.gguf", "vision": true, "enabled": true }
+          }
+        }
+        """);
+        var cat = ModelCatalog.Load(new AppPaths(tmp.FullName));
+        Assert(cat.Find(0)?.IsComputerUseOnly == true, "Vocaela-500M must be marked IsComputerUseOnly");
+        Assert(cat.Find(1)?.IsComputerUseOnly == true, "Mage-VL-Cowork must be marked IsComputerUseOnly");
+        Assert(cat.Find(2)?.IsComputerUseOnly == false, "Qwen3.5-4B must remain visible in Chat");
+        Assert(cat.SelectForChat(0)?.Slot == 2, "SelectForChat must skip Vocaela-500M even if preferred/default");
+        Assert(cat.SelectForChat(1)?.Slot == 2, "SelectForChat must skip Mage-VL-Cowork even if preferred");
+        Assert(cat.FindVisionForChat()?.Slot == 2, "FindVisionForChat must skip CU-only vision models");
+        // Full catalog still keeps CU-only models available for Computer Use routing!
+        Assert(cat.Slots.Any(s => s.Slot == 0) && cat.Slots.Any(s => s.Slot == 1),
+            "Full ModelCatalog.Slots must still retain CU-only models for Computer Use");
+    }
+    finally { tmp.Delete(true); }
+});
+
+Run("Inference.SanitizeTrimAndChessCompaction", () =>
+{
+    var dirty = new (string Role, object Content)[]
+    {
+        ("system", "BASE_SYS"),
+        ("user", "GOAL: play\0 chess\uD800"),
+        ("system", "EXTRA_SYS"),
+        ("assistant", ""),
+        ("user", "next"),
+    };
+    var clean = InferenceEngine.SanitizeMessagesForLocalServer(dirty);
+    Assert(clean[0].Role == "system" && ((string)clean[0].Content).Contains("BASE_SYS") && ((string)clean[0].Content).Contains("EXTRA_SYS"),
+        "Mid-conversation system message must fold into index 0");
+    Assert(clean.Skip(1).All(m => m.Role != "system"), "No system role allowed after index 0");
+    Assert(!((string)clean[1].Content).Contains('\0') && !((string)clean[1].Content).Any(char.IsSurrogate),
+        "Nulls and lone surrogates must be stripped");
+    Assert(((string)clean[2].Content).Length > 0, "Empty assistant turn must be normalized");
+
+    var trimmed = InferenceEngine.TrimHistoryForContextRetry(clean);
+    Assert(trimmed[0].Role == "system" && trimmed[^1].Role == "user" && ((string)trimmed[^1].Content).Contains("GOAL:"),
+        "Context trim must preserve system, GOAL line, and latest user turn");
+
+    var msgs = new List<(string Role, object Content)>
+    {
+        ("system", "SYS"),
+        ("user", "GOAL: play and win this chess game"),
+    };
+    var moves = new List<string>();
+    var trace = new List<AgentStepRecord>();
+    for (int t = 1; t <= 35; t++)
+    {
+        moves.Add($"e{t % 8 + 1}d{(t + 1) % 8 + 1}");
+        trace.Add(new(t, new("board", Op: "move", Target: "e2e4"), true, "OK", true, DateTimeOffset.UtcNow));
+        msgs.Add(("assistant", $"{{\"thought\":\"t{t}\",\"steps\":[{{\"tool\":\"board\",\"op\":\"move\",\"target\":\"e2e4\"}}]}}"));
+        msgs.Add(("user", $"1. OK\n\nCHESS BOARD DETECTED: turn {t}\nVERIFIED BOARD STATE (FEN): dummy_{t}"));
+        ComputerUseAgent.CompactConversationMessages(msgs, isChessMode: true, trace, moves);
+    }
+    Assert(msgs.Count <= 6, $"Chess messages bloated to {msgs.Count}");
+    Assert(msgs[0].Role == "system" && msgs[1].Role == "user", "Head must remain system + user");
+    for (int i = 2; i < msgs.Count; i++)
+        Assert(msgs[i].Role != msgs[i - 1].Role, $"Broken role alternation at index {i}: {msgs[i - 1].Role},{msgs[i].Role}");
+    Assert(!msgs.Take(msgs.Count - 1).Any(m => m.Content is string s && s.Contains("CHESS BOARD DETECTED:", StringComparison.Ordinal)),
+        "Older chess turns must drop stale board briefings");
+    Assert(msgs[1].Content is string goalMsg && goalMsg.Contains("CHESS MOVES (35):", StringComparison.Ordinal),
+        "Compacted chess progress must retain move history count");
+});
+
+Run("Voice.ScreenContextVocabularyCorrection", () =>
+{
+    var linkedInSnap = new SemanticSnapshot(
+        "Navdeesh | LinkedIn - Google Chrome", "chrome", (nint)1, new ScreenRect(0, 0, 1920, 1080), 1, DateTimeOffset.UtcNow,
+        [
+            new("1", ElementSource.Uia, "hyperlink", "Navdeesh", null, new ScreenRect(10, 10, 100, 30), (nint)1, "k1", 1, false, false, true, false, null, false, false, true, []),
+            new("2", ElementSource.Uia, "button", "Home", null, new ScreenRect(120, 10, 80, 30), (nint)1, "k2", 1, false, false, true, false, null, false, false, true, []),
+            new("3", ElementSource.Uia, "edit", "SecretToken", "supersecret", new ScreenRect(200, 10, 80, 30), (nint)1, "k3", 1, false, false, true, false, null, true, true, true, []),
+        ],
+        false, false, false, "https://www.linkedin.com/feed/", "", 3, 3, 3, []);
+
+    string[] vocab = ScreenVocabularyCorrector.ExtractVocabulary(linkedInSnap);
+    Assert(vocab.Contains("Navdeesh"), "Expected 'Navdeesh' extracted from LinkedIn screen");
+    Assert(!vocab.Contains("SecretToken"), "Redacted/password element must never enter STT vocab");
+    Assert(ScreenVocabularyCorrector.CorrectTranscript("click on Navdish", vocab) == "click on Navdeesh",
+        "Expected 'Navdish' -> 'Navdeesh'");
+    Assert(ScreenVocabularyCorrector.CorrectTranscript("click on nav dish.", vocab) == "click on Navdeesh.",
+        "Expected split 'nav dish.' -> 'Navdeesh.'");
+    Assert(ScreenVocabularyCorrector.CorrectTranscript("click on N A V D I S H", vocab) == "click on Navdeesh",
+        "Expected spelled 'N A V D I S H' -> 'Navdeesh'");
+    Assert(ScreenVocabularyCorrector.CorrectTranscript("open this profile message", vocab) == "open this profile message",
+        "Common English words must stay untouched");
+
+    var sensitiveSnap = linkedInSnap with { WindowTitle = "Bitwarden Vault", ProcessName = "bitwarden" };
+    Assert(ScreenVocabularyCorrector.ExtractVocabulary(sensitiveSnap).Length == 0,
+        "Sensitive password manager windows must return empty STT vocabulary");
+});
 
 Run("Upgrade.FileWorkflow", () =>
 {

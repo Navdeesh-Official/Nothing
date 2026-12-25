@@ -351,7 +351,15 @@ public partial class MainWindow : Window
 
     private void SelectSlot(int slot)
     {
-        if (_catalog.Find(slot) is { } model) SelectModel(model);
+        if (_catalog.Find(slot) is { } model)
+        {
+            if (model.IsComputerUseOnly)
+            {
+                SetNotice($"{model.DisplayName} is reserved for Computer Use.");
+                return;
+            }
+            SelectModel(model);
+        }
         else
         {
             var unavailable = _catalog.Slots.FirstOrDefault(model => model.Slot == slot);
@@ -386,7 +394,7 @@ public partial class MainWindow : Window
         if (_state.ImageMode) { ShowImageSettings(); return; }
 #endif
         var menu = new ContextMenu { PlacementTarget = _composer.ModelButton, Placement = PlacementMode.Top, MinWidth = 285 };
-        ModelSlot[] localSlots = _catalog.Slots.Where(m => !m.IsRemote).ToArray();
+        ModelSlot[] localSlots = _catalog.Slots.Where(m => !m.IsRemote && !m.IsComputerUseOnly).ToArray();
         ModelSlot[] remoteSlots = _catalog.Slots.Where(m => m.IsRemote).ToArray();
         foreach (ModelSlot model in localSlots)
         {
@@ -577,9 +585,11 @@ public partial class MainWindow : Window
             ? $"Cloud ({(string.IsNullOrWhiteSpace(cu.CloudModel) ? chatGpt.SelectedModel : cu.CloudModel)})"
             : "Cloud (ChatGPT not connected)";
         string cuModelLabel = cu.IsLocalMode
-            ? $"Local ({Nothing.ComputerUse.ComputerUseController.SelectBestLocalModel(_catalog.Slots, SelectedModel)?.DisplayName ?? "On-device"})"
+            ? cu.IsLocalFastProfile
+                ? $"Local · Fast ({Nothing.ComputerUse.ComputerUseController.SelectBestLocalModel(_catalog.Slots, SelectedModel, preferFast: true)?.DisplayName ?? "On-device"})"
+                : $"Local · Smart ({Nothing.ComputerUse.ComputerUseController.SelectBestLocalModel(_catalog.Slots, SelectedModel, preferFast: false)?.DisplayName ?? "On-device"})"
             : cuCloudName;
-        string safetyLabel = cu.FullAccess ? "Allow unexpected window closes" : "Ask before closing windows unexpectedly";
+        string safetyLabel = $"Security: {cu.EffectiveSecurityLevel}";
         cuSummary = $"{cuModelLabel} · {cu.MouseSpeed} cursor · {safetyLabel}";
         var img = _state.ImageOptions ?? new ImageSettings();
         imgSummary = $"{img.Width}×{img.Height} · {img.Steps} steps · {img.Encoding}";
@@ -801,7 +811,7 @@ public partial class MainWindow : Window
         if (_state.ImageMode) return;
 #endif
         if (SelectedModel is { Vision: true }) SetNotice(null);
-        else if (_catalog.FindVision() is { } vision) SelectModel(vision);
+        else if (_catalog.FindVisionForChat() is { } vision) SelectModel(vision);
         else SetNotice("Add a vision model and its projector to send images or rendered documents.");
     }
 
