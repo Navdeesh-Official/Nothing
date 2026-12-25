@@ -431,7 +431,9 @@ internal sealed class CdpBridge : IAsyncDisposable
         string act = $$"""
             function(value, clear) {
               {{PrivacyChecks}}
-              if (!this.isConnected || !this.ownerDocument.hasFocus() || this.disabled || sensitivePage() || sensitiveField(this)) return false;
+              if (!this.isConnected || !this.ownerDocument.hasFocus() || this.disabled || sensitivePage()) return false;
+              const editable = this.matches('input:not([type=button],[type=submit],[type=reset]),textarea,select,[role=textbox],[role=searchbox],[role=combobox],[role=spinbutton]') || this.isContentEditable;
+              if (editable && sensitiveField(this)) return false;
               this.scrollIntoView({block:'nearest'});
               const r = this.getBoundingClientRect();
               if (!r.width || !r.height) return false;

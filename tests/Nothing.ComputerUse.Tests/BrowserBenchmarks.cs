@@ -18,6 +18,7 @@ internal static class BrowserBenchmarks
             <input aria-label="Notes" onfocus="this.name='api_key'">
             <button onclick="document.querySelector('output').textContent=city.value; this.remove()">Apply</button>
             <input aria-label="Region" onfocus="document.title='Password Manager'">
+            <button aria-label="Pin message">Pin</button>
             <output></output><p style="height:2000px">Local article</p><footer>End</footer>
             """);
         var start = new ProcessStartInfo(edge) { UseShellExecute = false };
@@ -85,6 +86,8 @@ internal static class BrowserBenchmarks
             });
             await run("Browser.DetachedNode", async () =>
                 Check(!(await cdp.ClickRefAsync(fields.Single(f => f.Name == "Apply" && f.Role == "button").RefId, token)).Succeeded));
+            await run("Browser.PinButton", async () =>
+                Check((await cdp.ClickRefAsync(fields.Single(f => f.Name == "Pin message").RefId, token)).Succeeded));
             await run("Browser.SensitiveTab", async () =>
             {
                 Check(!(await cdp.FillByTextAsync("Region", "wrong", cancellation: token)).Succeeded);
