@@ -4223,8 +4223,8 @@ Run("Upgrade.FileWorkflow", () =>
     }
     finally { sandbox.Delete(true); }
 });
-if (args.Contains("--desktop"))
-    Run("Upgrade.DesktopSetup", () => DesktopBenchmarks.Run(Run));
+if (args.Contains("--desktop") || args.Contains("--uia-endurance"))
+    Run("Upgrade.DesktopSetup", () => DesktopBenchmarks.Run(Run, args.Contains("--uia-endurance")));
 if (args.Contains("--browser"))
     await RunAsync("Upgrade.BrowserSetup", () => BrowserBenchmarks.RunAsync(RunAsync));
 int reportIndex = Array.IndexOf(args, "--scorecard");

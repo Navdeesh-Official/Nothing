@@ -492,6 +492,7 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
 
     public SemanticSnapshot CaptureSnapshot(nint preferredHwnd = 0, bool resetRefs = false, int maxNodes = DefaultMaxElements)
     {
+        long started = Stopwatch.GetTimestamp();
         nint rawHwnd = preferredHwnd != 0 && ElementRefTable.IsWindowAlive(preferredHwnd)
             ? preferredHwnd : GetForegroundWindow();
         nint rootHwnd = rawHwnd != 0 ? GetAncestor(rawHwnd, 2 /* GA_ROOT */) : 0;
@@ -512,12 +513,10 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         double dpiScale = GetDpiScale(hwnd);
         bool sensitiveWindow = PrivacyRedactor.IsSensitiveWindow(title, processName);
 
-        var sw = Stopwatch.StartNew();
         var (rawElements, scannedCount, warnings) = RunOnMta(
             () => CaptureSubtreeOnMta(hwnd, processName, title, winBounds, sensitiveWindow, maxNodes),
             defaultValue: (Array.Empty<SemanticElement>(), 0, new List<string> { "UIA3 MTA worker unavailable." }),
             timeoutMs: 1200);
-        sw.Stop();
 
         // Auto-unlock Chromium / Electron / WebView2 / WhatsApp trees if initial scan was sparse.
         bool isChromiumLike = IsChromiumOrWebViewProcess(processName, hwnd);
@@ -527,19 +526,16 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
             if (Uia3.TriggerChromiumAccessibility(hwnd))
             {
                 Thread.Sleep(110); // Brief one-time settle for Chromium ax tree materialization
-                var retrySw = Stopwatch.StartNew();
                 var retry = RunOnMta(
                     () => CaptureSubtreeOnMta(hwnd, processName, title, winBounds, sensitiveWindow, maxNodes),
                     defaultValue: (rawElements, scannedCount, warnings),
                     timeoutMs: 1200);
-                retrySw.Stop();
                 if (retry.Item1.Length > rawElements.Length)
                 {
                     rawElements = retry.Item1;
                     scannedCount = retry.Item2;
                     warnings = retry.Item3;
                     warnings.Add("Auto-unlocked Chromium/WebView2 UIA3 tree.");
-                    sw = retrySw;
                 }
             }
         }
@@ -582,7 +578,7 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
             SkeletonNodeCount: stored.Length,
             TokenEstimate: tokenEst,
             Warnings: warnings.ToArray(),
-            SnapshotMs: sw.Elapsed.TotalMilliseconds);
+            SnapshotMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     private (SemanticElement[] Elements, int Scanned, List<string> Warnings) CaptureSubtreeOnMta(
@@ -607,16 +603,34 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         }
 
         // Include owned visible modal dialogs (Open/Save dialogs, prompts, permission popups).
-        EnumWindows((candidate, _) =>
+        foreach (var (candidate, sensitive) in OwnedDialogs(hwnd))
         {
-            if (candidate == hwnd || !IsWindowVisible(candidate)) return true;
-            if (GetWindow(candidate, 4 /* GW_OWNER */) != hwnd) return true;
-            if (collected.Count >= MaxRawFetch) return false;
-            ScanHwndInto(candidate, isDialog: true, winBounds, sensitiveWindow, collected, ref scanned, 120, warnings);
-            return true;
-        }, 0);
+            bool sensitiveDialog = sensitiveWindow || sensitive;
+            if (sensitiveDialog && !sensitiveWindow)
+            {
+                // UIA can also return the dialog's children through the owner's subtree.
+                // Discard covered owner controls before lazy reads, even if the dialog scan fails.
+                var dialogBounds = GetWindowBounds(candidate);
+                collected.RemoveAll(item => item.Depth != 0 &&
+                    (dialogBounds.IsEmpty || item.Bounds.Intersects(dialogBounds)));
+            }
+            if (collected.Count >= MaxRawFetch) continue;
+            ScanHwndInto(candidate, isDialog: true, winBounds, sensitiveDialog, collected, ref scanned, 120, warnings);
+        }
 
         return (collected.ToArray(), scanned, warnings);
+    }
+
+    private static List<(nint Handle, bool Sensitive)> OwnedDialogs(nint hwnd)
+    {
+        var dialogs = new List<(nint, bool)>();
+        EnumWindows((candidate, _) =>
+        {
+            if (candidate != hwnd && IsWindowVisible(candidate) && GetWindow(candidate, 4 /* GW_OWNER */) == hwnd)
+                dialogs.Add((candidate, PrivacyRedactor.IsSensitiveWindow(GetWindowTitle(candidate), GetProcessName(candidate))));
+            return true;
+        }, 0);
+        return dialogs;
     }
 
     private void ReadCalculatorDisplayOnMta(nint hwnd, ScreenRect winBounds, List<SemanticElement> output)
@@ -1227,7 +1241,8 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         RunOnMta(() =>
         {
             if (_automation is null || hwnd == 0 || !ElementRefTable.IsWindowAlive(hwnd)) return null;
-            if (PrivacyRedactor.IsSensitiveWindow(GetWindowTitle(hwnd), GetProcessName(hwnd))) return null;
+            if (PrivacyRedactor.IsSensitiveWindow(GetWindowTitle(hwnd), GetProcessName(hwnd)) ||
+                OwnedDialogs(hwnd).Any(dialog => dialog.Sensitive)) return null;
             if (_automation.ElementFromHandle(hwnd, out IUIAutomationElement? root) < 0 || root is null) return null;
             if (_automation.CreatePropertyCondition(Uia3.UIA_ControlTypePropertyId, Uia3.IntVariant(Uia3.UIA_DocumentControlTypeId), out var docCond) >= 0 && docCond is not null)
             {
@@ -1305,7 +1320,8 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         string proc = GetProcessName(hwnd);
         ScreenRect winBounds = GetWindowBounds(hwnd);
         bool isBrowser = CdpBridge.IsBrowserProcess(proc);
-        if (PrivacyRedactor.IsSensitiveWindow(title, proc)) return PrivacyRedactor.Mask;
+        if (PrivacyRedactor.IsSensitiveWindow(title, proc) || OwnedDialogs(hwnd).Any(dialog => dialog.Sensitive))
+            return PrivacyRedactor.Mask;
 
         // Dedicated full-form UIA3 query INCLUDING offscreen controls below the fold (Google Forms, surveys, long web forms!)
         // and skipping Chrome toolbar/address bar/bookmarks bar and collapsed <select> option spam.
