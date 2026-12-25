@@ -2003,6 +2003,28 @@ Run("Privacy.DocumentTitles", () =>
 });
 
 // False-stop & interrupt-hardening regression tests
+if (args.Contains("--desktop"))
+{
+    Run("Desktop.StopRestart500", () =>
+    {
+        using var hooks = new InputInterruptHooks();
+        var samples = new double[500];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            using var run = new CancellationTokenSource();
+            hooks.BeginGuarding(run, guardMouseMoveAndClicks: false);
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            hooks.TriggerManualInterrupt(InterruptReason.StopButton, "Benchmark stop");
+            samples[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Assert(run.IsCancellationRequested && hooks.LastInterrupt?.GuardSeq == hooks.CurrentGuardSeq,
+                $"Stop missed restarted run {i}");
+            hooks.EndGuarding();
+        }
+        Array.Sort(samples);
+        Console.WriteLine($"Manual stop (ms): p50={samples[249]:F3}, p95={samples[474]:F3}, max={samples[^1]:F3}");
+    });
+}
+
 Run("Reliability.HooksRejectFalseInterrupts", () =>
 {
     // 1. Single-packet jitter (16-25 px) must NOT trigger MouseTakeover; 2 consecutive or 1 deliberate yank (>60 px) MUST.
@@ -2034,6 +2056,11 @@ Run("Reliability.HooksRejectFalseInterrupts", () =>
     using var cts2 = new CancellationTokenSource();
     hooks.BeginGuarding(cts2, guardMouseMoveAndClicks: false);
     Assert(hooks.LastInterrupt is null, "BeginGuarding must clear stale LastInterrupt");
+    hooks.TriggerManualInterrupt(InterruptReason.StopButton, "Stop restarted run");
+    Assert(cts2.IsCancellationRequested && hooks.LastInterrupt?.Reason == InterruptReason.StopButton,
+        "An immediate stop after restart must cancel the new run");
+    hooks.TriggerManualInterrupt(InterruptReason.GlobalHotkey, "Duplicate");
+    Assert(hooks.LastInterrupt?.Reason == InterruptReason.StopButton, "Duplicate stop replaced the first reason");
     hooks.NotifySyntheticCursorPosition(500, 300);
     hooks.NotifySyntheticInput(160);
     hooks.EndGuarding();

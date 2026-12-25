@@ -40,3 +40,9 @@
 
 - Edge repeated a synthetic access token under a textbox in the accessibility tree. Suppress descendants of sensitive inputs, check DOM metadata and repeat classification after focus before writing.
 - Clean Release passed 135/135 including a connected tab switching to a password-manager title. Peak test working set was 332 MiB. Next measure interrupt cancellation under load.
+
+## Cycle 7
+
+- The 180 ms duplicate-stop cooldown suppressed cancellation across rapid restarts. Serialize guard transitions and always accept the first interrupt after BeginGuarding.
+- All 500 immediate manual stops cancelled the new token. Median 0.743 ms, p95 2.347 ms, maximum 4.670 ms from manual trigger through modifier release and event dispatch queueing. Physical input, HTTP shutdown and HUD paint latency remain unmeasured.
+- Release passed 136/136. Next check cancellation propagation through inference.
