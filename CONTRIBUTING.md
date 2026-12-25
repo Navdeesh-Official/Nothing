@@ -12,10 +12,10 @@ Thank you for helping make **Nothing** faster, smarter, and better for everyone 
 Run the regression suite before opening a PR:
 
 ```powershell
-dotnet test tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.csproj -c Release
-# or directly run the harness:
 dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.csproj -c Release
 ```
+
+For changes to desktop input, grounding or overlays, run the [desktop benchmarks](docs/BUILDING.md#desktop-benchmarks) and report any environment-specific failures.
 
 ## Coding guidelines
 
@@ -29,6 +29,6 @@ dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.c
 ## Pull request checklist
 
 - [ ] `dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.csproj -c Release` passes with 0 failures and 0 warnings
-- [ ] No secrets, tokens, `Data/`, `Models/`, or personal absolute paths in git diff
+- [ ] No secrets, tokens, runtime data, model weights or personal absolute paths in git diff
 - [ ] Documentation updated if user-facing settings, commands, or shortcuts changed
 - [ ] Screenshots attached for UI or overlay changes

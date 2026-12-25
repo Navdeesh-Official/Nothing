@@ -58,10 +58,14 @@ Under **Settings → Computer Use → General → Speed & voice**:
 
 ## 4. Safety & Behavior
 
+Open **Settings → Computer Use** and select **Guide only** to follow a walkthrough without automated input. Save the setting, open the HUD and ask for guidance. If the HUD asks you to load a model, first [configure a backend](#1-ai-engine-cloud-or-local).
+
+During an autonomous run, select **Pause** or double-tap Esc to interrupt. Check what happened on screen before selecting **Resume**. The agent replans from the current desktop. Select **Stop** to discard the pending request.
+
 - **Ask before closing windows unexpectedly** controls confirmation for window closes. Flagged payments, deletions and shell commands still require approval.
 - **Hands-free voice:** Keep listening after each turn.
 - **Speak replies aloud:** Toggle spoken responses vs. silent Skydive-style on-screen labels only.
-- **Hide capsule from screenshots and screen shares:** Applies `WDA_EXCLUDEFROMCAPTURE` to the HUD overlay.
+- **Hide capsule from screenshots and screen shares:** Requests Windows capture exclusion. Check the [screen-share limitations](PRIVACY_AND_SAFETY.md#data-handling) for your setup.
 
 ## 5. Keyboard Shortcuts
 

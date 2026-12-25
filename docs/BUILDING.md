@@ -17,7 +17,7 @@
 git clone https://github.com/Navdeesh-Official/Nothing.git
 cd Nothing
 
-# Run the full Computer Use & desktop regression suite
+# Run the core regression harness
 dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.csproj -c Release
 
 # Publish self-contained Windows x64 desktop build
@@ -25,6 +25,16 @@ dotnet publish src/Nothing/Nothing.csproj -c Release -r win-x64 --self-contained
 ```
 
 *(For Windows ARM64, replace `-r win-x64` with `-r win-arm64`.)*
+
+## Desktop benchmarks
+
+Use an unlocked Windows desktop with Microsoft Edge installed. Quit Nothing from the notification area before rebuilding so the executable can be replaced.
+
+```powershell
+dotnet run --project tests/Nothing.ComputerUse.Tests -c Release -- --desktop --browser --scorecard scorecard.md
+```
+
+Use `--desktop` for the WPF fixture or `--browser` for a temporary Edge profile and local test page. The scorecard records elapsed time and pass or fail for each check. See [regression measurements](ARCHITECTURE.md#regression-measurements) for the baseline and known display-affinity failure.
 
 ## Full Desktop Installer Script (with Engines & Launcher)
 
@@ -62,8 +72,8 @@ Nothing/
 │   └── licenses/                # Third-party license notices
 ├── docs/                        # Guides & real screenshots (docs/assets/)
 └── .github/                     # Issue templates & PR template
+```
 
 ## Enabling GitHub Actions CI
 
 A ready-to-use Windows build & test workflow is included at [`docs/ci-build-and-test.yml`](ci-build-and-test.yml). Copy it to `.github/workflows/build-and-test.yml` to enable automated CI on every push and pull request.
-```

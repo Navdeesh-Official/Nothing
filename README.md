@@ -5,22 +5,20 @@
 <h1 align="center">Nothing</h1>
 
 <p align="center">
-  <strong>Open-source Windows AI desktop agent with Computer Use, real-time camera games, Skydive-style floating overlays, Live Voice working memory, local <code>llama.cpp</code> inference, and direct ChatGPT subscription sign-in.</strong>
+  <strong>Ask questions, follow on-screen instructions or let Nothing work across your Windows apps.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><img src="https://img.shields.io/github/v/release/Navdeesh-Official/Nothing?label=release&style=flat-square&color=111827" alt="Latest Release" /></a>
   <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><img src="https://img.shields.io/github/downloads/Navdeesh-Official/Nothing/total?style=flat-square&color=16a34a" alt="Total Downloads" /></a>
-  <img src="https://img.shields.io/badge/built%20with-Gemini%20Helium%20in%20Antigravity%20(Extra%20High)-4285F4?style=flat-square" alt="Built with Gemini Helium in Antigravity (Extra High effort)" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10/11" />
-  <img src="https://img.shields.io/badge/.NET-10%20WPF-512BD4?style=flat-square" alt=".NET 10 WPF" />
   <img src="https://img.shields.io/badge/local%20AI-llama.cpp%20%7C%20Vulkan%20%7C%20CPU-1f2937?style=flat-square" alt="Local llama.cpp" />
   <img src="https://img.shields.io/badge/auth-Direct%20ChatGPT%20OAuth-10a37f?style=flat-square" alt="Direct ChatGPT OAuth" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>⬇ Download v2.0.2</strong></a> •
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>Download latest release</strong></a> •
   <a href="#screenshots--live-demos">Screenshots</a> •
   <a href="#why-nothing">Features</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -31,17 +29,19 @@
 
 ---
 
-**Nothing** turns any 64-bit Windows 10/11 PC into a fast, privacy-first AI workspace. Use **your own ChatGPT subscription directly via OAuth 2.0 PKCE**, connect **OpenAI / Anthropic Claude / Google Gemini / OpenRouter / Ollama / LM Studio**, or run **100% offline local GGUF models** tuned automatically to your hardware.
+**Nothing** is an open-source desktop assistant for Windows 10 and 11. Run a local GGUF model on your CPU or GPU, connect a ChatGPT subscription, or choose another provider in Settings.
 
-Built for speed, transparency, and community customization — **zero hardcoded laptop specs, zero third-party auth proxies, zero telemetry, and RAM-only live perception**.
+- **Get guidance.** Enable **Guide only** under **Settings → Computer Use** to follow highlighted steps while you control the keyboard and mouse.
+- **Delegate a task.** Ask Nothing to work in a desktop app or browser. Review high-impact actions in the confirmation card. Double-tap Esc to interrupt a run.
+- **Work by voice.** Start a Live Call to ask follow-up questions, redirect a task or keep a checklist on screen.
 
-> **Built End to End with Gemini Helium in Antigravity:** This entire project — architecture, C#/.NET 10 WPF implementation, Computer Use agent, Skydive-style overlays, Live Voice working memory, real-time camera games, direct ChatGPT OAuth PKCE integration, refinements, and documentation — was created using **Gemini Helium in Antigravity** on **Extra High effort**, end to end. Real-world testing and manual verification were performed manually, and every improvement and fix resulting from that testing was implemented by the AI.
+See [unreleased changes](CHANGELOG.md#unreleased) for features available in the source checkout ahead of the packaged release.
 
 ---
 
 ## Launch Video (30 s · Real UI · With Sound)
 
-Watch the 1080p launch film built directly from Nothing's real Windows WPF components:
+Watch Nothing in action on Windows.
 
 <p align="center">
   <a href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.0.0/nothing-v2.0.0-launch.mp4">
@@ -102,7 +102,7 @@ Try these right out of the box with voice or text:
    - Start a Live Call, navigate across multi-step web pages or desktop dialogs, and interrupt naturally with barge-in.
    - Nothing remembers what opened when clicking what (both AI clicks and **your own clicks**), every visited URL, and every discovered button — so saying *"go back to Settings"* or *"click Export CSV"* jumps straight there instead of searching again!
 5. **Fast Desktop Computer Use**
-   - Combines Windows **UI Automation (UIA)**, direct **Chrome DevTools Protocol (CDP)**, **OCR fallback**, and **Set-of-Mark vision** with zero-LLM instant commands (<20 ms) and double-tap `Esc` hardware interrupt.
+   - Combines Windows **UI Automation (UIA)**, direct **Chrome DevTools Protocol (CDP)**, **OCR fallback**, and **Set-of-Mark vision** with direct commands for common tasks and double-tap `Esc` hardware interrupt.
 
 ---
 
@@ -130,19 +130,22 @@ Grab the latest Windows x64 build from **[GitHub Releases](https://github.com/Na
 
 | Package | What's inside | Best for |
 | --- | --- | --- |
-| **`Nothing-v2.0.2-win-x64.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU & CPU) + VC++ runtime + licenses + `Models/models.example.json` | Cloud ChatGPT **and** offline local GGUF models |
-| **`Nothing-v2.0.2-win-x64-slim.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users (smallest download) |
+| **`Nothing-v<version>-win-x64.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU & CPU) + VC++ runtime + licenses + `Models/models.example.json` | Cloud ChatGPT **and** offline local GGUF models |
+| **`Nothing-v<version>-win-x64-slim.zip`** | Self-contained desktop app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users (smallest download) |
 | **`SHA256SUMS.txt`** | SHA-256 checksums for both archives | Verifying download integrity |
 
 Extract anywhere on Windows 10/11 (x64) and run **`Nothing.exe`**. No model weights or personal data are bundled — connect your ChatGPT subscription immediately, or drop your preferred `.gguf` files into `Models/` and rename `Models/models.example.json` to `Models/models.json`.
 
-### Option B — Build & Run from Source (.NET 10)
+### Option B — Run from source
 
 ```powershell
 git clone https://github.com/Navdeesh-Official/Nothing.git
 cd Nothing
 
-# Run the regression suite
+# Launch the desktop app with the .NET 10 SDK
+dotnet run --project src/Nothing -c Release
+
+# Quit Nothing from the notification area before running the regression suite
 dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.csproj -c Release
 
 # Include live WPF and local Edge fixtures on an unlocked Windows desktop
@@ -230,6 +233,7 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full subsystem brea
 
 ## Documentation
 
+- [Changelog](CHANGELOG.md) — Released and upcoming changes
 - **[Architecture Overview](docs/ARCHITECTURE.md)** — Subsystem map, Mermaid diagram, and design invariants
 - **[Customization Guide](docs/CUSTOMIZATION.md)** — Models, label anchors, voices, hotkeys, routines, MCP, and `models.json`
 - **[Direct ChatGPT Subscription](docs/CHATGPT_SUBSCRIPTION.md)** — OAuth 2.0 PKCE setup, model/thinking picker, Codex CLI import
@@ -243,7 +247,7 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full subsystem brea
 ## Privacy & Security
 
 - **API keys & OAuth tokens** are encrypted locally with Windows DPAPI (`CurrentUser`) in `Data\`.
-- **Screenshots, webcam frames, and microphone audio** stay strictly in RAM during live tasks and games.
+- Live capture buffers stay in memory by default. A configured cloud provider can receive task context. Check [capture and privacy settings](docs/PRIVACY_AND_SAFETY.md) before sharing your screen.
 - **No telemetry, no analytics, no third-party auth relays.**
 - See **[SECURITY.md](SECURITY.md)** to report vulnerabilities privately.
 

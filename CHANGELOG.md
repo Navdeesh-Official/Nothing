@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Guide only** highlights steps while you control the desktop. Autonomous runs can pause and replan from the current screen.
+- **Computer Use** checks targets before clicking, verifies field edits and rejects ambiguous browser tabs. Form filling supports up to five fields per batch.
+- **Safety** requires individual approval for flagged high-impact actions. New profiles ask before unexpected window closes.
+- **Local inference** requests structured output and prompt caching. A local process failure triggers one retry.
+- **Desktop regression checks** cover WPF and Edge with an optional [Markdown scorecard](docs/BUILDING.md#desktop-benchmarks).
+
 ## 2.0.2 — Editable Model Dropdown, Submenus & UX Polish
 
 ### Fixed
@@ -19,8 +27,6 @@
 - **Reliability & crash prevention:** Fixed unguarded `DragMove()` calls in `LocalAccessSettingsWindow`, `ImageSettingsWindow`, and `ShortcutSettingsWindow`; added `try/catch` to `async void ShowLocalAccessSettings()`; fixed `ProviderConfig.IsConfigured` returning `true` for unsigned `ChatGptSubscription` entries; excluded duplicate unsigned ChatGPT template from `ProviderSettingsWindow`; guarded `MainWindow` shutdown/menu callbacks against `_quitting`; switched `Reset CU memory` to `AppPaths.Discover().Data`; added 1-shot retry without `reasoning.summary` when a ChatGPT model returns HTTP 400 rejecting `summary`.
 
 ## 2.0.0 — Open-Source Desktop Release
-
-*Created end to end using **Gemini Helium in Antigravity** on **Extra High effort**. Testing and manual verification were performed manually, with all resulting improvements and fixes implemented by the AI.*
 
 ### Added
 - **Direct ChatGPT subscription sign-in (OAuth 2.0 PKCE):** Connect your own ChatGPT account directly inside **Settings → Computer Use** — pick any cloud model from your account and set its default thinking level (`Off`, `Low`, `Medium`, `High`, `XHigh`). Tokens are encrypted locally via Windows DPAPI, with automatic token refresh and optional one-click `~/.codex/auth.json` import.
