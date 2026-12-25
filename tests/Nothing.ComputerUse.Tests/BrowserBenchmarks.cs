@@ -85,7 +85,10 @@ internal static class BrowserBenchmarks
                     Directory.Delete(directory.FullName, recursive: true);
                     break;
                 }
-                catch (IOException) when (attempt < 10) { await Task.Delay(150); }
+                catch (Exception error) when (attempt < 10 && error is IOException or UnauthorizedAccessException)
+                {
+                    await Task.Delay(150);
+                }
             }
         }
     }

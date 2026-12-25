@@ -362,6 +362,16 @@ Run("Test2And4.HudSelectionClearAndDetail", () =>
             typeof(ComputerUseHud).GetMethod("DismissCapsule", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(hud, null);
             Assert(inputBox.Text.Length == 0 && clearBtn.Visibility == Visibility.Collapsed, "DismissCapsule should clear retained prompt");
 
+            hud.Show();
+            var handle = new System.Windows.Interop.WindowInteropHelper(hud).Handle;
+            foreach (bool hide in new[] { false, true })
+            {
+                hud.ApplySettings(ComputerUseSettings.Default with { HideCapsuleFromCapture = hide });
+                Assert(hud.IsVisible && hud.IsExcludedFromCapture == hide, "HUD must stay visible while toggling exclusion");
+                Assert(ScreenCaptureEngine.GetWindowDisplayAffinitySafe(handle, out uint actual) &&
+                    actual == (hide ? ScreenCaptureEngine.WDA_EXCLUDEFROMCAPTURE : ScreenCaptureEngine.WDA_NONE),
+                    "HUD capture setting must match Windows display affinity");
+            }
             hud.Close();
         }
         catch (Exception ex) { err = ex.ToString(); }

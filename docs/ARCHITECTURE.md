@@ -88,4 +88,4 @@ Run the README command with both fixture flags on an interactive Windows desktop
 | Live WPF | 16 | 0 |
 | Live Edge | 11 | 0 |
 
-Both runs failed the overlay exclusion check with Win32 error 8. The original checkout failed compilation before contract recovery. The expanded run covers component behavior. Windows 11 mixed-DPI targeting, live Explorer and Settings tasks, cross-tab research, voice interruption and model-driven task success require separate runs on representative hardware.
+Both historical runs failed the overlay exclusion check with Win32 error 8. The layered-window fix passed all 124 registrations on Server 2022, including native affinity readback after toggling HUD protection. Windows 11 mixed-DPI targeting, live Explorer and Settings tasks, cross-tab research, voice interruption and model-driven task success require separate runs on representative hardware.

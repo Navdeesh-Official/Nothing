@@ -1,0 +1,25 @@
+# Nothing evolution
+
+## Baseline 0795895
+
+- Scanned 195 tracked paths across the launcher, WPF app, local engines, Computer Use, packaging, tests and documentation.
+- Windows Server 2022, SDK 10.0.405 Release. Restore with explicit source https://api.nuget.org/v3/index.json and run the test project with --desktop --browser --scorecard.
+- Overlay exclusion returned Win32 error 8. Edge profile cleanup failed on data_0. GPU, model inference, mixed DPI and extended resource curves remain unmeasured.
+
+## Cycle 1
+
+- Set affinity before WPF presents layered windows on error 8. Retry transient Edge profile access failures within the existing cleanup budget.
+- Release passed 124/124. A green background stayed green under a magenta overlay in DXGI samples. Clearing protection while hidden restored magenta.
+- Across 500 warm 100×100 crops, GDI stayed at 22 and handles at 430. Working set rose from 87 to 106 MiB. Next check visible HUD toggles and capture allocations.
+
+## Cycle 2
+
+- Windows also rejected clearing affinity on a visible layered window. Retry with the HUD briefly hidden and restore it without activation.
+- Release passed 124/124 including native readback after disabling and re-enabling protection on the same live HUD.
+- Profile visual signatures next. The live stream currently allocates a full client bitmap for a 384-byte sample.
+
+## Cycle 3
+
+- Sample the DXGI buffer under its lock. Clean Release passed 126/126 including a custom grid comparison and 500 live samples (6.5 µs median, 10.2 µs p95, 320000 bytes allocated).
+- Separate static 786×586 DXGI comparison after 20 warmups, 500 signatures matching full-frame pixels. GDI 22, handles 425, working set 92–93 MiB after optimization. CSV signature columns refer to this comparison.
+- Next measure changing content, mixed DPI and live OCR. Inference, VRAM and COM reference counts remain unverified on this host.
