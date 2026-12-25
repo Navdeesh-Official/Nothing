@@ -131,14 +131,17 @@ internal sealed class ElementRefTable
                     error = $"Element [{cached.RefId}] is stale (no longer in UI tree).";
                     return false;
                 }
+                bool redact = cached.IsRedacted || PrivacyRedactor.IsSensitiveField(
+                    res.Name, cached.AutomationId, cached.Role, cached.ClassName, res.IsPwd);
                 fresh = cached with
                 {
-                    Name = res.IsPwd || cached.IsRedacted ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(res.Name ?? cached.Name),
+                    Name = redact ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(res.Name ?? cached.Name),
+                    Value = redact ? PrivacyRedactor.Mask : cached.Value,
                     Bounds = res.Bounds,
                     IsEnabled = res.Enabled,
                     IsFocused = res.Focused,
                     IsPassword = res.IsPwd,
-                    IsRedacted = cached.IsRedacted || res.IsPwd,
+                    IsRedacted = redact,
                 };
                 Put(fresh);
                 error = null;

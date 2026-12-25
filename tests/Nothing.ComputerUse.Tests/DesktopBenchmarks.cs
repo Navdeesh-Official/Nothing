@@ -29,6 +29,7 @@ internal static class DesktopBenchmarks
                 Add(new Controls.PasswordBox { Password = "FixtureOnly42" }, "Password");
                 Add(new Controls.CheckBox { Content = "Enable" }, "Enable");
                 Add(new Controls.Button { Content = "Apply" }, "Apply");
+                Add(new Controls.TextBox { Text = "PrivateFixture84" }, "txtApiKeyInput");
                 var window = new Window { Title = "Nothing benchmark", Content = panel, Width = 480, Height = 320 };
                 window.Closed += (_, _) => Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
                 window.ContentRendered += (_, _) => ready.TrySetResult((window, new WindowInteropHelper(window).Handle));
@@ -55,6 +56,40 @@ internal static class DesktopBenchmarks
             Check("EditorDiscovery", () => Find("Editor").IsEnabled);
             Check("SecretMask", () => Find("Password").IsPassword &&
                 !Snapshot().Elements.Any(e => e.Name.Contains("FixtureOnly42") || e.Value?.Contains("FixtureOnly42") == true));
+            Check("SensitiveEdit", () =>
+            {
+                var snapshot = Snapshot();
+                var field = snapshot.Elements.Single(e => e.AutomationId == "txtApiKeyInput");
+                return field.IsRedacted && field.Value == PrivacyRedactor.Mask &&
+                    !snapshot.FormattedSkeleton.Contains("PrivateFixture84");
+            });
+            Check("SensitiveSummary", () =>
+            {
+                var summary = uia.ExtractFormFieldsSummary(hwnd);
+                return summary.Contains(PrivacyRedactor.Mask) && !summary.Contains("PrivateFixture84");
+            });
+            Check("SensitiveRetarget", () =>
+            {
+                var editor = window.Dispatcher.Invoke(() => (Controls.TextBox)((Controls.StackPanel)window.Content).Children[0]);
+                try
+                {
+                    window.Dispatcher.Invoke(() => editor.Text = "RetargetFixture");
+                    var before = Find("Editor");
+                    window.Dispatcher.Invoke(() => AutomationProperties.SetName(editor, "Access token"));
+                    return before.Value == "RetargetFixture" &&
+                        refs.TryResolveFresh(before.RefId, out var fresh, out _) &&
+                        fresh!.IsRedacted && fresh.Value == PrivacyRedactor.Mask &&
+                        uia.ReadActiveDocumentText(hwnd) is null;
+                }
+                finally
+                {
+                    window.Dispatcher.Invoke(() =>
+                    {
+                        editor.Clear();
+                        AutomationProperties.SetName(editor, "Editor");
+                    });
+                }
+            });
             Check("StableReferences", () => Find("Editor").RefId == Find("Editor").RefId);
             Check("FreshControl", () => refs.TryResolveFresh(Find("Apply").RefId, out var fresh, out _) && fresh!.IsEnabled);
             Check("PhysicalBounds", () => !Find("Apply").Bounds.IsEmpty);

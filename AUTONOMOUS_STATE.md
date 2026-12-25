@@ -29,3 +29,9 @@
 - Reusing one OCR engine returned WINDOWS after a change to CAPSULE. Sparse dHash sampling missed changed pixels. Fingerprint all region rows and publish one complete cache entry keyed by window, bounds, privacy and limit.
 - The shared desktop fixture captured the background instead of its label. An independent topmost OCR window passed changing text, stable references and a sensitive title transition with --ocr. Release passed 127/127.
 - Separate en-US DXGI probe matched 21 changes and 21 repeats using one engine. Next address sensitive UIA values observed in snapshots and form summaries.
+
+## Cycle 5
+
+- Sensitive edit controls lost their classification before lazy value collection. Exclude them from value reads and mask summaries, document reads and refreshed references.
+- Verified a camel-case API key ID and a normal editor relabeled as an access token. Release passed 130/130 with desktop, OCR and browser enabled.
+- Next apply equivalent privacy checks to Edge form extraction and interaction.
