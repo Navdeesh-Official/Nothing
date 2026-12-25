@@ -76,10 +76,10 @@ internal static partial class PrivacyRedactor
     }
 
     [GeneratedRegex(@"\b(password|passwd|pwd|passcode|passphrase|pin\b|cvv|cvc|csc|security\s*code|otp|one[- ]time|2fa|mfa|totp|secret|api[-_\s]?key|access[-_\s]?token|auth[-_\s]?token|private[-_\s]?key|seed\s*phrase|recovery\s*phrase|ssn|social\s*security|routing\s*number|account\s*number|card\s*number|credit\s*card|debit\s*card|iban|swift)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex SensitiveFieldPattern();
+    internal static partial Regex SensitiveFieldPattern();
 
     [GeneratedRegex(@"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")]
-    private static partial Regex IdentifierBoundary();
+    internal static partial Regex IdentifierBoundary();
 
     [GeneratedRegex(@"\b(password|passwd|passphrase|cvv|cvc|otp|totp|api[-_\s]?key|private[-_\s]?key|seed\s*phrase|recovery\s*phrase)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StrongSecretField();
@@ -91,7 +91,7 @@ internal static partial class PrivacyRedactor
     private static partial Regex PasswordManagerProcess();
 
     [GeneratedRegex(@"(1password|bitwarden|lastpass|dashlane|keepass|proton\s*pass|password\s*manager|passwords\.google\.com|chrome://password|edge://settings/passwords|windows\s*security)", RegexOptions.IgnoreCase)]
-    private static partial Regex SensitiveWindowPattern();
+    internal static partial Regex SensitiveWindowPattern();
 
     [GeneratedRegex(@"(checkout|payment|billing|paypal|stripe\.com/pay|chase\.com|bankofamerica|wellsfargo|citibank|hdfcbank|icicibank|sbi\.co\.in|netbanking|online\s*banking|razorpay|paytm|venmo|wise\.com/send|coinbase|metamask|ledger)", RegexOptions.IgnoreCase)]
     private static partial Regex BankingOrCheckoutPattern();

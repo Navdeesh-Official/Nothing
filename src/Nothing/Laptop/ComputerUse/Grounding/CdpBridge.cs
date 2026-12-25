@@ -15,6 +15,22 @@ internal sealed class CdpBridge : IAsyncDisposable
         ConnectTimeout = TimeSpan.FromMilliseconds(60),
     }) { Timeout = TimeSpan.FromMilliseconds(100) };
 
+    // Recheck the live DOM inside the action, including changes made by focus handlers.
+    private static readonly string PrivacyChecks = $$"""
+        const sensitivePage = new RegExp({{JsonSerializer.Serialize(PrivacyRedactor.SensitiveWindowPattern().ToString())}}, 'i')
+          .test(document.title + ' ' + location.href);
+        const fieldPattern = new RegExp({{JsonSerializer.Serialize(PrivacyRedactor.SensitiveFieldPattern().ToString())}}, 'i');
+        const boundary = new RegExp({{JsonSerializer.Serialize(PrivacyRedactor.IdentifierBoundary().ToString())}}, 'g');
+        const sensitiveField = (el, label = '') => {
+          const labels = [...(el.labels || [])].map(l => l.innerText);
+          const linked = (el.getAttribute('aria-labelledby') || '').split(/\s+/)
+            .map(id => el.ownerDocument.getElementById(id)?.innerText);
+          const metadata = [label, el.id, el.name, el.placeholder, el.autocomplete, el.className,
+            el.getAttribute('aria-label'), ...labels, ...linked].join(' ');
+          return el.type === 'password' || fieldPattern.test(metadata.replaceAll('_', ' ').replace(boundary, ' '));
+        };
+        """;
+
     private readonly ElementRefTable _refs;
     private ClientWebSocket? _ws;
     private CdpTarget? _connectedTarget;
@@ -139,23 +155,22 @@ internal sealed class CdpBridge : IAsyncDisposable
     public async Task<SemanticElement[]> CaptureWebElementsAsync(nint browserHwnd, int maxElements = 60, CancellationToken cancellation = default)
     {
         if (!IsConnected) return [];
-        string currentUrl = _connectedTarget?.Url ?? "";
-        string currentTitle = _connectedTarget?.Title ?? "";
-        bool sensitiveTab = PrivacyRedactor.IsSensitiveWindow(currentTitle, "", currentUrl);
 
         // Read viewport metrics once for this snapshot, including browser zoom.
         using var metrics = await SendCommandAsync("Runtime.evaluate", new
         {
-            expression = "[document.hasFocus(),devicePixelRatio,innerWidth,innerHeight]",
+            expression = "[document.hasFocus(),devicePixelRatio,innerWidth,innerHeight,document.title,location.href]",
             returnByValue = true
         }, cancellation).ConfigureAwait(false);
         if (metrics is null || !metrics.RootElement.TryGetProperty("result", out var result) ||
             !result.TryGetProperty("value", out var viewport) || viewport.ValueKind != JsonValueKind.Array ||
-            viewport.GetArrayLength() != 4 || viewport[0].ValueKind != JsonValueKind.True)
+            viewport.GetArrayLength() != 6 || viewport[0].ValueKind != JsonValueKind.True)
         {
             await DisconnectAsync().ConfigureAwait(false);
             return [];
         }
+        string currentUrl = viewport[5].GetString() ?? "";
+        bool sensitiveTab = PrivacyRedactor.IsSensitiveWindow(viewport[4].GetString(), "", currentUrl);
         double dpi = viewport[1].GetDouble();
         var client = ScreenCaptureEngine.GetClientScreenBounds(browserHwnd);
         int height = (int)Math.Round(viewport[3].GetDouble() * dpi);
@@ -164,9 +179,13 @@ internal sealed class CdpBridge : IAsyncDisposable
         var results = new List<SemanticElement>(maxElements);
         if (axDoc is not null && axDoc.RootElement.TryGetProperty("nodes", out JsonElement nodes) && nodes.ValueKind == JsonValueKind.Array)
         {
+            // Chromium can repeat an input value in a StaticText descendant under ignored nodes.
+            var byId = nodes.EnumerateArray().ToDictionary(n => n.GetProperty("nodeId").GetString()!);
+            var maskedDescendants = new HashSet<string>();
             foreach (JsonElement node in nodes.EnumerateArray())
             {
                 if (results.Count >= maxElements) break;
+                if (maskedDescendants.Contains(node.GetProperty("nodeId").GetString()!)) continue;
                 if (ComputerUseJson.GetBool(node, "ignored")) continue;
                 string role = AxValue(node, "role")?.ToLowerInvariant() ?? "";
                 if (!IsUsefulWebRole(role)) continue;
@@ -177,10 +196,14 @@ internal sealed class CdpBridge : IAsyncDisposable
                 int? backendId = ComputerUseJson.GetInt(node, "backendDOMNodeId");
                 bool isPassword = AxBoolProperty(node, "protected") ||
                                   PrivacyRedactor.IsSensitiveField(name, "", role, "", false);
+                if (!isPassword && !sensitiveTab && role is "textbox" or "searchbox" or "combobox" or "spinbutton")
+                    isPassword = backendId is null || await IsSensitiveInputAsync(backendId.Value, cancellation).ConfigureAwait(false);
+                if (isPassword && role is "textbox" or "searchbox" or "combobox" or "spinbutton")
+                    MarkDescendants(node, byId, maskedDescendants);
                 bool focused = AxBoolProperty(node, "focused");
                 bool disabled = AxBoolProperty(node, "disabled");
                 bool? checkedState = AxTriState(node, "checked");
-                string safeName = isPassword ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(name);
+                string safeName = isPassword || sensitiveTab ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(name);
                 string? safeVal = PrivacyRedactor.RedactElementValue(val, isPassword, sensitiveTab || isPassword);
 
                 string stableKey = $"cdp:{_connectedTarget?.Id}:{backendId ?? results.Count}:{role}:{safeName}";
@@ -211,7 +234,7 @@ internal sealed class CdpBridge : IAsyncDisposable
                     IsInteractive: IsInteractiveWebRole(role),
                     Patterns: ["cdp"],
                     CdpBackendNodeId: backendId,
-                    CdpUrl: currentUrl));
+                    CdpUrl: sensitiveTab ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(currentUrl)));
             }
         }
 
@@ -225,11 +248,13 @@ internal sealed class CdpBridge : IAsyncDisposable
         string lit = JsonSerializer.Serialize(text.Trim().ToLowerInvariant());
         string js = $$"""
             (() => {
+              {{PrivacyChecks}}
+              if (sensitivePage) return '';
               const q = {{lit}};
               const els = [...document.querySelectorAll('a,button,input[type=submit],input[type=button],[role=button],[role=link],[role=tab],[role=menuitem],label,summary')];
               const hit = els.find(e => ((e.innerText || e.value || e.getAttribute('aria-label') || '').trim().toLowerCase() === q))
                        || els.find(e => ((e.innerText || e.value || e.getAttribute('aria-label') || '').trim().toLowerCase().includes(q)));
-              if (!hit) return '';
+              if (!hit || (hit.control && sensitiveField(hit.control))) return '';
               hit.scrollIntoView({block:'center'});
               hit.click();
               return (hit.innerText || hit.value || hit.getAttribute('aria-label') || 'element').trim().slice(0, 60);
@@ -250,6 +275,7 @@ internal sealed class CdpBridge : IAsyncDisposable
         string vLit = JsonSerializer.Serialize(value ?? "");
         string js = $$"""
             (() => {
+              {{PrivacyChecks}}
               const q = {{qLit}};
               const v = {{vLit}};
               const inputs = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]),textarea,[contenteditable=true]')];
@@ -258,10 +284,10 @@ internal sealed class CdpBridge : IAsyncDisposable
                 : e === document.activeElement);
               if (matches.length !== 1) return false;
               const el = matches[0];
-              if (el.type === 'password' || el.readOnly || el.matches(':disabled') || !el.checkVisibility()) return false;
+              if (sensitivePage || sensitiveField(el) || el.readOnly || el.matches(':disabled') || !el.checkVisibility()) return false;
               el.scrollIntoView({block:'center'});
               el.focus();
-              if (document.activeElement !== el) return false;
+              if (document.activeElement !== el || sensitiveField(el)) return false;
               const next = {{(clearFirst ? "v" : "(el.value || el.innerText || '') + v")}};
               const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
               if (setter) setter.call(el, next); else if ('value' in el) el.value = next; else el.innerText = next;
@@ -328,8 +354,10 @@ internal sealed class CdpBridge : IAsyncDisposable
     public async Task<ToolExecutionResult> ExtractFormFieldsAsync(CancellationToken cancellation = default)
     {
         if (!IsConnected) return new(false, "CDP is not connected.");
-        const string js = """
+        string js = $$"""
             (() => {
+              {{PrivacyChecks}}
+              if (sensitivePage) return '{{PrivacyRedactor.Mask}}';
               const out = [];
               const norm = s => (s || '').replace(/\s+/g, ' ').trim();
               const labelFor = (el) => {
@@ -356,9 +384,14 @@ internal sealed class CdpBridge : IAsyncDisposable
                 if (r.width === 0 && r.height === 0) return;
                 const role = el.getAttribute('role') || el.tagName.toLowerCase();
                 const type = el.type || role;
-                const label = labelFor(el).slice(0, 80);
+                const fullLabel = labelFor(el);
+                if (sensitiveField(el, fullLabel)) {
+                  out.push(`${out.length + 1}. {{PrivacyRedactor.Mask}}`);
+                  return;
+                }
+                const label = fullLabel.slice(0, 80);
                 const req = el.required || el.getAttribute('aria-required') === 'true' || label.includes('*');
-                const val = ('value' in el && el.type !== 'password') ? String(el.value || '') : (el.getAttribute('aria-checked') || (el.checked ? 'checked' : ''));
+                const val = 'value' in el ? String(el.value || '') : (el.getAttribute('aria-checked') || (el.checked ? 'checked' : ''));
                 let extra = '';
                 if (el.tagName === 'SELECT') extra = ' options=[' + [...el.options].slice(0, 12).map(o => norm(o.text)).join(', ') + ']';
                 const key = type + '|' + label + '|' + val;
@@ -390,14 +423,15 @@ internal sealed class CdpBridge : IAsyncDisposable
         var element = _refs.Get(refId);
         if (_connectedTarget is not { } target || element?.CdpBackendNodeId is not { } backendId ||
             element.RuntimeKey?.StartsWith($"cdp:{target.Id}:", StringComparison.Ordinal) != true ||
-            !element.IsEnabled || element.IsPassword)
+            !element.IsEnabled || element.IsPassword || element.IsRedacted)
             return new(false, "Web target unavailable. Refresh the current page map.");
 
         string? objectId = await ResolveObjectIdAsync(backendId, cancellation).ConfigureAwait(false);
         if (objectId is null) return new(false, "Web element expired.");
-        const string act = """
+        string act = $$"""
             function(value, clear) {
-              if (!this.isConnected || !this.ownerDocument.hasFocus() || this.disabled || this.type === 'password') return false;
+              {{PrivacyChecks}}
+              if (!this.isConnected || !this.ownerDocument.hasFocus() || this.disabled || sensitivePage || sensitiveField(this)) return false;
               this.scrollIntoView({block:'nearest'});
               const r = this.getBoundingClientRect();
               if (!r.width || !r.height) return false;
@@ -410,6 +444,7 @@ internal sealed class CdpBridge : IAsyncDisposable
               }
               if (this.readOnly || (!this.matches('input,textarea,select') && !this.isContentEditable)) return false;
               this.focus();
+              if (!this.matches(':focus') || sensitiveField(this)) return false;
               const key = this.isContentEditable ? 'innerText' : 'value';
               const expected = clear ? value : this[key] + value;
               const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), key)?.set;
@@ -451,7 +486,14 @@ internal sealed class CdpBridge : IAsyncDisposable
         if (!IsConnected) return new(false, "CDP is not connected.");
         using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new
         {
-            expression = "(document.title ? 'TITLE: ' + document.title + '\\nURL: ' + location.href + '\\n\\n' : '') + (document.body ? document.body.innerText : '')",
+            expression = $$"""
+                (() => {
+                  {{PrivacyChecks}}
+                  if (sensitivePage) return '{{PrivacyRedactor.Mask}}';
+                  const header = document.title ? 'TITLE: ' + document.title + '\nURL: ' + location.href + '\n\n' : '';
+                  return header + (document.body?.innerText || '');
+                })()
+                """,
             returnByValue = true,
         }, cancellation).ConfigureAwait(false);
 
@@ -551,6 +593,34 @@ internal sealed class CdpBridge : IAsyncDisposable
             return string.IsNullOrWhiteSpace(s) ? null : s;
         }
         catch { return null; }
+    }
+
+    private static void MarkDescendants(JsonElement node, Dictionary<string, JsonElement> byId, HashSet<string> masked)
+    {
+        if (!node.TryGetProperty("childIds", out var children)) return;
+        foreach (var child in children.EnumerateArray())
+        {
+            string id = child.GetString()!;
+            if (masked.Add(id) && byId.TryGetValue(id, out var descendant))
+                MarkDescendants(descendant, byId, masked);
+        }
+    }
+
+    private async Task<bool> IsSensitiveInputAsync(int backendNodeId, CancellationToken cancellation)
+    {
+        using var description = await SendCommandAsync("DOM.describeNode", new { backendNodeId, depth = 0 }, cancellation).ConfigureAwait(false);
+        if (description is null || !description.RootElement.TryGetProperty("node", out var node) ||
+            !node.TryGetProperty("attributes", out var attributes)) return true;
+
+        for (int i = 0; i + 1 < attributes.GetArrayLength(); i += 2)
+        {
+            if (attributes[i].GetString() is "id" or "name" or "class" or "type" or "autocomplete" or "placeholder" or "aria-label")
+            {
+                if (PrivacyRedactor.IsSensitiveField(attributes[i + 1].GetString(), "", "textbox", "", false))
+                    return true;
+            }
+        }
+        return false;
     }
 
     private async Task<string?> ResolveObjectIdAsync(int backendNodeId, CancellationToken cancellation)

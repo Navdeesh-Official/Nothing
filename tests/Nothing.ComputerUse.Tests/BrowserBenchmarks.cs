@@ -14,7 +14,10 @@ internal static class BrowserBenchmarks
             <!doctype html><meta charset="utf-8"><title>Nothing benchmark</title>
             <input aria-label="City" id="city" autofocus>
             <input aria-label="Password" type="password" value="FixtureOnly42">
+            <input aria-label="Integration" id="accountAccessToken" value="PrivateFixture84">
+            <input aria-label="Notes" onfocus="this.name='api_key'">
             <button onclick="document.querySelector('output').textContent=city.value; this.remove()">Apply</button>
+            <button onclick="document.title='Password Manager'">Switch context</button>
             <output></output><p style="height:2000px">Local article</p><footer>End</footer>
             """);
         var start = new ProcessStartInfo(edge) { UseShellExecute = false };
@@ -51,6 +54,22 @@ internal static class BrowserBenchmarks
                 Check(fields.Any(f => f.IsPassword && f.IsRedacted) && fields.All(f => f.Value != "FixtureOnly42"));
                 return Task.CompletedTask;
             });
+            await run("Browser.SensitiveSnapshot", () =>
+            {
+                Check(fields.Count(f => f.Role == "textbox" && f.IsRedacted) >= 2 &&
+                    fields.All(f => f.Name != "PrivateFixture84" && f.Value != "PrivateFixture84"));
+                return Task.CompletedTask;
+            });
+            await run("Browser.SensitiveSummary", async () =>
+            {
+                var summary = (await cdp.ExtractFormFieldsAsync(token)).ExtractedData;
+                Check(summary != null && summary.Contains("City") && summary.Contains(PrivacyRedactor.Mask) &&
+                    !summary.Contains("PrivateFixture84") && !summary.Contains("FixtureOnly42"));
+            });
+            await run("Browser.SensitiveFill", async () =>
+                Check(!(await cdp.FillByTextAsync("Integration", "wrong", cancellation: token)).Succeeded));
+            await run("Browser.SensitiveFocus", async () =>
+                Check(!(await cdp.FillRefAsync(fields.Single(f => f.Name == "Notes").RefId, "wrong", cancellation: token)).Succeeded));
             await run("Browser.MissingInput", async () =>
                 Check(!(await cdp.FillByTextAsync("Absent", "wrong", cancellation: token)).Succeeded));
             await run("Browser.PasswordRefusal", async () =>
@@ -66,6 +85,15 @@ internal static class BrowserBenchmarks
             });
             await run("Browser.DetachedNode", async () =>
                 Check(!(await cdp.ClickRefAsync(fields.Single(f => f.Name == "Apply" && f.Role == "button").RefId, token)).Succeeded));
+            await run("Browser.SensitiveTab", async () =>
+            {
+                Check((await cdp.ClickTextAsync("Switch context", token)).Succeeded);
+                var masked = await cdp.CaptureWebElementsAsync(0, cancellation: token);
+                Check(masked.Length > 0 && masked.All(f => f.IsRedacted && f.Name == PrivacyRedactor.Mask));
+                Check((await cdp.ExtractFormFieldsAsync(token)).ExtractedData == PrivacyRedactor.Mask);
+                Check((await cdp.ExtractTextAsync(cancellation: token)).ExtractedData == PrivacyRedactor.Mask);
+                Check(!(await cdp.FillByTextAsync("City", "wrong", cancellation: token)).Succeeded);
+            });
             await run("Browser.Scroll", async () => Check((await cdp.ScrollAsync("down", 4, token)).Succeeded));
             await run("Browser.Disconnect", async () =>
             {

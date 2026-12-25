@@ -35,3 +35,8 @@
 - Sensitive edit controls lost their classification before lazy value collection. Exclude them from value reads and mask summaries, document reads and refreshed references.
 - Verified a camel-case API key ID and a normal editor relabeled as an access token. Release passed 130/130 with desktop, OCR and browser enabled.
 - Next apply equivalent privacy checks to Edge form extraction and interaction.
+
+## Cycle 6
+
+- Edge repeated a synthetic access token under a textbox in the accessibility tree. Suppress descendants of sensitive inputs, check DOM metadata and repeat classification after focus before writing.
+- Clean Release passed 135/135 including a connected tab switching to a password-manager title. Peak test working set was 332 MiB. Next measure interrupt cancellation under load.

@@ -5,3 +5,4 @@ cycle,base,change,build_errors,build_warnings,passed,failed,wpf_passed,edge_pass
 3,e857292,direct DXGI signatures,0,0,126,0,18,11,333,2180.93,6.7,10.3,344784
 4,b2b162e,OCR cache correctness,0,0,127,0,19,11,329,2100.54,,,
 5,6a8b4ec,UIA sensitive values,0,0,130,0,22,11,334,2142.04,,,
+6,3dac3ed,Edge sensitive fields,0,0,135,0,22,16,332,2117.13,,,

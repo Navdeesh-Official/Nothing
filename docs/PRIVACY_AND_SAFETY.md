@@ -17,6 +17,7 @@ Nothing is designed to keep your credentials, screen content, voice audio, and l
 - **Undo stack:** Tracks reversible actions so you can roll back cleanly when supported.
 - **Instant human override:** Double-tap `Esc` (or press Stop on the HUD) to halt immediately. Deliberate physical mouse movement can interrupt guarded runs.
 - **Password & secret redaction:** Password fields are redacted from grounding snapshots before reaching any LLM, and `AppMemoryStore` refuses to remember passwords or API keys.
+- UI Automation checks editable field labels and identifiers before collecting values. In Edge and Chrome, the CDP bridge also checks input attributes, suppresses duplicate text under sensitive controls and rechecks fields after focus. Recognized password-manager tabs return masked form and page text.
 
 Routine recording rejects steps targeting known password or redacted elements and checks action values for masked or recognized secrets. Pattern matching can miss unlabelled secrets. Set-of-Mark capture masks known sensitive rectangles before visual grounding.
 
