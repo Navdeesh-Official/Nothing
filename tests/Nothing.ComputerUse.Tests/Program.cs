@@ -2003,6 +2003,28 @@ Run("Privacy.DocumentTitles", () =>
 });
 
 // False-stop & interrupt-hardening regression tests
+if (args.Contains("--desktop"))
+{
+    Run("Desktop.StopRestart500", () =>
+    {
+        using var hooks = new InputInterruptHooks();
+        var samples = new double[500];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            using var run = new CancellationTokenSource();
+            hooks.BeginGuarding(run, guardMouseMoveAndClicks: false);
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            hooks.TriggerManualInterrupt(InterruptReason.StopButton, "Benchmark stop");
+            samples[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Assert(run.IsCancellationRequested && hooks.LastInterrupt?.GuardSeq == hooks.CurrentGuardSeq,
+                $"Stop missed restarted run {i}");
+            hooks.EndGuarding();
+        }
+        Array.Sort(samples);
+        Console.WriteLine($"Manual stop (ms): p50={samples[249]:F3}, p95={samples[474]:F3}, max={samples[^1]:F3}");
+    });
+}
+
 Run("Reliability.HooksRejectFalseInterrupts", () =>
 {
     // 1. Single-packet jitter (16-25 px) must NOT trigger MouseTakeover; 2 consecutive or 1 deliberate yank (>60 px) MUST.
@@ -2034,9 +2056,56 @@ Run("Reliability.HooksRejectFalseInterrupts", () =>
     using var cts2 = new CancellationTokenSource();
     hooks.BeginGuarding(cts2, guardMouseMoveAndClicks: false);
     Assert(hooks.LastInterrupt is null, "BeginGuarding must clear stale LastInterrupt");
+    hooks.TriggerManualInterrupt(InterruptReason.StopButton, "Stop restarted run");
+    Assert(cts2.IsCancellationRequested && hooks.LastInterrupt?.Reason == InterruptReason.StopButton,
+        "An immediate stop after restart must cancel the new run");
+    hooks.TriggerManualInterrupt(InterruptReason.GlobalHotkey, "Duplicate");
+    Assert(hooks.LastInterrupt?.Reason == InterruptReason.StopButton, "Duplicate stop replaced the first reason");
     hooks.NotifySyntheticCursorPosition(500, 300);
     hooks.NotifySyntheticInput(160);
     hooks.EndGuarding();
+});
+
+await RunAsync("Reliability.StopStalledInference", async () =>
+{
+    const string address = "http://127.0.0.1:18807/";
+    using var listener = new HttpListener();
+    listener.Prefixes.Add(address);
+    listener.Start();
+    using var provider = new RemoteProviderClient();
+    var config = new ProviderConfig(
+        Id: "stop-test", Name: "Stop test", EndpointType: ProviderEndpointType.OpenAiChatCompletions,
+        EndpointUrl: address + "v1/chat/completions", Model: "fixture", Enabled: true,
+        SupportsVision: false, SupportsTools: false, ContextLimit: 4096,
+        DefaultThinking: ThinkingLevel.Off, ProtectedApiKey: "");
+    using var hooks = new InputInterruptHooks();
+    using var run = new CancellationTokenSource();
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    hooks.BeginGuarding(run, guardMouseMoveAndClicks: false);
+    var firstToken = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var streaming = provider.StreamChatAsync(config, "", config.Model, null, [("user", "Hello", null, null)],
+        [], false, 64, 0, ThinkingLevel.Off, (_, text) => firstToken.TrySetResult(text), () => { }, run.Token);
+    var context = await listener.GetContextAsync().WaitAsync(deadline.Token);
+    await context.Request.InputStream.CopyToAsync(Stream.Null, deadline.Token);
+    using var response = context.Response;
+    response.ContentType = "text/event-stream";
+    response.SendChunked = true;
+    await response.OutputStream.WriteAsync("data: {\"choices\":[{\"delta\":{\"content\":\"ready\"}}]}\n\n"u8.ToArray(), deadline.Token);
+    await response.OutputStream.FlushAsync(deadline.Token);
+    Assert(await firstToken.Task.WaitAsync(deadline.Token) == "ready", "Expected one token before Stop");
+
+    // Leave the response open so only cancellation can finish the pending read.
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    hooks.TriggerManualInterrupt(InterruptReason.StopButton, "Stop stalled inference");
+    try
+    {
+        await streaming.WaitAsync(TimeSpan.FromSeconds(2));
+        throw new InvalidOperationException("A stopped stream returned a partial model response");
+    }
+    catch (OperationCanceledException) when (run.IsCancellationRequested && streaming.IsCanceled)
+    {
+        Console.WriteLine($"Stop to cancelled HTTP stream: {timer.Elapsed.TotalMilliseconds:F3} ms");
+    }
 });
 
 // Transient HTTP retry & honest non-user timeout reporting (must NEVER say "Stopped by user")
