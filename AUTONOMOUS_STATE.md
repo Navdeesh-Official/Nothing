@@ -17,3 +17,9 @@
 - Windows also rejected clearing affinity on a visible layered window. Retry with the HUD briefly hidden and restore it without activation.
 - Release passed 124/124 including native readback after disabling and re-enabling protection on the same live HUD.
 - Profile visual signatures next. The live stream currently allocates a full client bitmap for a 384-byte sample.
+
+## Cycle 3
+
+- Sample the DXGI buffer under its lock. Clean Release passed 126/126 including a custom grid comparison and 500 live samples (6.5 µs median, 10.2 µs p95, 320000 bytes allocated).
+- Separate static 786×586 DXGI comparison after 20 warmups, 500 signatures matching full-frame pixels. GDI 22, handles 425, working set 92–93 MiB after optimization. CSV signature columns refer to this comparison.
+- Next measure changing content, mixed DPI and live OCR. Inference, VRAM and COM reference counts remain unverified on this host.

@@ -407,15 +407,23 @@ internal sealed class ScreenCaptureEngine : IDisposable
     public CapturedFrame? CaptureScreenRect(ScreenRect target, nint hintHwnd = 0)
     {
         if (_disposed || target.IsEmpty || target.Width < 4 || target.Height < 4) return null;
+        return TryReadDxgi(target, hintHwnd, SliceMonitorFrame) ?? CaptureBitBlt(target);
+    }
 
-        foreach (nint overlay in UnprotectedOverlays.Keys)
+    // A crop borrows the monitor buffer only while the capture lock is held.
+    private readonly record struct MonitorCrop(byte[] Pixels, int Stride, int Offset, ScreenRect Bounds, string Backend);
+
+    private T? TryReadDxgi<T>(ScreenRect target, nint hintHwnd, Func<MonitorCrop, T> read) where T : class
+    {
+        foreach (var overlay in UnprotectedOverlays)
         {
-            if (!IsWindow(overlay)) UnprotectedOverlays.TryRemove(overlay, out _);
-            else if (IsWindowVisible(overlay)) return CaptureBitBlt(target);
+            if (!IsWindow(overlay.Key)) UnprotectedOverlays.TryRemove(overlay.Key, out _);
+            else if (IsWindowVisible(overlay.Key)) return null;
         }
 
         lock (_lock)
         {
+            if (_disposed) return null;
             _lastCaptureTick = Environment.TickCount64;
             EnsureIdleTimerLocked();
             if (!_dxgiDisabled)
@@ -423,11 +431,11 @@ internal sealed class ScreenCaptureEngine : IDisposable
                 nint mon = hintHwnd != 0
                     ? MonitorFromWindow(hintHwnd, 2 /* MONITOR_DEFAULTTONEAREST */)
                     : MonitorFromRect(new RECT { Left = target.X, Top = target.Y, Right = target.Right, Bottom = target.Bottom }, 2);
-                CapturedFrame? dxgi = TryCaptureDxgi(mon, target);
-                if (dxgi is not null) return dxgi;
+                var crop = TryCaptureDxgi(mon, target);
+                if (crop.HasValue) return read(crop.Value);
             }
         }
-        return CaptureBitBlt(target);
+        return null;
     }
 
     private void EnsureIdleTimerLocked()
@@ -447,7 +455,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
         }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(2));
     }
 
-    private CapturedFrame? TryCaptureDxgi(nint monitor, ScreenRect target)
+    private MonitorCrop? TryCaptureDxgi(nint monitor, ScreenRect target)
     {
         if (_duplication == 0 || _duplMonitor != monitor)
         {
@@ -459,13 +467,8 @@ internal sealed class ScreenCaptureEngine : IDisposable
         // BitBlt can capture the full virtual desktop when a crop crosses outputs.
         if (!_outputBounds.Contains(target.X, target.Y) ||
             !_outputBounds.Contains(target.Right - 1, target.Bottom - 1)) return null;
-        int cx0 = Math.Clamp(target.X - _outputBounds.X, 0, Math.Max(0, _outputBounds.Width - 1));
-        int cy0 = Math.Clamp(target.Y - _outputBounds.Y, 0, Math.Max(0, _outputBounds.Height - 1));
-        int cx1 = Math.Clamp(target.Right - _outputBounds.X, cx0 + 1, _outputBounds.Width);
-        int cy1 = Math.Clamp(target.Bottom - _outputBounds.Y, cy0 + 1, _outputBounds.Height);
-        int cropW = cx1 - cx0;
-        int cropH = cy1 - cy0;
-        if (cropW < 4 || cropH < 4) return null;
+        int stride = _outputBounds.Width * 4;
+        int offset = (target.Y - _outputBounds.Y) * stride + (target.X - _outputBounds.X) * 4;
 
         var info = new DXGI_OUTDUPL_FRAME_INFO();
         nint resPtr = 0;
@@ -477,8 +480,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
             _lastMonitorW == _outputBounds.Width && _lastMonitorH == _outputBounds.Height)
         {
             // Screen did not change since last DXGI frame — reuse cached monitor buffer in ~0.2 ms!
-            return SliceMonitorFrame(_lastMonitorBgra, _lastMonitorW, cx0, cy0, cropW, cropH,
-                new ScreenRect(_outputBounds.X + cx0, _outputBounds.Y + cy0, cropW, cropH), "DXGI-cached");
+            return new MonitorCrop(_lastMonitorBgra, stride, offset, target, "DXGI-cached");
         }
 
         if (hr == DXGI_ERROR_ACCESS_LOST)
@@ -498,8 +500,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
             ReleaseFrame(_duplication);
             if (_lastMonitorBgra is not null && _lastMonitorW == _outputBounds.Width && _lastMonitorH == _outputBounds.Height)
             {
-                return SliceMonitorFrame(_lastMonitorBgra, _lastMonitorW, cx0, cy0, cropW, cropH,
-                    new ScreenRect(_outputBounds.X + cx0, _outputBounds.Y + cy0, cropW, cropH), "DXGI-cached");
+                return new MonitorCrop(_lastMonitorBgra, stride, offset, target, "DXGI-cached");
             }
             return null;
         }
@@ -544,8 +545,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
                 Unmap(_d3dContext, _stagingTex, 0);
             }
 
-            return SliceMonitorFrame(_lastMonitorBgra, _lastMonitorW, cx0, cy0, cropW, cropH,
-                new ScreenRect(_outputBounds.X + cx0, _outputBounds.Y + cy0, cropW, cropH), "DXGI");
+            return new MonitorCrop(_lastMonitorBgra, stride, offset, target, "DXGI");
         }
         finally
         {
@@ -555,17 +555,15 @@ internal sealed class ScreenCaptureEngine : IDisposable
         }
     }
 
-    private static CapturedFrame SliceMonitorFrame(byte[] monBgra, int monW, int cx0, int cy0, int cropW, int cropH,
-        ScreenRect actualBounds, string backend)
+    private static CapturedFrame SliceMonitorFrame(MonitorCrop crop)
     {
-        int dstStride = cropW * 4;
-        int srcStride = monW * 4;
-        var dst = new byte[dstStride * cropH];
-        for (int y = 0; y < cropH; y++)
-            Buffer.BlockCopy(monBgra, (cy0 + y) * srcStride + cx0 * 4, dst, y * dstStride, dstStride);
-        // Ensure opaque alpha for OCR / PNG consistency.
-        ulong hash = ComputeDHash(dst, cropW, cropH, dstStride);
-        return new CapturedFrame(dst, cropW, cropH, dstStride, actualBounds, hash, backend);
+        var bounds = crop.Bounds;
+        int dstStride = bounds.Width * 4;
+        var dst = new byte[dstStride * bounds.Height];
+        for (int y = 0; y < bounds.Height; y++)
+            Buffer.BlockCopy(crop.Pixels, crop.Offset + y * crop.Stride, dst, y * dstStride, dstStride);
+        ulong hash = ComputeDHash(dst, bounds.Width, bounds.Height, dstStride);
+        return new CapturedFrame(dst, bounds.Width, bounds.Height, dstStride, bounds, hash, crop.Backend);
     }
 
     private bool InitDxgiForMonitor(nint targetMonitor)
@@ -746,13 +744,20 @@ internal sealed class ScreenCaptureEngine : IDisposable
     /// </summary>
     public byte[]? CaptureVisualSignature(nint hwnd, int gridW = 24, int gridH = 16)
     {
-        CapturedFrame? frame = CaptureWindow(hwnd, clientAreaOnly: true);
+        if (_disposed || hwnd == 0 || !ElementRefTable.IsWindowAlive(hwnd) || gridW <= 0 || gridH <= 0) return null;
+        var bounds = GetClientScreenBounds(hwnd);
+        if (bounds.Width < Math.Max(16, gridW) || bounds.Height < Math.Max(16, gridH)) return null;
+        var signature = TryReadDxgi(bounds, hwnd, crop => BuildVisualSignature(
+            crop.Pixels.AsSpan(crop.Offset), bounds.Width, bounds.Height, crop.Stride, gridW, gridH));
+        if (signature is not null) return signature;
+
+        CapturedFrame? frame = CaptureBitBlt(bounds);
         if (frame is null || frame.Width < gridW || frame.Height < gridH || frame.BgraPixels.Length == 0)
             return null;
         return BuildVisualSignature(frame.BgraPixels, frame.Width, frame.Height, frame.Stride, gridW, gridH);
     }
 
-    public static byte[] BuildVisualSignature(byte[] bgra, int width, int height, int stride, int gridW = 24, int gridH = 16)
+    public static byte[] BuildVisualSignature(ReadOnlySpan<byte> bgra, int width, int height, int stride, int gridW = 24, int gridH = 16)
     {
         var sig = new byte[gridW * gridH];
         for (int gy = 0; gy < gridH; gy++)

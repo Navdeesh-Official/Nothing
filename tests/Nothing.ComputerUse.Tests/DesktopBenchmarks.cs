@@ -78,6 +78,35 @@ internal static class DesktopBenchmarks
             Check("RejectMismatch", () => uia.VerifyValue(Find("City").Uia3Handle!, "Paris") == false);
             Check("ClientCapture", () => capture.CaptureWindow(hwnd) is { } frame &&
                 frame.ScreenBounds == ScreenCaptureEngine.GetClientScreenBounds(hwnd));
+            Check("VisualSignature", () =>
+            {
+                const int columns = 31, rows = 17;
+                var frame = capture.CaptureWindow(hwnd);
+                if (frame is null) return false;
+                var expected = ScreenCaptureEngine.BuildVisualSignature(
+                    frame.BgraPixels, frame.Width, frame.Height, frame.Stride, columns, rows);
+                var actual = capture.CaptureVisualSignature(hwnd, columns, rows);
+                // Allow a blinking caret between the two captures.
+                return actual?.Length == expected.Length &&
+                    ScreenCaptureEngine.ComputeVisualDiffFraction(expected, actual, 1) < 0.01;
+            });
+            Check("VisualSignature500", () =>
+            {
+                var samples = new double[500];
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int index = 0; index < samples.Length; index++)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    var signature = capture.CaptureVisualSignature(hwnd);
+                    samples[index] = Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                    if (signature is not { Length: 384 }) return false;
+                }
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Array.Sort(samples);
+                Console.WriteLine(FormattableString.Invariant(
+                    $"500 visual signatures p50={samples[249]:F1} us p95={samples[474]:F1} us allocated={allocated} bytes"));
+                return true;
+            });
             Check("TargetCrop", () => capture.CaptureScreenRect(Find("Apply").Bounds, hwnd) is { Width: > 0, Height: > 0 });
             Check("MovedControl", () =>
             {

@@ -1,4 +1,5 @@
-cycle,base,change,build_errors,build_warnings,passed,failed,wpf_passed,edge_passed,peak_test_mib,missing_apps_ms
-0,0795895,baseline,0,0,122,2,16,11,322,4901.62
-1,0795895,layered overlay and Edge cleanup,0,0,124,0,16,11,325,2101.17
-2,c343cd4,live HUD toggling,0,0,124,0,16,11,328,2114.09
+cycle,base,change,build_errors,build_warnings,passed,failed,wpf_passed,edge_passed,peak_test_mib,missing_apps_ms,signature_p50_us,signature_p95_us,signature_500_allocated_bytes
+0,0795895,baseline,0,0,122,2,16,11,322,4901.62,,,
+1,0795895,layered overlay and Edge cleanup,0,0,124,0,16,11,325,2101.17,,,
+2,c343cd4,live HUD toggling,0,0,124,0,16,11,328,2114.09,218.1,1145.1,921758768
+3,e857292,direct DXGI signatures,0,0,126,0,18,11,333,2180.93,6.7,10.3,344784
