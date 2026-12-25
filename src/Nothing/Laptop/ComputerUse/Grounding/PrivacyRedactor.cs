@@ -11,6 +11,9 @@ internal static partial class PrivacyRedactor
         if (isPassword) return true;
         string combined = $"{name} {automationId} {className}";
         if (string.IsNullOrWhiteSpace(combined)) return false;
+        // UIA identifiers often use names like txtApiKeyInput or account_access_token.
+        if (role is "edit" or "combobox" or "textbox" or "searchbox")
+            combined = IdentifierBoundary().Replace(combined.Replace('_', ' '), " ");
         return SensitiveFieldPattern().IsMatch(combined) &&
                (role is null || !NonInputSafeRole().IsMatch(role) || StrongSecretField().IsMatch(combined));
     }
@@ -33,7 +36,7 @@ internal static partial class PrivacyRedactor
     public static string? RedactElementValue(string? value, bool isPassword, bool fieldSensitive)
     {
         if (isPassword || fieldSensitive)
-            return string.IsNullOrEmpty(value) ? Mask : Mask;
+            return Mask;
         return value is null ? null : RedactSecrets(value);
     }
 
@@ -73,19 +76,22 @@ internal static partial class PrivacyRedactor
     }
 
     [GeneratedRegex(@"\b(password|passwd|pwd|passcode|passphrase|pin\b|cvv|cvc|csc|security\s*code|otp|one[- ]time|2fa|mfa|totp|secret|api[-_\s]?key|access[-_\s]?token|auth[-_\s]?token|private[-_\s]?key|seed\s*phrase|recovery\s*phrase|ssn|social\s*security|routing\s*number|account\s*number|card\s*number|credit\s*card|debit\s*card|iban|swift)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex SensitiveFieldPattern();
+    internal static partial Regex SensitiveFieldPattern();
+
+    [GeneratedRegex(@"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")]
+    internal static partial Regex IdentifierBoundary();
 
     [GeneratedRegex(@"\b(password|passwd|passphrase|cvv|cvc|otp|totp|api[-_\s]?key|private[-_\s]?key|seed\s*phrase|recovery\s*phrase)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StrongSecretField();
 
-    [GeneratedRegex(@"^(button|hyperlink|link|tab|tabitem|menuitem|heading|text)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(button|hyperlink|link|tab|tabitem|menuitem|heading|text|document)$", RegexOptions.IgnoreCase)]
     private static partial Regex NonInputSafeRole();
 
     [GeneratedRegex(@"^(keepass|keepassxc|1password|bitwarden|lastpass|dashlane|enpass|roboform|protonpass|nordpass|credentialuibroker|consent)$", RegexOptions.IgnoreCase)]
     private static partial Regex PasswordManagerProcess();
 
     [GeneratedRegex(@"(1password|bitwarden|lastpass|dashlane|keepass|proton\s*pass|password\s*manager|passwords\.google\.com|chrome://password|edge://settings/passwords|windows\s*security)", RegexOptions.IgnoreCase)]
-    private static partial Regex SensitiveWindowPattern();
+    internal static partial Regex SensitiveWindowPattern();
 
     [GeneratedRegex(@"(checkout|payment|billing|paypal|stripe\.com/pay|chase\.com|bankofamerica|wellsfargo|citibank|hdfcbank|icicibank|sbi\.co\.in|netbanking|online\s*banking|razorpay|paytm|venmo|wise\.com/send|coinbase|metamask|ledger)", RegexOptions.IgnoreCase)]
     private static partial Regex BankingOrCheckoutPattern();

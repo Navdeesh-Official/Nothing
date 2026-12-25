@@ -57,6 +57,9 @@ void Assert(bool cond, string msg)
     if (!cond) throw new InvalidOperationException(msg);
 }
 
+if (args.Contains("--ocr"))
+    Run("Desktop.OcrCache", DesktopBenchmarks.CheckOcrCache);
+
 // 1. Test 1: ExtractOpeningAppAlias handles OS qualifiers
 Run("Test1.ExtractOpeningAppAlias", () =>
 {
@@ -1987,6 +1990,16 @@ Run("SkillCompiler.CompilePersistReplayAndDemote", () =>
         Assert(!macros.HasSteps && macros.MacroCount == 0, "Clear must wipe in-task macros completely");
     }
     finally { try { Directory.Delete(dir, true); } catch { } }
+});
+
+Run("Privacy.DocumentTitles", () =>
+{
+    Assert(!PrivacyRedactor.IsSensitiveField("The Secret Garden", "", "document", "", false),
+        "An ordinary document title must remain readable");
+    Assert(PrivacyRedactor.IsSensitiveField("Private key", "", "document", "", false),
+        "Strong secret labels must remain protected");
+    Assert(PrivacyRedactor.IsSensitiveField("Secret", "", "edit", "", false),
+        "Editable secret fields must remain protected");
 });
 
 // False-stop & interrupt-hardening regression tests

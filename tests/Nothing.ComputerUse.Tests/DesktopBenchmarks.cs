@@ -29,6 +29,7 @@ internal static class DesktopBenchmarks
                 Add(new Controls.PasswordBox { Password = "FixtureOnly42" }, "Password");
                 Add(new Controls.CheckBox { Content = "Enable" }, "Enable");
                 Add(new Controls.Button { Content = "Apply" }, "Apply");
+                Add(new Controls.TextBox { Text = "PrivateFixture84" }, "txtApiKeyInput");
                 var window = new Window { Title = "Nothing benchmark", Content = panel, Width = 480, Height = 320 };
                 window.Closed += (_, _) => Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
                 window.ContentRendered += (_, _) => ready.TrySetResult((window, new WindowInteropHelper(window).Handle));
@@ -55,6 +56,40 @@ internal static class DesktopBenchmarks
             Check("EditorDiscovery", () => Find("Editor").IsEnabled);
             Check("SecretMask", () => Find("Password").IsPassword &&
                 !Snapshot().Elements.Any(e => e.Name.Contains("FixtureOnly42") || e.Value?.Contains("FixtureOnly42") == true));
+            Check("SensitiveEdit", () =>
+            {
+                var snapshot = Snapshot();
+                var field = snapshot.Elements.Single(e => e.AutomationId == "txtApiKeyInput");
+                return field.IsRedacted && field.Value == PrivacyRedactor.Mask &&
+                    !snapshot.FormattedSkeleton.Contains("PrivateFixture84");
+            });
+            Check("SensitiveSummary", () =>
+            {
+                var summary = uia.ExtractFormFieldsSummary(hwnd);
+                return summary.Contains(PrivacyRedactor.Mask) && !summary.Contains("PrivateFixture84");
+            });
+            Check("SensitiveRetarget", () =>
+            {
+                var editor = window.Dispatcher.Invoke(() => (Controls.TextBox)((Controls.StackPanel)window.Content).Children[0]);
+                try
+                {
+                    window.Dispatcher.Invoke(() => editor.Text = "RetargetFixture");
+                    var before = Find("Editor");
+                    window.Dispatcher.Invoke(() => AutomationProperties.SetName(editor, "Access token"));
+                    return before.Value == "RetargetFixture" &&
+                        refs.TryResolveFresh(before.RefId, out var fresh, out _) &&
+                        fresh!.IsRedacted && fresh.Value == PrivacyRedactor.Mask &&
+                        uia.ReadActiveDocumentText(hwnd) is null;
+                }
+                finally
+                {
+                    window.Dispatcher.Invoke(() =>
+                    {
+                        editor.Clear();
+                        AutomationProperties.SetName(editor, "Editor");
+                    });
+                }
+            });
             Check("StableReferences", () => Find("Editor").RefId == Find("Editor").RefId);
             Check("FreshControl", () => refs.TryResolveFresh(Find("Apply").RefId, out var fresh, out _) && fresh!.IsEnabled);
             Check("PhysicalBounds", () => !Find("Apply").Bounds.IsEmpty);
@@ -127,6 +162,65 @@ internal static class DesktopBenchmarks
                 window.Dispatcher.Invoke(window.Close);
             thread.Join(3000);
         }
+    }
+
+    public static void CheckOcrCache()
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            var label = new Controls.TextBlock
+            {
+                FontSize = 36, Margin = new Thickness(40, 50, 0, 0), Text = "WINDOWS",
+                Foreground = System.Windows.Media.Brushes.Black
+            };
+            var window = new Window
+            {
+                Title = "OCR benchmark", Content = label, Width = 780, Height = 530,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen, WindowStyle = WindowStyle.None,
+                Background = System.Windows.Media.Brushes.White, Topmost = true
+            };
+            window.Loaded += async (_, _) =>
+            {
+                try
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    using var ocr = new OcrFallback(new ElementRefTable());
+                    if (!ocr.IsAvailable) throw new InvalidOperationException("Install the Windows OCR language pack.");
+                    var hwnd = new WindowInteropHelper(window).Handle;
+                    Task<SemanticElement[]> Read() => ocr.ExtractTextElementsAsync(hwnd, cancellation: timeout.Token);
+                    foreach (string expected in new[] { "WINDOWS", "CAPSULE" })
+                    {
+                        label.Text = expected;
+                        SemanticElement? match;
+                        do
+                        {
+                            await window.Dispatcher.InvokeAsync(label.UpdateLayout, DispatcherPriority.ContextIdle);
+                            match = (await Read()).FirstOrDefault(e => e.Name.Equals(expected, StringComparison.OrdinalIgnoreCase));
+                        } while (match is null);
+                        if (!(await Read()).Any(e => e.RefId == match.RefId && e.Name == match.Name))
+                            throw new InvalidOperationException("Unchanged OCR text lost its reference.");
+                    }
+                    window.Title = "Password Manager";
+                    var masked = await Read();
+                    if (masked.Length == 0 || masked.Any(e => !e.IsRedacted || e.Name != PrivacyRedactor.Mask))
+                        throw new InvalidOperationException("A sensitive title must invalidate cached text.");
+                    completion.TrySetResult();
+                }
+                catch (Exception error) { completion.TrySetException(error); }
+                finally
+                {
+                    window.Close();
+                    Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+                }
+            };
+            window.Show();
+            Dispatcher.Run();
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(12000)) throw new TimeoutException("OCR fixture timed out.");
+        completion.Task.GetAwaiter().GetResult();
     }
 
     public static void WriteReport(string path, List<(string Name, bool Success, double Ms)> results)
