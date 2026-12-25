@@ -292,11 +292,14 @@ internal static class DesktopBenchmarks
         file.WriteLine();
         file.WriteLine("| Suite | Passed | Failed |");
         file.WriteLine("|---|---:|---:|");
-        file.WriteLine("| Recovered v2.0.2 contracts on Server 2022 | 86 | 1 |");
         foreach (var group in results.GroupBy(r => r.Name.StartsWith("Desktop.") ? "Live WPF" :
             r.Name.StartsWith("Browser.") ? "Live Edge" :
             r.Name.StartsWith("Upgrade.") ? "New regressions" : "Original registrations"))
             file.WriteLine($"| {group.Key} | {group.Count(r => r.Success)} | {group.Count(r => !r.Success)} |");
+        int passed = results.Count(r => r.Success);
+        file.WriteLine($"| **Current total** | **{passed}** | **{results.Count - passed}** |");
+        file.WriteLine();
+        file.WriteLine("Historical baseline for the recovered v2.0.2 contracts on Server 2022 was 86 passed and 1 failed.");
         file.WriteLine();
         file.WriteLine("Each row measures one whole fixture, including setup inside the test. Model latency and cache use require a separate model run.");
         file.WriteLine();

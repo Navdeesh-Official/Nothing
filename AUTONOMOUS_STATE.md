@@ -57,3 +57,8 @@
 - A WPF dialog returned twice through UIA, once through the owner and once through its own tree. Discard owner controls intersecting a sensitive dialog before deferred reads. Mask whole-form and document reads while the dialog is visible.
 - Include deferred reads, formatting and retries in SnapshotMs. With --uia-endurance all 500 changed values matched one stable reference, median 49.19 ms and p95 60.29 ms. GDI held at 66, handles fell from 976 to 941, working set from 337 to 312 MiB and private memory from 216 to 195 MiB.
 - Release passed 139/139 on dad7cd6 plus these changes. The two privacy follow-up checks from 741f436 were exercised separately in cycle 8. Direct COM reference counts and GPU memory remain unmeasured.
+
+## Cycle 10
+
+- Move the historical 86/1 result outside the current scorecard table. Verified the totals against the individual rows in a combined build with the privacy follow-ups through 741f436.
+- Release passed 141/141. UIA p95 was 54.96 ms, GDI held at 68 and handles fell from 978 to 942. Manual stop p95 was 3.427 ms. Stalled HTTP stream cancellation took 3.195 ms.
