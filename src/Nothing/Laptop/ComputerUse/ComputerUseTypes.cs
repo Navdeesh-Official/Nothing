@@ -163,7 +163,8 @@ internal sealed record ComputerUseSettings(
     string VoiceLanguage = "en",
     string? PreferredLabelAnchor = null,
     string? CloudModel = null,
-    ThinkingLevel CloudThinkingLevel = ThinkingLevel.Off)
+    ThinkingLevel CloudThinkingLevel = ThinkingLevel.Off,
+    bool GuidedOnly = false)
 {
     public const string CloudMode = "cloud";
     public const string LocalMode = "local";

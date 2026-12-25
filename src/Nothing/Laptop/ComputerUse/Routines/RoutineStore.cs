@@ -4,7 +4,15 @@ using System.Text.RegularExpressions;
 
 namespace Nothing.ComputerUse;
 
-internal sealed partial class RoutineStore
+internal interface IWorkflowMemory
+{
+    RoutineDefinition? FindByNameOrAlias(string query);
+    RoutineDefinition[] ListAll();
+    void Save(RoutineDefinition routine);
+    bool Delete(string name);
+}
+
+internal sealed partial class RoutineStore : IWorkflowMemory
 {
     private readonly string _directory;
 
@@ -41,6 +49,14 @@ internal sealed partial class RoutineStore
             q.Contains(r.Name, StringComparison.OrdinalIgnoreCase));
     }
 
+    internal static bool CanReplay(ComputerUseAction action, SemanticElement? element)
+    {
+        if (element is { IsPassword: true } or { IsRedacted: true }) return false;
+        string?[] fields = [action.Text, action.Arg, action.Arg2, action.Url, action.Target, action.Query, action.Selector];
+        return fields.All(value => value is null ||
+            (!value.Contains(PrivacyRedactor.Mask) && PrivacyRedactor.RedactSecrets(value) == value));
+    }
+
     public RoutineDefinition BuildFromTrace(string name, string description, string? targetProcess,
         IReadOnlyList<AgentStepRecord> trace, ElementRefTable refs, string[]? voiceAliases = null)
     {
@@ -52,6 +68,8 @@ internal sealed partial class RoutineStore
             if (a.Action == "see" && a.Op is not ("copy_region" or "lens")) continue;
             if (a.Action == "web" && a.Op is "forms" or "extract" or "extract_text") continue;
             SemanticElement? el = !string.IsNullOrWhiteSpace(a.Ref) ? refs.Get(a.Ref) : null;
+            if (!CanReplay(a, el))
+                throw new InvalidOperationException("Sensitive steps cannot be saved as a routine.");
             ScreenRect? relBounds = null;
             if (el is { Bounds.IsEmpty: false } && el.Hwnd != 0 && ElementRefTable.IsWindowAlive(el.Hwnd))
             {
@@ -80,8 +98,8 @@ internal sealed partial class RoutineStore
         }
 
         return new RoutineDefinition(
-            Name: name.Trim(),
-            Description: description.Trim(),
+            Name: PrivacyRedactor.RedactSecrets(name.Trim()),
+            Description: PrivacyRedactor.RedactSecrets(description.Trim()),
             TargetProcess: targetProcess,
             CreatedUtc: DateTimeOffset.UtcNow,
             LastRunUtc: null,
@@ -102,8 +120,19 @@ internal sealed partial class RoutineStore
         Directory.CreateDirectory(_directory);
         string slug = SafeSlug(routine.Name);
         string path = Path.Combine(_directory, slug + ".json");
-        File.WriteAllText(path, JsonSerializer.Serialize(routine, ComputerUseJson.Options), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(_directory, slug + ".yaml"), ExportYaml(routine), new UTF8Encoding(false));
+        WriteAtomic(Path.ChangeExtension(path, ".yaml"), ExportYaml(routine));
+        WriteAtomic(path, JsonSerializer.Serialize(routine, ComputerUseJson.Options));
+    }
+
+    private static void WriteAtomic(string path, string content)
+    {
+        string stage = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(stage, content, new UTF8Encoding(false));
+            File.Move(stage, path, overwrite: true);
+        }
+        finally { File.Delete(stage); }
     }
 
     public bool Delete(string name)

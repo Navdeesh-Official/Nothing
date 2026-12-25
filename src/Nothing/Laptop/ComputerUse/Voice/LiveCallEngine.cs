@@ -2138,7 +2138,8 @@ internal sealed class LiveCallSession : IDisposable
             }
 
             // Update live Hex-style caption & check safe speculative first step while user is still speaking!
-            _speculative.ObserveInterim(partial);
+            if (!s.GuidedOnly && !ReflexRouter.IsGuideOnlyNoClickGoal(partial))
+                _speculative.ObserveInterim(partial);
             if (s.ShowLiveText)
             {
                 _lastCaption = _earlyStepBadge is not null

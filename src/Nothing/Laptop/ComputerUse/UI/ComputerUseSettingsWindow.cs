@@ -15,6 +15,7 @@ internal sealed class ComputerUseSettingsWindow : Window
     private readonly ComboBox _whisperCombo;
     private readonly ComboBox _callVoiceCombo;
     private readonly ComboBox _micCombo;
+    private readonly CheckBox _guidedOnlyCheck;
     private readonly CheckBox _askBeforeRiskyCheck;
     private readonly CheckBox _bargeInCheck;
     private readonly CheckBox _showLiveTextCheck;
@@ -380,6 +381,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             _showLiveTextCheck,
             _bargeInCheck));
 
+        _guidedOnlyCheck = MakeCheck("Guide only — show steps without controlling the mouse or keyboard", "NothingCuGuideOnly");
         _askBeforeRiskyCheck = MakeCheck("Ask before risky actions (payments, deletes, shell commands)", "NothingCuAskBeforeRisky");
         _continuousVoiceCheck = MakeCheck("Hands-free voice (keep listening after each turn)", "NothingCuContinuousVoice");
         _voiceReplyCheck = MakeCheck("Speak replies aloud (off = Skydive on-screen labels only)", "NothingCuVoiceReply");
@@ -403,6 +405,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         AutomationProperties.SetAutomationId(_labelAnchorCombo, "NothingCuLabelPosition");
 
         general.Children.Add(SectionCard("Safety & behavior",
+            _guidedOnlyCheck,
             _askBeforeRiskyCheck,
             _continuousVoiceCheck,
             _voiceReplyCheck,
@@ -984,6 +987,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         SelectOption(_micCombo, s.AudioDeviceName);
         _showLiveTextCheck.IsChecked = s.ShowLiveText;
         _bargeInCheck.IsChecked = s.LiveCallBargeIn;
+        _guidedOnlyCheck.IsChecked = s.GuidedOnly;
         _askBeforeRiskyCheck.IsChecked = !s.FullAccess;
         _continuousVoiceCheck.IsChecked = s.ContinuousVoice;
         _voiceReplyCheck.IsChecked = s.EnableVoiceReply;
@@ -1028,6 +1032,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             ShowLiveText = _showLiveTextCheck.IsChecked == true,
             AudioDeviceName = (_micCombo.SelectedItem as Option<string?>)?.Value,
             MaxSteps = maxSteps,
+            GuidedOnly = _guidedOnlyCheck.IsChecked == true,
             FullAccess = _askBeforeRiskyCheck.IsChecked != true,
             AutoOcrFallback = _ocrCheck.IsChecked == true,
             PreferCdp = _cdpCheck.IsChecked == true,

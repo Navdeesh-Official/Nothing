@@ -400,6 +400,18 @@ internal sealed class ComputerUseAgent
             nint paintHwnd = OsFastPath.FindWindow("mspaint");
             if (paintHwnd != 0) activeHwnd = paintHwnd;
         }
+        if (settings.GuidedOnly || ReflexRouter.IsGuideOnlyNoClickGoal(goalLower))
+        {
+            if (_onStartWalkthrough is null || activeHwnd == 0)
+                return new(false, "Open a window to start guidance.", [], Goal: goal);
+            var steps = await BuildGuidePlanAsync(model, cpuOnly, qwenReasoning, activeHwnd,
+                goal, settings, onStatus, cancellation).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+            if (steps.Length == 0)
+                return new(false, "No visible guide target found. Show the relevant controls.", [], Goal: goal);
+            _onStartWalkthrough(steps, activeHwnd);
+            return new(true, steps[0].Text ?? "Follow the highlighted steps.", [], Goal: goal, WalkthroughActive: true);
+        }
         _activeGoalLower = goalLower;
         string initialMacroProc = activeHwnd != 0 && ElementRefTable.IsWindowAlive(activeHwnd)
             ? UiaGroundingEngine.GetProcessName(activeHwnd) : "";

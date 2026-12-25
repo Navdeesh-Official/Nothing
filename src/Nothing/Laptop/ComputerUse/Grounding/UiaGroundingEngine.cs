@@ -1161,6 +1161,16 @@ internal sealed class UiaGroundingEngine : IDisposable
             return false;
         }, false, timeoutMs: 800);
 
+    public bool? VerifyValue(IUIAutomationElement handle, string expected) =>
+        RunOnMta<bool?>(() =>
+        {
+            if (handle.get_CurrentIsPassword(out int password) < 0 || password != 0 ||
+                handle.GetCurrentPattern(Uia3.UIA_ValuePatternId, out object? pattern) < 0 ||
+                pattern is not IUIAutomationValuePattern value || value.get_CurrentValue(out string actual) < 0)
+                return null;
+            return string.Equals(actual, expected, StringComparison.Ordinal);
+        }, null, timeoutMs: 250);
+
     public bool TrySetValue(IUIAutomationElement handle, string text, bool clearFirst) =>
         RunOnMta(() =>
         {

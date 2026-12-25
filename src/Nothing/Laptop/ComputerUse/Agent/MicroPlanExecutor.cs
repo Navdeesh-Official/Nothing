@@ -490,6 +490,21 @@ internal sealed class MicroPlanExecutor
             ToolExecutionResult exec = await _executeAction(
                 action, currentSnap, forceHardware, ctx.OnAnnotate, cancellation,
                 ctx.VocaelaGrounder, ctx.CpuOnly, ctx.ActiveModel, ctx.OnStatus).ConfigureAwait(false);
+            if (exec.Succeeded && action.Action == "interact" && action.Op == "fill" &&
+                action.ClearFirst && !action.PressEnter && action.Text is { } expected &&
+                targetEl is { IsPassword: false, IsRedacted: false, Uia3Handle: { } field })
+            {
+                bool? matches = _uia.VerifyValue(field, expected);
+                if (matches == false)
+                {
+                    await _uia.WaitForSettleAsync(60, 40, 200, cancellation).ConfigureAwait(false);
+                    matches = _uia.VerifyValue(field, expected);
+                }
+                if (matches == false)
+                    exec = new(false, "Field did not retain the requested value. Re-read the form.");
+                else if (matches == true)
+                    exec = exec with { Message = exec.Message + " Value verified." };
+            }
             string titleAfterExec = activeHwnd != 0 ? UiaGroundingEngine.GetWindowTitle(activeHwnd) : titleBeforeExec;
             _onStepTransition?.Invoke(action, targetEl, titleBeforeExec, urlBeforeExec, exec.Succeeded, titleAfterExec, currentSnap.CdpUrl);
 
