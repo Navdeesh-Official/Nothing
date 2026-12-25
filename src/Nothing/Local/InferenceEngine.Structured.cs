@@ -6,7 +6,51 @@ using System.Text.Json;
 
 namespace Nothing;
 
-internal sealed partial class InferenceEngine
+internal interface IInferenceBackend
+{
+    Nothing.ComputerUse.InferenceTimings? LastTimings { get; }
+
+    Task<string> CompleteStructuredAsync(
+        ModelSlot model,
+        string systemInstruction,
+        string userPrompt,
+        JsonElement? jsonSchema,
+        bool cpuOnly,
+        int maxTokens,
+        double temperature,
+        Action<EngineStatus> status,
+        CancellationToken cancellation,
+        byte[]? optionalImagePng = null,
+        InferSsdReasoning qwenReasoning = InferSsdReasoning.Off,
+        bool allowThinking = false);
+
+    Task<string> CompleteMultiTurnStructuredAsync(
+        ModelSlot model,
+        IReadOnlyList<(string Role, object Content)> messages,
+        JsonElement? jsonSchema,
+        bool cpuOnly,
+        int maxTokens,
+        double temperature,
+        Action<EngineStatus> status,
+        CancellationToken cancellation,
+        bool hasImage = false,
+        InferSsdReasoning qwenReasoning = InferSsdReasoning.Off,
+        bool allowThinking = false,
+        int slotId = 0,
+        ThinkingLevel? thinkingOverride = null);
+
+    Task<string> CompleteQuickTextAsync(
+        ModelSlot model,
+        string systemInstruction,
+        string userPrompt,
+        bool cpuOnly,
+        int maxTokens,
+        double temperature,
+        Action<EngineStatus> status,
+        CancellationToken cancellation);
+}
+
+internal sealed partial class InferenceEngine : IInferenceBackend
 {
     public Nothing.ComputerUse.InferenceTimings? LastTimings { get; private set; }
     public bool HasActiveMainSession => _current is { Process.HasExited: false };
@@ -130,7 +174,7 @@ internal sealed partial class InferenceEngine
                 body["response_format"] = new
                 {
                     type = "json_schema",
-                    json_schema = new { name = "computer_use_action", strict = false, schema = jsonSchema.Value },
+                    json_schema = new { name = "computer_use_action", strict = true, schema = jsonSchema.Value },
                 };
             }
 
@@ -139,20 +183,17 @@ internal sealed partial class InferenceEngine
 
             try
             {
-                HttpResponseMessage response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode && jsonSchema.HasValue && body.ContainsKey("response_format"))
+                HttpResponseMessage response;
+                try
                 {
-                    response.Dispose();
-                    body["response_format"] = new { type = "json_object" };
                     response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        response.Dispose();
-                        body.Remove("response_format");
-                        response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                    }
                 }
-
+                catch (HttpRequestException) when (session.Process.HasExited && !timeout.IsCancellationRequested)
+                {
+                    Reset();
+                    session = await EnsureSession(model, context, cpuOnly, status, timeout.Token).ConfigureAwait(false);
+                    response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
+                }
                 using (response)
                 {
                     if (!response.IsSuccessStatusCode)

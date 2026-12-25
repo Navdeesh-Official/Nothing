@@ -11,13 +11,17 @@
 - **Optional (for offline webcam hand-shape fallback in RPS):**
   - Python `opencv-python` and `numpy` (`pip install opencv-python numpy`)
 
+## Portable Windows x64 releases
+
+With the full build prerequisites installed, run `python tools/release.py v2.1.0` from the repository root. The tag must match the project version. The script stages a clean app, writes slim and full ZIPs into `dist/v2.1.0`, verifies archive integrity and generates SHA256SUMS.txt. Both packages omit user data and model weights.
+
 ## Quick Build & Run Tests
 
 ```powershell
 git clone https://github.com/Navdeesh-Official/Nothing.git
 cd Nothing
 
-# Run the full Computer Use & desktop regression suite
+# Run the core regression harness
 dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.csproj -c Release
 
 # Publish self-contained Windows x64 desktop build
@@ -25,6 +29,20 @@ dotnet publish src/Nothing/Nothing.csproj -c Release -r win-x64 --self-contained
 ```
 
 *(For Windows ARM64, replace `-r win-x64` with `-r win-arm64`.)*
+
+## Desktop benchmarks
+
+Use an unlocked Windows desktop with Microsoft Edge installed. Quit Nothing from the notification area before rebuilding so the executable can be replaced.
+
+```powershell
+dotnet run --project tests/Nothing.ComputerUse.Tests -c Release -- --desktop --browser --scorecard scorecard.md
+```
+
+Use `--desktop` for the WPF fixture or `--browser` for a temporary Edge profile and local test page. The scorecard records elapsed time and pass or fail for each check. See [regression measurements](ARCHITECTURE.md#regression-measurements) for the Windows baseline and capture checks.
+
+Add `--ocr` on an English Windows desktop with the OCR language pack installed to check changing labels, stable references and privacy transitions with a single live OCR engine.
+
+Use `--uia-endurance` to run the WPF fixture with 30 warmups and 500 changing editor values. The harness verifies every value and reference, prints end-to-end snapshot p50 and p95, and samples process handles, GDI objects, working set and private memory.
 
 ## Full Desktop Installer Script (with Engines & Launcher)
 
@@ -62,8 +80,8 @@ Nothing/
 │   └── licenses/                # Third-party license notices
 ├── docs/                        # Guides & real screenshots (docs/assets/)
 └── .github/                     # Issue templates & PR template
+```
 
 ## Enabling GitHub Actions CI
 
 A ready-to-use Windows build & test workflow is included at [`docs/ci-build-and-test.yml`](ci-build-and-test.yml). Copy it to `.github/workflows/build-and-test.yml` to enable automated CI on every push and pull request.
-```

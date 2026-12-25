@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Windows.Interop;
 
 namespace Nothing.ComputerUse;
 
@@ -121,6 +122,9 @@ internal sealed class ScreenCaptureEngine : IDisposable
     private long _lastCaptureTick;
     private System.Threading.Timer? _idleReleaseTimer;
 
+    // SRCCOPY without CAPTUREBLT omits layered windows on compatible GDI desktops.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<nint, byte> UnprotectedOverlays = new();
+
     /// <summary>
     /// Masks visible sensitive top-level windows (password managers, CredentialUIBroker, consent, lock/auth screens)
     /// solid black before any frame leaves CaptureScreenRect (OCR, SoM, vision LLM, live stream, MCP).
@@ -134,8 +138,54 @@ internal sealed class ScreenCaptureEngine : IDisposable
     public static bool SetCaptureExcluded(nint hwnd, bool excluded)
     {
         if (hwnd == 0) return false;
-        try { return SetWindowDisplayAffinity(hwnd, excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE); }
+        try
+        {
+            uint requested = excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
+            bool applied = ApplyDisplayAffinity(hwnd, requested) &&
+                GetWindowDisplayAffinity(hwnd, out uint actual) && actual == requested;
+            if (excluded && !applied) UnprotectedOverlays[hwnd] = 0;
+            else UnprotectedOverlays.TryRemove(hwnd, out _);
+            return applied;
+        }
         catch { return false; }
+    }
+
+    private static bool ApplyDisplayAffinity(nint hwnd, uint requested)
+    {
+        if (SetWindowDisplayAffinity(hwnd, requested)) return true;
+
+        // Server 2022 can reject per-pixel layered windows with ERROR_NOT_ENOUGH_MEMORY.
+        // Only restyle hidden windows, including the HUD during a privacy setting change.
+        const int errorNotEnoughMemory = 8;
+        const int extendedStyle = -20;
+        const int layered = 0x00080000;
+        if (Marshal.GetLastPInvokeError() != errorNotEnoughMemory || IsWindowVisible(hwnd)) return false;
+
+        var source = HwndSource.FromHwnd(hwnd);
+        int style = GetWindowLongW(hwnd, extendedStyle);
+        if ((style & layered) == 0 || source is null || !source.CheckAccess()) return false;
+
+        // WPF normally forces WS_EX_LAYERED back on during WM_STYLECHANGING.
+        static nint AllowStyleChange(nint window, int message, nint index, nint data, ref bool handled)
+        {
+            const int wmStyleChanging = 0x007C;
+            if (message == wmStyleChanging && index == extendedStyle) handled = true;
+            return 0;
+        }
+
+        bool applied;
+        source.AddHook(AllowStyleChange);
+        try
+        {
+            if (SetWindowLongW(hwnd, extendedStyle, style & ~layered) == 0) return false;
+            applied = SetWindowDisplayAffinity(hwnd, requested);
+        }
+        finally
+        {
+            source.RemoveHook(AllowStyleChange);
+            SetWindowLongW(hwnd, extendedStyle, style);
+        }
+        return applied && GetWindowLongW(hwnd, extendedStyle) == style;
     }
 
     public static bool GetWindowDisplayAffinitySafe(nint hwnd, out uint affinity)
@@ -231,6 +281,16 @@ internal sealed class ScreenCaptureEngine : IDisposable
         try
         {
             using Bitmap full = frame.ToBitmap();
+            using (Graphics mask = Graphics.FromImage(full))
+            {
+                foreach (var element in elements.Where(e => e.IsPassword || e.IsRedacted))
+                {
+                    var bounds = element.Bounds;
+                    if (bounds.IsEmpty) return null;
+                    mask.FillRectangle(Brushes.Black, bounds.X - frame.ScreenBounds.X - 2,
+                        bounds.Y - frame.ScreenBounds.Y - 2, bounds.Width + 4, bounds.Height + 4);
+                }
+            }
             double scale = Math.Min(1.0, (double)maxDimension / Math.Max(full.Width, full.Height));
             int outW = Math.Max(1, (int)Math.Round(full.Width * scale));
             int outH = Math.Max(1, (int)Math.Round(full.Height * scale));
@@ -355,21 +415,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
     public CapturedFrame? CaptureScreenRect(ScreenRect target, nint hintHwnd = 0)
     {
         if (_disposed || target.IsEmpty || target.Width < 4 || target.Height < 4) return null;
-
-        CapturedFrame? raw = null;
-        lock (_lock)
-        {
-            _lastCaptureTick = Environment.TickCount64;
-            EnsureIdleTimerLocked();
-            if (!_dxgiDisabled)
-            {
-                nint mon = hintHwnd != 0
-                    ? MonitorFromWindow(hintHwnd, 2 /* MONITOR_DEFAULTTONEAREST */)
-                    : MonitorFromRect(new RECT { Left = target.X, Top = target.Y, Right = target.Right, Bottom = target.Bottom }, 2);
-                raw = TryCaptureDxgi(mon, target);
-            }
-        }
-        raw ??= CaptureBitBlt(target);
+        CapturedFrame? raw = TryReadDxgi(target, hintHwnd, SliceMonitorFrame) ?? CaptureBitBlt(target);
         if (raw is null) return null;
 
         if (!BlackoutSensitiveWindows)
@@ -505,6 +551,34 @@ internal sealed class ScreenCaptureEngine : IDisposable
         return rects.ToArray();
     }
 
+    // A crop borrows the monitor buffer only while the capture lock is held.
+    private readonly record struct MonitorCrop(byte[] Pixels, int Stride, int Offset, ScreenRect Bounds, string Backend);
+
+    private T? TryReadDxgi<T>(ScreenRect target, nint hintHwnd, Func<MonitorCrop, T> read) where T : class
+    {
+        foreach (var overlay in UnprotectedOverlays)
+        {
+            if (!IsWindow(overlay.Key)) UnprotectedOverlays.TryRemove(overlay.Key, out _);
+            else if (IsWindowVisible(overlay.Key)) return null;
+        }
+
+        lock (_lock)
+        {
+            if (_disposed) return null;
+            _lastCaptureTick = Environment.TickCount64;
+            EnsureIdleTimerLocked();
+            if (!_dxgiDisabled)
+            {
+                nint mon = hintHwnd != 0
+                    ? MonitorFromWindow(hintHwnd, 2 /* MONITOR_DEFAULTTONEAREST */)
+                    : MonitorFromRect(new RECT { Left = target.X, Top = target.Y, Right = target.Right, Bottom = target.Bottom }, 2);
+                var crop = TryCaptureDxgi(mon, target);
+                if (crop.HasValue) return read(crop.Value);
+            }
+        }
+        return null;
+    }
+
     private void EnsureIdleTimerLocked()
     {
         if (_disposed || _idleReleaseTimer is not null) return;
@@ -522,7 +596,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
         }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(2));
     }
 
-    private CapturedFrame? TryCaptureDxgi(nint monitor, ScreenRect target)
+    private MonitorCrop? TryCaptureDxgi(nint monitor, ScreenRect target)
     {
         if (_duplication == 0 || _duplMonitor != monitor)
         {
@@ -531,13 +605,11 @@ internal sealed class ScreenCaptureEngine : IDisposable
                 return null;
         }
 
-        int cx0 = Math.Clamp(target.X - _outputBounds.X, 0, Math.Max(0, _outputBounds.Width - 1));
-        int cy0 = Math.Clamp(target.Y - _outputBounds.Y, 0, Math.Max(0, _outputBounds.Height - 1));
-        int cx1 = Math.Clamp(target.Right - _outputBounds.X, cx0 + 1, _outputBounds.Width);
-        int cy1 = Math.Clamp(target.Bottom - _outputBounds.Y, cy0 + 1, _outputBounds.Height);
-        int cropW = cx1 - cx0;
-        int cropH = cy1 - cy0;
-        if (cropW < 4 || cropH < 4) return null;
+        // BitBlt can capture the full virtual desktop when a crop crosses outputs.
+        if (!_outputBounds.Contains(target.X, target.Y) ||
+            !_outputBounds.Contains(target.Right - 1, target.Bottom - 1)) return null;
+        int stride = _outputBounds.Width * 4;
+        int offset = (target.Y - _outputBounds.Y) * stride + (target.X - _outputBounds.X) * 4;
 
         var info = new DXGI_OUTDUPL_FRAME_INFO();
         nint resPtr = 0;
@@ -549,8 +621,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
             _lastMonitorW == _outputBounds.Width && _lastMonitorH == _outputBounds.Height)
         {
             // Screen did not change since last DXGI frame — reuse cached monitor buffer in ~0.2 ms!
-            return SliceMonitorFrame(_lastMonitorBgra, _lastMonitorW, cx0, cy0, cropW, cropH,
-                new ScreenRect(_outputBounds.X + cx0, _outputBounds.Y + cy0, cropW, cropH), "DXGI-cached");
+            return new MonitorCrop(_lastMonitorBgra, stride, offset, target, "DXGI-cached");
         }
 
         if (hr == DXGI_ERROR_ACCESS_LOST)
@@ -570,8 +641,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
             ReleaseFrame(_duplication);
             if (_lastMonitorBgra is not null && _lastMonitorW == _outputBounds.Width && _lastMonitorH == _outputBounds.Height)
             {
-                return SliceMonitorFrame(_lastMonitorBgra, _lastMonitorW, cx0, cy0, cropW, cropH,
-                    new ScreenRect(_outputBounds.X + cx0, _outputBounds.Y + cy0, cropW, cropH), "DXGI-cached");
+                return new MonitorCrop(_lastMonitorBgra, stride, offset, target, "DXGI-cached");
             }
             return null;
         }
@@ -616,8 +686,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
                 Unmap(_d3dContext, _stagingTex, 0);
             }
 
-            return SliceMonitorFrame(_lastMonitorBgra, _lastMonitorW, cx0, cy0, cropW, cropH,
-                new ScreenRect(_outputBounds.X + cx0, _outputBounds.Y + cy0, cropW, cropH), "DXGI");
+            return new MonitorCrop(_lastMonitorBgra, stride, offset, target, "DXGI");
         }
         finally
         {
@@ -627,17 +696,15 @@ internal sealed class ScreenCaptureEngine : IDisposable
         }
     }
 
-    private static CapturedFrame SliceMonitorFrame(byte[] monBgra, int monW, int cx0, int cy0, int cropW, int cropH,
-        ScreenRect actualBounds, string backend)
+    private static CapturedFrame SliceMonitorFrame(MonitorCrop crop)
     {
-        int dstStride = cropW * 4;
-        int srcStride = monW * 4;
-        var dst = new byte[dstStride * cropH];
-        for (int y = 0; y < cropH; y++)
-            Buffer.BlockCopy(monBgra, (cy0 + y) * srcStride + cx0 * 4, dst, y * dstStride, dstStride);
-        // Ensure opaque alpha for OCR / PNG consistency.
-        ulong hash = ComputeDHash(dst, cropW, cropH, dstStride);
-        return new CapturedFrame(dst, cropW, cropH, dstStride, actualBounds, hash, backend);
+        var bounds = crop.Bounds;
+        int dstStride = bounds.Width * 4;
+        var dst = new byte[dstStride * bounds.Height];
+        for (int y = 0; y < bounds.Height; y++)
+            Buffer.BlockCopy(crop.Pixels, crop.Offset + y * crop.Stride, dst, y * dstStride, dstStride);
+        ulong hash = ComputeDHash(dst, bounds.Width, bounds.Height, dstStride);
+        return new CapturedFrame(dst, bounds.Width, bounds.Height, dstStride, bounds, hash, crop.Backend);
     }
 
     private bool InitDxgiForMonitor(nint targetMonitor)
@@ -818,13 +885,20 @@ internal sealed class ScreenCaptureEngine : IDisposable
     /// </summary>
     public byte[]? CaptureVisualSignature(nint hwnd, int gridW = 24, int gridH = 16)
     {
-        CapturedFrame? frame = CaptureWindow(hwnd, clientAreaOnly: true);
+        if (_disposed || hwnd == 0 || !ElementRefTable.IsWindowAlive(hwnd) || gridW <= 0 || gridH <= 0) return null;
+        var bounds = GetClientScreenBounds(hwnd);
+        if (bounds.Width < Math.Max(16, gridW) || bounds.Height < Math.Max(16, gridH)) return null;
+        var signature = TryReadDxgi(bounds, hwnd, crop => BuildVisualSignature(
+            crop.Pixels.AsSpan(crop.Offset), bounds.Width, bounds.Height, crop.Stride, gridW, gridH));
+        if (signature is not null) return signature;
+
+        CapturedFrame? frame = CaptureBitBlt(bounds);
         if (frame is null || frame.Width < gridW || frame.Height < gridH || frame.BgraPixels.Length == 0)
             return null;
         return BuildVisualSignature(frame.BgraPixels, frame.Width, frame.Height, frame.Stride, gridW, gridH);
     }
 
-    public static byte[] BuildVisualSignature(byte[] bgra, int width, int height, int stride, int gridW = 24, int gridH = 16)
+    public static byte[] BuildVisualSignature(ReadOnlySpan<byte> bgra, int width, int height, int stride, int gridW = 24, int gridH = 16)
     {
         var sig = new byte[gridW * gridH];
         for (int gy = 0; gy < gridH; gy++)
@@ -982,13 +1056,16 @@ internal sealed class ScreenCaptureEngine : IDisposable
 
     [DllImport("dxgi.dll")] private static extern int CreateDXGIFactory1(ref Guid riid, out nint ppFactory);
     [DllImport("d3d11.dll")] private static extern int D3D11CreateDevice(nint pAdapter, int driverType, nint software, uint flags, nint featureLevels, uint numFeatureLevels, uint sdkVersion, out nint ppDevice, out int pFeatureLevel, out nint ppImmediateContext);
+    [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLongW(nint hwnd, int index, int value);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(nint hWnd);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsIconic(nint hWnd);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, uint dwAttribute, out int pvAttribute, int cbAttribute);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] private static extern int DwmGetWindowAttributeRect(nint hwnd, uint dwAttribute, out RECT pvAttribute, int cbAttribute);
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
+    [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowDisplayAffinity(nint hWnd, out uint pdwAffinity);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetClientRect(nint hWnd, out RECT lpRect);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ClientToScreen(nint hWnd, ref POINT lpPoint);

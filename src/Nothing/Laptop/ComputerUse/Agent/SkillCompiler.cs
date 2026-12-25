@@ -418,7 +418,7 @@ internal sealed partial class SkillCompiler
                 PressEnter: step.PressEnter);
 
             RiskAssessment risk = safety.EvaluateTier1(action, snap, resolvedRef is not null ? refs.Get(resolvedRef) : null, skill.Name);
-            if (risk.Tier == RiskTier.Blocked || (!fullAccess && risk.Tier == RiskTier.ConfirmRequired))
+            if (risk.Tier == RiskTier.Blocked || risk.NeedsApproval(fullAccess))
             {
                 sw.Stop();
                 RecordReplayOutcome(skill.Id, succeeded: false, sw.Elapsed.TotalMilliseconds, 0);
@@ -833,7 +833,7 @@ internal sealed partial class InTaskMacroMemory
                     ToNormY: st.ToNormY);
 
                 RiskAssessment risk = safety.EvaluateTier1(action, snap, resolvedRef is not null ? refs.Get(resolvedRef) : null, macro.Name);
-                if (risk.Tier == RiskTier.Blocked || (!fullAccess && risk.Tier == RiskTier.ConfirmRequired))
+                if (risk.Tier == RiskTier.Blocked || risk.NeedsApproval(fullAccess))
                     return new(false, $"Completed {completedReps}/{totalReps} runs of \"{macro.Name}\"; step {si + 1} paused for safety ({risk.Category}).", StateMayHaveChanged: true);
 
                 ToolExecutionResult res = await executeAction(action, snap, false, null, cancellation, null, false, null, onStatus).ConfigureAwait(false);

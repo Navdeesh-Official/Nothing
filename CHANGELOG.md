@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.2.0
+
+### Added
+- **Pixel-level sensitive-window blackout (`ScreenCaptureEngine`):** Automatically masks visible password managers, `CredentialUIBroker`, `consent`, lock screens, and authenticator/password URLs solid black (`BGRA 0,0,0,255`) across DPI-aware multi-monitor bounds before frames reach OCR, Set-of-Mark, local vision, cloud APIs, or MCP. Flags captures when ≥ 85% covered; toggle in Settings (default **ON**).
+- **Prompt-injection containment & deterministic escalation guard:** Wraps external UIA, CDP DOM, OCR, document, form, and tool output inside `<untrusted_data>` delimiters (neutralizing embedded closing tags), detects instruction-override/escalation phrases, and prevents untrusted on-screen text from bypassing user confirmation on shell, file-write, MCP, credential/banking, payment, delete, or send actions.
+- **Execution Posture (`Drive` / `Dry Run` / `Tutor (Read-Only)`):** First-class mode selector in Settings and the HUD Options menu. **Tutor** hard-blocks mutations at the actuator boundary (`SendInput` count stays `0`); **Dry Run** previews exact redacted actions without injecting clicks or keystrokes.
+- **Opt-in Computer Use MCP server (`/mcp/computer-use`):** Disabled by default on loopback `127.0.0.1:17870` with a separate DPAPI-encrypted bearer key, strict Origin/Host checks, blackout-filtered `capture_screen`, desktop control tools (`list_apps`, `get_app_state`, `annotate`, `click_ref`, `type_text`, `press_key`, `scroll`, `wait`, `undo_last`), unbypassable human-only local `Allow Once` Confirm gate, and one-click client config snippets for Claude Code, Codex, Cursor, Gemini CLI, and `opencode`.
+- **Multi-key pool rotation & `429` cooldown failover:** Remote providers now accept DPAPI-encrypted extra API key pools with SHA-256-indexed round-robin selection, exponential backoff on HTTP `429`/quota errors, and optional fallback model failover.
+- **Built-in `Doctor` diagnostics:** Added `Nothing.exe --doctor` CLI mode and a **Run Health Check** button in Settings checking OS/DPI, DXGI/BitBlt warm & cold latency, sensitive-window blackout, UIA3, Chrome/Edge CDP, OCR packs, mic/STT, TTS voices, `llama-server`/Vulkan, ChatGPT OAuth presence, and port `17870`.
+- **Background CDP helpers & non-cursor-hijacking mode:** Added `BackgroundMode` preference enforcing UIA patterns without moving the cursor or stealing focus, plus `ListBackgroundTabsAsync` / `OpenBackgroundTabAsync` on `BackgroundCdpJobRunner`.
+- **Optional Realtime WebSocket voice/vision adapter (`RealtimeVoiceClient`):** Built-in `ClientWebSocket` support for Gemini Live and OpenAI Realtime with diff-gated blackout-filtered frames and instant barge-in cancel, keeping local Parakeet/Whisper → LLM → Edge/OneCore as the default offline pipeline.
+- **Bilingual/Hinglish zero-LLM instant commands & anti-echo tuning:** Added configurable alias registration and Hinglish system commands (volume, mute, brightness, desktop, screenshot, lock, snap, tabs, scroll, edit, `<app> kholo`), plus adaptive TTS speaker-echo gating with a `320 ms` decay hangover.
+
+### Changed
+- Tightened static `ComputerUseSchema.ActSystemPrompt` to **< 3,600 chars** while keeping all merged `v2.1.1` helpers (`inspect_context`, `scroll_until`, `batch_fill_form`, `type_into_element`, `press_keys`, `finish_or_ask`) and `<untrusted_data>` containment rules.
+- Unified cleanly with all `v2.1.1` privacy, Stop-cancellation, DXGI layered-overlay, routine disambiguation, and desktop/browser benchmark improvements.
+
+## 2.1.1
+
+- Saved routines now require a unique name or voice alias. Say the name alone or use a command such as “Please run Mail report.” A partial match inside another request no longer starts a routine.
+- Live-call history masks recognized secret values before storing utterances or summarizing earlier requests.
+
+## 2.1.0
+
+- **Privacy** masks sensitive fields in Windows and browser snapshots, form summaries and owned dialogs. Browser fills recheck the page after focus.
+- **Stop** cancels a restarted run immediately, including pending inference reads.
+- **Screen capture** handles layered overlays on Windows Server 2022 and samples DXGI visual signatures directly. OCR refreshes when small labels or privacy settings change.
+
+- **Guide only** highlights steps while you control the desktop. Autonomous runs can pause and replan from the current screen.
+- **Computer Use** checks targets before clicking, verifies field edits and rejects ambiguous browser tabs. Form filling supports up to five fields per batch.
+- **Safety** requires individual approval for flagged high-impact actions. New profiles ask before unexpected window closes.
+- **Local inference** requests structured output and prompt caching. A local process failure triggers one retry.
+- **Desktop regression checks** cover WPF and Edge with an optional [Markdown scorecard](docs/BUILDING.md#desktop-benchmarks).
+
 ## 2.0.2 — Editable Model Dropdown, Submenus & UX Polish
 
 ### Fixed
@@ -19,8 +53,6 @@
 - **Reliability & crash prevention:** Fixed unguarded `DragMove()` calls in `LocalAccessSettingsWindow`, `ImageSettingsWindow`, and `ShortcutSettingsWindow`; added `try/catch` to `async void ShowLocalAccessSettings()`; fixed `ProviderConfig.IsConfigured` returning `true` for unsigned `ChatGptSubscription` entries; excluded duplicate unsigned ChatGPT template from `ProviderSettingsWindow`; guarded `MainWindow` shutdown/menu callbacks against `_quitting`; switched `Reset CU memory` to `AppPaths.Discover().Data`; added 1-shot retry without `reasoning.summary` when a ChatGPT model returns HTTP 400 rejecting `summary`.
 
 ## 2.0.0 — Open-Source Desktop Release
-
-*Created end to end using **Gemini Helium in Antigravity** on **Extra High effort**. Testing and manual verification were performed manually, with all resulting improvements and fixes implemented by the AI.*
 
 ### Added
 - **Direct ChatGPT subscription sign-in (OAuth 2.0 PKCE):** Connect your own ChatGPT account directly inside **Settings → Computer Use** — pick any cloud model from your account and set its default thinking level (`Off`, `Low`, `Medium`, `High`, `XHigh`). Tokens are encrypted locally via Windows DPAPI, with automatic token refresh and optional one-click `~/.codex/auth.json` import.

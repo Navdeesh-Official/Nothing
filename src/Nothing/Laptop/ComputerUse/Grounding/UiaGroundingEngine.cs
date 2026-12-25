@@ -12,7 +12,13 @@ internal sealed record UserInteractionEvent(
     ScreenRect Bounds,
     int ControlTypeId);
 
-internal sealed class UiaGroundingEngine : IDisposable
+internal interface IPerceptionProvider
+{
+    SemanticSnapshot CaptureSnapshot(nint preferredHwnd = 0, bool resetRefs = false, int maxNodes = 128);
+    Task<bool> WaitForSettleAsync(int initialWaitMs, int settleQuietMs, int maxWaitMs, CancellationToken cancellation);
+}
+
+internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
 {
     public const int DefaultMaxBudgetTokens = 550;
     private const int MaxBudgetChars = 2200; // ~550 tokens: keeps real inputs/buttons visible even on Chrome/Office
@@ -202,8 +208,14 @@ internal sealed class UiaGroundingEngine : IDisposable
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
+            long deadline = Environment.TickCount64 + timeoutMs;
             _mtaQueue.Add(() =>
             {
+                if (Environment.TickCount64 >= deadline)
+                {
+                    tcs.TrySetResult(defaultValue);
+                    return;
+                }
                 try { tcs.TrySetResult(func()); }
                 catch (Exception ex) { tcs.TrySetException(ex); }
             });
@@ -359,7 +371,8 @@ internal sealed class UiaGroundingEngine : IDisposable
                 bool pwd = pwdV != 0;
                 rawEl.get_CachedBoundingRectangle(out TAGRECT tr);
                 var b = new ScreenRect(tr.left, tr.top, Math.Max(0, tr.right - tr.left), Math.Max(0, tr.bottom - tr.top));
-                string safeName = pwd ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(rn.Trim());
+                bool redact = sensitiveWindow || PrivacyRedactor.IsSensitiveField(rn, aid, role, null, pwd);
+                string safeName = redact ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(rn.Trim());
                 built = new SemanticElement(
                     RefId: _refs.AssignRef(ElementSource.Uia, $"pt:{rootHwnd}:{physX / 8}:{physY / 8}:{role}"),
                     Source: ElementSource.Uia,
@@ -376,7 +389,7 @@ internal sealed class UiaGroundingEngine : IDisposable
                     IsFocused: false,
                     IsChecked: null,
                     IsPassword: pwd,
-                    IsRedacted: pwd || sensitiveWindow,
+                    IsRedacted: redact,
                     IsInteractive: IsInteractiveRole(role),
                     Patterns: [],
                     AutomationId: string.IsNullOrEmpty(aid) ? null : aid)
@@ -401,7 +414,9 @@ internal sealed class UiaGroundingEngine : IDisposable
                                 parentEl.get_CachedControlType(out int pct);
                                 pRole = Uia3.ControlTypeToRole(pct);
                                 parentEl.get_CachedName(out string pn);
-                                pName = PrivacyRedactor.RedactSecrets((pn ?? "").Trim());
+                                parentEl.get_CachedIsPassword(out int parentPassword);
+                                pName = sensitiveWindow || parentPassword != 0
+                                    ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets((pn ?? "").Trim());
                                 parentEl.get_CachedBoundingRectangle(out TAGRECT pr);
                                 pBounds = new ScreenRect(pr.left, pr.top, Math.Max(0, pr.right - pr.left), Math.Max(0, pr.bottom - pr.top));
                             }
@@ -419,7 +434,7 @@ internal sealed class UiaGroundingEngine : IDisposable
         bool sparse = IsSparseOrOwnerDrawnTarget(el, winBounds);
         ScreenRect cropBounds = ScreenRect.Empty;
         byte[]? cropPng = null;
-        if (sparse && allowCrop && capture is not null && !sensitiveWindow)
+        if (sparse && allowCrop && capture is not null && !sensitiveWindow && el?.IsRedacted != true)
         {
             CapturedFrame? crop = capture.CaptureCursorCrop(physX, physY, 320, 240, rootHwnd);
             if (crop is not null)
@@ -477,6 +492,7 @@ internal sealed class UiaGroundingEngine : IDisposable
 
     public SemanticSnapshot CaptureSnapshot(nint preferredHwnd = 0, bool resetRefs = false, int maxNodes = DefaultMaxElements)
     {
+        long started = Stopwatch.GetTimestamp();
         nint rawHwnd = preferredHwnd != 0 && ElementRefTable.IsWindowAlive(preferredHwnd)
             ? preferredHwnd : GetForegroundWindow();
         nint rootHwnd = rawHwnd != 0 ? GetAncestor(rawHwnd, 2 /* GA_ROOT */) : 0;
@@ -497,12 +513,10 @@ internal sealed class UiaGroundingEngine : IDisposable
         double dpiScale = GetDpiScale(hwnd);
         bool sensitiveWindow = PrivacyRedactor.IsSensitiveWindow(title, processName);
 
-        var sw = Stopwatch.StartNew();
         var (rawElements, scannedCount, warnings) = RunOnMta(
             () => CaptureSubtreeOnMta(hwnd, processName, title, winBounds, sensitiveWindow, maxNodes),
             defaultValue: (Array.Empty<SemanticElement>(), 0, new List<string> { "UIA3 MTA worker unavailable." }),
             timeoutMs: 1200);
-        sw.Stop();
 
         // Auto-unlock Chromium / Electron / WebView2 / WhatsApp trees if initial scan was sparse.
         bool isChromiumLike = IsChromiumOrWebViewProcess(processName, hwnd);
@@ -512,19 +526,16 @@ internal sealed class UiaGroundingEngine : IDisposable
             if (Uia3.TriggerChromiumAccessibility(hwnd))
             {
                 Thread.Sleep(110); // Brief one-time settle for Chromium ax tree materialization
-                var retrySw = Stopwatch.StartNew();
                 var retry = RunOnMta(
                     () => CaptureSubtreeOnMta(hwnd, processName, title, winBounds, sensitiveWindow, maxNodes),
                     defaultValue: (rawElements, scannedCount, warnings),
                     timeoutMs: 1200);
-                retrySw.Stop();
                 if (retry.Item1.Length > rawElements.Length)
                 {
                     rawElements = retry.Item1;
                     scannedCount = retry.Item2;
                     warnings = retry.Item3;
                     warnings.Add("Auto-unlocked Chromium/WebView2 UIA3 tree.");
-                    sw = retrySw;
                 }
             }
         }
@@ -567,7 +578,7 @@ internal sealed class UiaGroundingEngine : IDisposable
             SkeletonNodeCount: stored.Length,
             TokenEstimate: tokenEst,
             Warnings: warnings.ToArray(),
-            SnapshotMs: sw.Elapsed.TotalMilliseconds);
+            SnapshotMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     private (SemanticElement[] Elements, int Scanned, List<string> Warnings) CaptureSubtreeOnMta(
@@ -592,16 +603,34 @@ internal sealed class UiaGroundingEngine : IDisposable
         }
 
         // Include owned visible modal dialogs (Open/Save dialogs, prompts, permission popups).
-        EnumWindows((candidate, _) =>
+        foreach (var (candidate, sensitive) in OwnedDialogs(hwnd))
         {
-            if (candidate == hwnd || !IsWindowVisible(candidate)) return true;
-            if (GetWindow(candidate, 4 /* GW_OWNER */) != hwnd) return true;
-            if (collected.Count >= MaxRawFetch) return false;
-            ScanHwndInto(candidate, isDialog: true, winBounds, sensitiveWindow, collected, ref scanned, 120, warnings);
-            return true;
-        }, 0);
+            bool sensitiveDialog = sensitiveWindow || sensitive;
+            if (sensitiveDialog && !sensitiveWindow)
+            {
+                // UIA can also return the dialog's children through the owner's subtree.
+                // Discard covered owner controls before lazy reads, even if the dialog scan fails.
+                var dialogBounds = GetWindowBounds(candidate);
+                collected.RemoveAll(item => item.Depth != 0 &&
+                    (dialogBounds.IsEmpty || item.Bounds.Intersects(dialogBounds)));
+            }
+            if (collected.Count >= MaxRawFetch) continue;
+            ScanHwndInto(candidate, isDialog: true, winBounds, sensitiveDialog, collected, ref scanned, 120, warnings);
+        }
 
         return (collected.ToArray(), scanned, warnings);
+    }
+
+    private static List<(nint Handle, bool Sensitive)> OwnedDialogs(nint hwnd)
+    {
+        var dialogs = new List<(nint, bool)>();
+        EnumWindows((candidate, _) =>
+        {
+            if (candidate != hwnd && IsWindowVisible(candidate) && GetWindow(candidate, 4 /* GW_OWNER */) == hwnd)
+                dialogs.Add((candidate, PrivacyRedactor.IsSensitiveWindow(GetWindowTitle(candidate), GetProcessName(candidate))));
+            return true;
+        }, 0);
+        return dialogs;
     }
 
     private void ReadCalculatorDisplayOnMta(nint hwnd, ScreenRect winBounds, List<SemanticElement> output)
@@ -713,7 +742,7 @@ internal sealed class UiaGroundingEngine : IDisposable
 
         bool fieldSensitive = sensitiveWindow || PrivacyRedactor.IsSensitiveField(rawName, autoId, role, className, isPassword);
         var patterns = new List<string>(3);
-        string? value = null;
+        string? value = fieldSensitive && (isPassword || role is "edit" or "combobox") ? PrivacyRedactor.Mask : null;
         bool? isChecked = null;
         bool? isSelected = null;
         bool isReadOnly = false;
@@ -731,8 +760,7 @@ internal sealed class UiaGroundingEngine : IDisposable
             if (sel >= 0) { isSelected = sel != 0; patterns.Add("select"); }
         }
 
-        if (value is null && isPassword) value = PrivacyRedactor.Mask;
-        string safeName = isPassword ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(rawName.Trim());
+        string safeName = fieldSensitive ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(rawName.Trim());
         int[]? rid = Uia3.ReadCachedIntArray(el, Uia3.UIA_RuntimeIdPropertyId);
         string runtimeKey = rid is { Length: > 0 }
             ? $"u3:{string.Join('.', rid)}"
@@ -755,7 +783,7 @@ internal sealed class UiaGroundingEngine : IDisposable
             IsFocused: isFocused,
             IsChecked: isChecked,
             IsPassword: isPassword,
-            IsRedacted: isPassword || (fieldSensitive && !string.IsNullOrEmpty(value)),
+            IsRedacted: fieldSensitive,
             IsInteractive: isInteractive,
             Patterns: patterns.ToArray(),
             AutomationId: string.IsNullOrEmpty(autoId) ? null : autoId,
@@ -1155,6 +1183,16 @@ internal sealed class UiaGroundingEngine : IDisposable
             return false;
         }, false, timeoutMs: 800);
 
+    public bool? VerifyValue(IUIAutomationElement handle, string expected) =>
+        RunOnMta<bool?>(() =>
+        {
+            if (handle.get_CurrentIsPassword(out int password) < 0 || password != 0 ||
+                handle.GetCurrentPattern(Uia3.UIA_ValuePatternId, out object? pattern) < 0 ||
+                pattern is not IUIAutomationValuePattern value || value.get_CurrentValue(out string actual) < 0)
+                return null;
+            return string.Equals(actual, expected, StringComparison.Ordinal);
+        }, null, timeoutMs: 250);
+
     public bool TrySetValue(IUIAutomationElement handle, string text, bool clearFirst) =>
         RunOnMta(() =>
         {
@@ -1190,15 +1228,27 @@ internal sealed class UiaGroundingEngine : IDisposable
             };
         }, false, timeoutMs: 800);
 
+    private static bool IsSensitiveTextControl(IUIAutomationElement element, string role)
+    {
+        if (element.get_CurrentIsPassword(out int password) < 0 || password != 0) return true;
+        element.get_CurrentName(out string name);
+        element.get_CurrentAutomationId(out string id);
+        element.get_CurrentClassName(out string className);
+        return PrivacyRedactor.IsSensitiveField(name, id, role, className, false);
+    }
+
     public string? ReadActiveDocumentText(nint hwnd, int maxChars = 4000) =>
         RunOnMta(() =>
         {
             if (_automation is null || hwnd == 0 || !ElementRefTable.IsWindowAlive(hwnd)) return null;
+            if (PrivacyRedactor.IsSensitiveWindow(GetWindowTitle(hwnd), GetProcessName(hwnd)) ||
+                OwnedDialogs(hwnd).Any(dialog => dialog.Sensitive)) return null;
             if (_automation.ElementFromHandle(hwnd, out IUIAutomationElement? root) < 0 || root is null) return null;
             if (_automation.CreatePropertyCondition(Uia3.UIA_ControlTypePropertyId, Uia3.IntVariant(Uia3.UIA_DocumentControlTypeId), out var docCond) >= 0 && docCond is not null)
             {
                 if (root.FindFirst(Uia3TreeScope.Descendants, docCond, out var docEl) >= 0 && docEl is not null)
                 {
+                    if (IsSensitiveTextControl(docEl, "document")) return null;
                     if (docEl.GetCurrentPattern(Uia3.UIA_TextPatternId, out object? tpObj) >= 0 && tpObj is IUIAutomationTextPattern tp &&
                         tp.get_DocumentRange(out var range) >= 0 && range is not null &&
                         range.GetText(maxChars, out string txt) >= 0 && !string.IsNullOrWhiteSpace(txt))
@@ -1209,6 +1259,7 @@ internal sealed class UiaGroundingEngine : IDisposable
             {
                 if (root.FindFirst(Uia3TreeScope.Descendants, editCond, out var editEl) >= 0 && editEl is not null)
                 {
+                    if (IsSensitiveTextControl(editEl, "edit")) return null;
                     if (editEl.GetCurrentPattern(Uia3.UIA_TextPatternId, out object? tpObj) >= 0 && tpObj is IUIAutomationTextPattern tp &&
                         tp.get_DocumentRange(out var range) >= 0 && range is not null &&
                         range.GetText(maxChars, out string txt) >= 0 && !string.IsNullOrWhiteSpace(txt))
@@ -1223,7 +1274,7 @@ internal sealed class UiaGroundingEngine : IDisposable
         var editIndices = new List<int>(10);
         for (int i = 0; i < elements.Count && editIndices.Count < 10; i++)
         {
-            if (elements[i].Role is "edit" or "combobox" && !elements[i].IsPassword && elements[i].Uia3Handle is not null)
+            if (elements[i].Role is "edit" or "combobox" && !elements[i].IsRedacted && elements[i].Uia3Handle is not null)
                 editIndices.Add(i);
         }
         if (editIndices.Count == 0) return;
@@ -1269,6 +1320,8 @@ internal sealed class UiaGroundingEngine : IDisposable
         string proc = GetProcessName(hwnd);
         ScreenRect winBounds = GetWindowBounds(hwnd);
         bool isBrowser = CdpBridge.IsBrowserProcess(proc);
+        if (PrivacyRedactor.IsSensitiveWindow(title, proc) || OwnedDialogs(hwnd).Any(dialog => dialog.Sensitive))
+            return PrivacyRedactor.Mask;
 
         // Dedicated full-form UIA3 query INCLUDING offscreen controls below the fold (Google Forms, surveys, long web forms!)
         // and skipping Chrome toolbar/address bar/bookmarks bar and collapsed <select> option spam.
@@ -1312,6 +1365,16 @@ internal sealed class UiaGroundingEngine : IDisposable
                 if (string.IsNullOrWhiteSpace(cleanName)) continue;
                 if (!seenNames.Add($"{role}|{cleanName}")) continue;
 
+                el.get_CachedAutomationId(out string id);
+                el.get_CachedClassName(out string className);
+                if (el.get_CachedIsPassword(out int password) < 0 ||
+                    PrivacyRedactor.IsSensitiveField(rawName, id, role, className, password != 0))
+                {
+                    found.Add($"{found.Count + 1}. [{role}] {PrivacyRedactor.Mask}");
+                    if (found.Count >= 35) break;
+                    continue;
+                }
+                cleanName = PrivacyRedactor.RedactSecrets(cleanName);
                 string valText = "";
                 if (role is "edit" or "combobox" &&
                     el.GetCurrentPattern(Uia3.UIA_ValuePatternId, out object? vpObj) >= 0 && vpObj is IUIAutomationValuePattern vp &&

@@ -58,10 +58,14 @@ Under **Settings → Computer Use → General → Speed & voice**:
 
 ## 4. Safety & Behavior
 
-- **Ask before risky actions:** Prompt for confirmation before payments, deletes, or shell execution.
+Open **Settings → Computer Use** and select **Guide only** to follow a walkthrough without automated input. Save the setting, open the HUD and ask for guidance. If the HUD asks you to load a model, first [configure a backend](#1-ai-engine-cloud-or-local).
+
+During an autonomous run, select **Pause** or double-tap Esc to interrupt. Check what happened on screen before selecting **Resume**. The agent replans from the current desktop. Select **Stop** to discard the pending request.
+
+- **Ask before closing windows unexpectedly** controls confirmation for window closes. Flagged payments, deletions and shell commands still require approval.
 - **Hands-free voice:** Keep listening after each turn.
 - **Speak replies aloud:** Toggle spoken responses vs. silent Skydive-style on-screen labels only.
-- **Hide capsule from screenshots and screen shares:** Applies `WDA_EXCLUDEFROMCAPTURE` to the HUD overlay.
+- **Hide capsule from screenshots and screen shares:** Requests Windows capture exclusion. Check the [screen-share limitations](PRIVACY_AND_SAFETY.md#data-handling) for your setup.
 
 ## 5. Keyboard Shortcuts
 
@@ -109,6 +113,7 @@ Click **Settings → Reload models** to pick up changes without restarting.
 ## 7. Routines, Instructions & MCP Servers
 
 - **Routines (`Settings → Computer Use → Routines`):** Save multi-step workflows with voice aliases and `{{variable}}` placeholders.
+  Say the exact name or alias, optionally preceded by “run”, “start”, “execute” or “play”. If several routines match, choose a unique alias.
 - **Extra instructions (`Advanced`):** Append personal guidelines to Computer Use tasks.
 - **Perception toggles (`Advanced`):** OCR fallback, direct Chromium CDP, isolated Chrome CDP launch, and RAM-only webcam vision.
 - **External MCP servers (`Data\mcp-clients.json`):** Connect external tool servers straight from the `Advanced` tab.

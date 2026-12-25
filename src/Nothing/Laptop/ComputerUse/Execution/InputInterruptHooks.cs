@@ -57,6 +57,7 @@ internal sealed class InputInterruptHooks : IDisposable
     private int _anchorY;
     private int _hasAnchor;
     private int _consecutiveOverMoves;
+    private readonly object _guardLock = new();
     private long _lastInterruptTick;
     private long _guardSeq;
     private volatile InterruptEvent? _lastInterrupt;
@@ -121,17 +122,20 @@ internal sealed class InputInterruptHooks : IDisposable
     public void BeginGuarding(CancellationTokenSource activeRunCts, bool guardMouseMoveAndClicks)
     {
         if (!_installed) Start();
-        Interlocked.Increment(ref _guardSeq);
-        _activeRunCts = activeRunCts;
-        _lastInterrupt = null;
-        _guardEscape = true;
-        _escPhysicallyDown = false;
-        _lastEscTick = 0;
-        _consecutiveOverMoves = 0;
-        _graceUntilTick = Environment.TickCount64 + StartGraceMs;
-        _mouseGuardAllowedForRun = guardMouseMoveAndClicks;
-        ResetMouseAnchor();
-        _guardMouse = guardMouseMoveAndClicks;
+        lock (_guardLock)
+        {
+            Interlocked.Increment(ref _guardSeq);
+            _activeRunCts = activeRunCts;
+            _lastInterrupt = null;
+            _guardEscape = true;
+            _escPhysicallyDown = false;
+            _lastEscTick = 0;
+            _consecutiveOverMoves = 0;
+            _graceUntilTick = Environment.TickCount64 + StartGraceMs;
+            _mouseGuardAllowedForRun = guardMouseMoveAndClicks;
+            ResetMouseAnchor();
+            _guardMouse = guardMouseMoveAndClicks;
+        }
     }
 
     public void SetMouseGuardActive(bool active)
@@ -179,14 +183,17 @@ internal sealed class InputInterruptHooks : IDisposable
 
     public void EndGuarding()
     {
-        Interlocked.Increment(ref _guardSeq);
-        _guardMouse = false;
-        _mouseGuardAllowedForRun = false;
-        _guardEscape = false;
-        _escPhysicallyDown = false;
-        _consecutiveOverMoves = 0;
-        _activeRunCts = null;
-        Volatile.Write(ref _hasAnchor, 0);
+        lock (_guardLock)
+        {
+            Interlocked.Increment(ref _guardSeq);
+            _guardMouse = false;
+            _mouseGuardAllowedForRun = false;
+            _guardEscape = false;
+            _escPhysicallyDown = false;
+            _consecutiveOverMoves = 0;
+            _activeRunCts = null;
+            Volatile.Write(ref _hasAnchor, 0);
+        }
     }
 
     public void TriggerManualInterrupt(InterruptReason reason, string detail)
@@ -339,21 +346,29 @@ internal sealed class InputInterruptHooks : IDisposable
 
     private void FireInterrupt(InterruptReason reason, long startTimestamp, string detail)
     {
-        long nowMs = Environment.TickCount64;
-        long prev = Interlocked.Read(ref _lastInterruptTick);
-        if (nowMs - prev < 180) return;
-        Interlocked.Exchange(ref _lastInterruptTick, nowMs);
-
-        // Immediately stop guarding, cancel active CTS, and release any stuck modifier keys (<5ms typical).
-        long guardSeq = Interlocked.Increment(ref _guardSeq);
-        _guardMouse = false;
-        _guardEscape = false;
-        long elapsedMs = (long)((Stopwatch.GetTimestamp() - startTimestamp) * 1000.0 / Stopwatch.Frequency);
+        CancellationTokenSource? cts;
+        long guardSeq;
+        lock (_guardLock)
+        {
+            // A newly guarded run always accepts its first stop, even during debounce.
+            long nowMs = Environment.TickCount64;
+            if (_lastInterrupt is not null && nowMs - _lastInterruptTick < 180) return;
+            _lastInterruptTick = nowMs;
+            guardSeq = Interlocked.Increment(ref _guardSeq);
+            _guardMouse = false;
+            _guardEscape = false;
+            cts = _activeRunCts;
+            _activeRunCts = null;
+            _lastInterrupt = new InterruptEvent(reason, 0, detail, guardSeq);
+        }
+        try { _ = cts?.CancelAsync(); } catch (ObjectDisposedException) { }
+        try { ActionActuator.ReleaseAllModifiers(); } catch { }
+        long elapsedMs = (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
         var evt = new InterruptEvent(reason, elapsedMs, detail, guardSeq);
-        _lastInterrupt = evt;
-        CancellationTokenSource? cts = Interlocked.Exchange(ref _activeRunCts, null);
-        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
-        ThreadPool.QueueUserWorkItem(_ => ActionActuator.ReleaseAllModifiers());
+        lock (_guardLock)
+        {
+            if (_lastInterrupt?.GuardSeq == guardSeq) _lastInterrupt = evt;
+        }
         ThreadPool.QueueUserWorkItem(_ => Interrupted?.Invoke(evt));
     }
 

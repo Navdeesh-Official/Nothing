@@ -750,6 +750,12 @@ internal static partial class InstantCommandEngine
         if (!TryParse(prompt, proc, out InstantCommandSpec? spec) || spec is null)
             return (false, null, null);
 
+        // Let the planned path resolve the target and present any required approval.
+        if (spec.Kind == "click_element" || spec.PressEnter ||
+            spec.Keys?.ToLowerInvariant().Split('+').Any(key => key.Trim() is "enter" or "return" or "del" or "delete") == true ||
+            PrivacyRedactor.IsBankingOrCredentialContext(UiaGroundingEngine.GetWindowTitle(activeHwnd), proc))
+            return (false, null, null);
+
         var sw = Stopwatch.StartNew();
         if (spec.Kind != "close_app" && activeHwnd != 0 && ElementRefTable.IsWindowAlive(activeHwnd))
         {

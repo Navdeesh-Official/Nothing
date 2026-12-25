@@ -15,6 +15,7 @@ internal sealed class ComputerUseSettingsWindow : Window
     private readonly ComboBox _whisperCombo;
     private readonly ComboBox _callVoiceCombo;
     private readonly ComboBox _micCombo;
+    private readonly CheckBox _guidedOnlyCheck;
     private readonly CheckBox _askBeforeRiskyCheck;
     private readonly ComboBox _postureCombo;
     private readonly CheckBox _blackoutCheck;
@@ -405,7 +406,8 @@ internal sealed class ComputerUseSettingsWindow : Window
             },
         };
         AutomationProperties.SetAutomationId(_postureCombo, "NothingCuPosture");
-        _askBeforeRiskyCheck = MakeCheck("Ask before risky actions (payments, deletes, shell commands)", "NothingCuAskBeforeRisky");
+        _guidedOnlyCheck = MakeCheck("Guide only — show steps without controlling the mouse or keyboard", "NothingCuGuideOnly");
+        _askBeforeRiskyCheck = MakeCheck("Ask before risky actions or closing windows unexpectedly", "NothingCuAskBeforeRisky");
         _blackoutCheck = MakeCheck("Blackout sensitive windows (password managers, auth prompts) in captures", "NothingCuBlackoutSensitive");
         _backgroundModeCheck = MakeCheck("Background mode (avoid moving cursor or stealing focus when possible)", "NothingCuBackgroundMode");
         _continuousVoiceCheck = MakeCheck("Hands-free voice (keep listening after each turn)", "NothingCuContinuousVoice");
@@ -431,6 +433,7 @@ internal sealed class ComputerUseSettingsWindow : Window
 
         general.Children.Add(SectionCard("Safety & behavior",
             Labeled("Execution posture", _postureCombo),
+            _guidedOnlyCheck,
             _blackoutCheck,
             _backgroundModeCheck,
             _askBeforeRiskyCheck,
@@ -1110,6 +1113,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         SelectOption(_micCombo, s.AudioDeviceName);
         _showLiveTextCheck.IsChecked = s.ShowLiveText;
         _bargeInCheck.IsChecked = s.LiveCallBargeIn;
+        _guidedOnlyCheck.IsChecked = s.GuidedOnly;
         _askBeforeRiskyCheck.IsChecked = !s.FullAccess;
         SelectOption(_postureCombo, s.Posture);
         _blackoutCheck.IsChecked = s.BlackoutSensitiveWindows;
@@ -1159,6 +1163,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             ShowLiveText = _showLiveTextCheck.IsChecked == true,
             AudioDeviceName = (_micCombo.SelectedItem as Option<string?>)?.Value,
             MaxSteps = maxSteps,
+            GuidedOnly = _guidedOnlyCheck.IsChecked == true,
             FullAccess = _askBeforeRiskyCheck.IsChecked != true,
             Posture = (_postureCombo.SelectedItem as Option<ExecutionPosture>)?.Value ?? ExecutionPosture.Drive,
             BlackoutSensitiveWindows = _blackoutCheck.IsChecked == true,

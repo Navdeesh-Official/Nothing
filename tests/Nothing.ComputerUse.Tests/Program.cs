@@ -12,12 +12,16 @@ using WpfTextBox = System.Windows.Controls.TextBox;
 
 int passed = 0;
 int failed = 0;
+var measurements = new List<(string Name, bool Success, double Ms)>();
 
 void Run(string name, Action test)
 {
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    bool success = false;
     try
     {
         test();
+        success = true;
         passed++;
         Console.WriteLine($"[PASS] {name}");
     }
@@ -26,13 +30,17 @@ void Run(string name, Action test)
         failed++;
         Console.WriteLine($"[FAIL] {name}: {ex.Message}");
     }
+    finally { measurements.Add((name, success, timer.Elapsed.TotalMilliseconds)); }
 }
 
 async Task RunAsync(string name, Func<Task> test)
 {
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    bool success = false;
     try
     {
         await test();
+        success = true;
         passed++;
         Console.WriteLine($"[PASS] {name}");
     }
@@ -41,12 +49,16 @@ async Task RunAsync(string name, Func<Task> test)
         failed++;
         Console.WriteLine($"[FAIL] {name}: {ex.Message}");
     }
+    finally { measurements.Add((name, success, timer.Elapsed.TotalMilliseconds)); }
 }
 
 void Assert(bool cond, string msg)
 {
     if (!cond) throw new InvalidOperationException(msg);
 }
+
+if (args.Contains("--ocr"))
+    Run("Desktop.OcrCache", DesktopBenchmarks.CheckOcrCache);
 
 // 1. Test 1: ExtractOpeningAppAlias handles OS qualifiers
 Run("Test1.ExtractOpeningAppAlias", () =>
@@ -353,6 +365,16 @@ Run("Test2And4.HudSelectionClearAndDetail", () =>
             typeof(ComputerUseHud).GetMethod("DismissCapsule", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(hud, null);
             Assert(inputBox.Text.Length == 0 && clearBtn.Visibility == Visibility.Collapsed, "DismissCapsule should clear retained prompt");
 
+            hud.Show();
+            var handle = new System.Windows.Interop.WindowInteropHelper(hud).Handle;
+            foreach (bool hide in new[] { false, true })
+            {
+                hud.ApplySettings(ComputerUseSettings.Default with { HideCapsuleFromCapture = hide });
+                Assert(hud.IsVisible && hud.IsExcludedFromCapture == hide, "HUD must stay visible while toggling exclusion");
+                Assert(ScreenCaptureEngine.GetWindowDisplayAffinitySafe(handle, out uint actual) &&
+                    actual == (hide ? ScreenCaptureEngine.WDA_EXCLUDEFROMCAPTURE : ScreenCaptureEngine.WDA_NONE),
+                    "HUD capture setting must match Windows display affinity");
+            }
             hud.Close();
         }
         catch (Exception ex) { err = ex.ToString(); }
@@ -1073,8 +1095,9 @@ Run("Phase2.OverlayExcludeFromCapture", () =>
             if (!excluded || affinity != ScreenCaptureEngine.WDA_EXCLUDEFROMCAPTURE)
             {
                 bool directOk = ScreenCaptureEngine.ExcludeWindowFromCapture(hwnd);
+                int lastError = System.Runtime.InteropServices.Marshal.GetLastPInvokeError();
                 ScreenCaptureEngine.GetWindowDisplayAffinitySafe(hwnd, out affinity);
-                err = $"hwnd=0x{hwnd:X} initialExcluded={excluded} directOk={directOk} got={got} affinity=0x{affinity:X} lastErr={System.Runtime.InteropServices.Marshal.GetLastWin32Error()}";
+                err = $"hwnd=0x{hwnd:X} initialExcluded={excluded} directOk={directOk} got={got} affinity=0x{affinity:X} lastErr={lastError}";
             }
             ov.Close();
         }
@@ -1180,7 +1203,7 @@ Run("Phase5.SafetyGuardObfuscatedAndScoped", () =>
     Assert(SafetyGuard.IsScopeApprovalForbidden("financial_payment"), "Payment must forbid blanket approval");
     Assert(SafetyGuard.IsScopeApprovalForbidden("credential_or_banking"), "Credentials must forbid blanket approval");
     Assert(SafetyGuard.IsScopeApprovalForbidden("permanent_delete"), "Permanent delete must forbid blanket approval");
-    Assert(!SafetyGuard.IsScopeApprovalForbidden("send_or_submit"), "Non-critical categories can offer scoped approval");
+    Assert(SafetyGuard.IsScopeApprovalForbidden("send_or_submit"), "Every send requires explicit approval");
 });
 
 // P5-B: Self-healing routine selector cascade + {{variable}} extraction & substitution
@@ -1322,6 +1345,9 @@ await RunAsync("Phase3.SpeculativeGroundingConsumed", async () =>
         var agent = new ComputerUseAgent(refs, uia, cdp, os, ocr, actuator, safety, engine);
 
         nint targetHwnd = OsFastPath.FindTopExternalWindow();
+        // An interactive desktop can have every application minimized.
+        if (targetHwnd == 0) targetHwnd = UiaGroundingEngine.ForegroundWindowHandle();
+        Assert(ElementRefTable.IsWindowAlive(targetHwnd), "Warm snapshot requires a live desktop target.");
         var warmSnap = new SemanticSnapshot("Warm Test App", "code", targetHwnd, new(0, 0, 1280, 720), 1.25,
             DateTimeOffset.UtcNow, [], false, false, false, null, "WINDOW: \"Warm Test App\" (code)\n[1] Button \"PREWARMED_SENTINEL\"", 1, 1, 20, []);
         var warmCursor = new CursorTargetContext(200, 150, targetHwnd,
@@ -1820,10 +1846,19 @@ Run("Hud.CleanMinimalCapsule", () =>
             var capsule = (Border)hud.FindName("CapsuleBorder")!;
             hud.UpdateStatus(new HudStatusUpdate(HudState.Acting, "Clicking button", "Chrome", "Chrome", "VIS+T2+UIA3", 2, null, 412));
             hud.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
-            Assert(groundingPill.Visibility == Visibility.Collapsed && latencyPill.Visibility == Visibility.Collapsed,
-                "Dev pills must stay hidden from the live strip");
+            Assert(groundingPill.Visibility == Visibility.Visible && latencyPill.Visibility == Visibility.Visible,
+                "Active task must display tier and latency");
             Assert(capsule.ToolTip?.ToString()?.Contains("VIS+T2+UIA3") == true,
                 "Badge telemetry should remain accessible in capsule tooltip");
+            hud.UpdateStatus(new HudStatusUpdate(HudState.PausedByUser, "Paused by you"));
+            hud.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+            var resume = (System.Windows.Controls.Button)hud.FindName("PauseResumeButton")!;
+            Assert(resume.Visibility == Visibility.Visible &&
+                ((Border)hud.FindName("SkydivePill")!).Visibility == Visibility.Visible, "Pause must expose Resume");
+            bool resumed = false;
+            hud.ResumeRequested += () => resumed = true;
+            resume.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(resumed, "Resume must reach the controller");
             hud.Close();
         }
         catch (Exception ex) { err = ex.ToString(); }
@@ -1957,7 +1992,39 @@ Run("SkillCompiler.CompilePersistReplayAndDemote", () =>
     finally { try { Directory.Delete(dir, true); } catch { } }
 });
 
+Run("Privacy.DocumentTitles", () =>
+{
+    Assert(!PrivacyRedactor.IsSensitiveField("The Secret Garden", "", "document", "", false),
+        "An ordinary document title must remain readable");
+    Assert(PrivacyRedactor.IsSensitiveField("Private key", "", "document", "", false),
+        "Strong secret labels must remain protected");
+    Assert(PrivacyRedactor.IsSensitiveField("Secret", "", "edit", "", false),
+        "Editable secret fields must remain protected");
+});
+
 // False-stop & interrupt-hardening regression tests
+if (args.Contains("--desktop"))
+{
+    Run("Desktop.StopRestart500", () =>
+    {
+        using var hooks = new InputInterruptHooks();
+        var samples = new double[500];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            using var run = new CancellationTokenSource();
+            hooks.BeginGuarding(run, guardMouseMoveAndClicks: false);
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            hooks.TriggerManualInterrupt(InterruptReason.StopButton, "Benchmark stop");
+            samples[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Assert(run.IsCancellationRequested && hooks.LastInterrupt?.GuardSeq == hooks.CurrentGuardSeq,
+                $"Stop missed restarted run {i}");
+            hooks.EndGuarding();
+        }
+        Array.Sort(samples);
+        Console.WriteLine($"Manual stop (ms): p50={samples[249]:F3}, p95={samples[474]:F3}, max={samples[^1]:F3}");
+    });
+}
+
 Run("Reliability.HooksRejectFalseInterrupts", () =>
 {
     // 1. Single-packet jitter (16-25 px) must NOT trigger MouseTakeover; 2 consecutive or 1 deliberate yank (>60 px) MUST.
@@ -1989,9 +2056,56 @@ Run("Reliability.HooksRejectFalseInterrupts", () =>
     using var cts2 = new CancellationTokenSource();
     hooks.BeginGuarding(cts2, guardMouseMoveAndClicks: false);
     Assert(hooks.LastInterrupt is null, "BeginGuarding must clear stale LastInterrupt");
+    hooks.TriggerManualInterrupt(InterruptReason.StopButton, "Stop restarted run");
+    Assert(cts2.IsCancellationRequested && hooks.LastInterrupt?.Reason == InterruptReason.StopButton,
+        "An immediate stop after restart must cancel the new run");
+    hooks.TriggerManualInterrupt(InterruptReason.GlobalHotkey, "Duplicate");
+    Assert(hooks.LastInterrupt?.Reason == InterruptReason.StopButton, "Duplicate stop replaced the first reason");
     hooks.NotifySyntheticCursorPosition(500, 300);
     hooks.NotifySyntheticInput(160);
     hooks.EndGuarding();
+});
+
+await RunAsync("Reliability.StopStalledInference", async () =>
+{
+    const string address = "http://127.0.0.1:18807/";
+    using var listener = new HttpListener();
+    listener.Prefixes.Add(address);
+    listener.Start();
+    using var provider = new RemoteProviderClient();
+    var config = new ProviderConfig(
+        Id: "stop-test", Name: "Stop test", EndpointType: ProviderEndpointType.OpenAiChatCompletions,
+        EndpointUrl: address + "v1/chat/completions", Model: "fixture", Enabled: true,
+        SupportsVision: false, SupportsTools: false, ContextLimit: 4096,
+        DefaultThinking: ThinkingLevel.Off, ProtectedApiKey: "");
+    using var hooks = new InputInterruptHooks();
+    using var run = new CancellationTokenSource();
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    hooks.BeginGuarding(run, guardMouseMoveAndClicks: false);
+    var firstToken = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var streaming = provider.StreamChatAsync(config, "", config.Model, null, [("user", "Hello", null, null)],
+        [], false, 64, 0, ThinkingLevel.Off, (_, text) => firstToken.TrySetResult(text), () => { }, run.Token);
+    var context = await listener.GetContextAsync().WaitAsync(deadline.Token);
+    await context.Request.InputStream.CopyToAsync(Stream.Null, deadline.Token);
+    using var response = context.Response;
+    response.ContentType = "text/event-stream";
+    response.SendChunked = true;
+    await response.OutputStream.WriteAsync("data: {\"choices\":[{\"delta\":{\"content\":\"ready\"}}]}\n\n"u8.ToArray(), deadline.Token);
+    await response.OutputStream.FlushAsync(deadline.Token);
+    Assert(await firstToken.Task.WaitAsync(deadline.Token) == "ready", "Expected one token before Stop");
+
+    // Leave the response open so only cancellation can finish the pending read.
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    hooks.TriggerManualInterrupt(InterruptReason.StopButton, "Stop stalled inference");
+    try
+    {
+        await streaming.WaitAsync(TimeSpan.FromSeconds(2));
+        throw new InvalidOperationException("A stopped stream returned a partial model response");
+    }
+    catch (OperationCanceledException) when (run.IsCancellationRequested && streaming.IsCanceled)
+    {
+        Console.WriteLine($"Stop to cancelled HTTP stream: {timer.Elapsed.TotalMilliseconds:F3} ms");
+    }
 });
 
 // Transient HTTP retry & honest non-user timeout reporting (must NEVER say "Stopped by user")
@@ -3887,6 +4001,34 @@ await RunAsync("Realtime.RpsControllerEndToEnd", async () =>
     finally { try { Directory.Delete(tmpDir, true); } catch { } }
 });
 
+Run("Upgrade.RoutineVoiceSelection", () =>
+{
+    var dir = Directory.CreateTempSubdirectory();
+    try
+    {
+        var store = new RoutineStore(dir.FullName);
+        var refs = new ElementRefTable();
+        store.Save(store.BuildFromTrace("Mail report", "", null, [], refs, ["morning", "send report"]));
+        store.Save(store.BuildFromTrace("Mail", "", null, [], refs, ["morning"]) with { LastRunUtc = DateTimeOffset.UtcNow.AddMinutes(1) });
+        Assert(store.FindByNameOrAlias("do not run Mail") is null, "Negated request selected a routine");
+        Assert(store.FindByNameOrAlias("open Gmail") is null, "Substring selected a routine");
+        Assert(store.FindByNameOrAlias("morning") is null, "Shared alias must not select by recency");
+        Assert(store.FindByNameOrAlias("Mail report")?.Name == "Mail report", "Exact name lost to prefix");
+        Assert(store.FindByNameOrAlias("Please run Mail report.")?.Name == "Mail report", "Explicit command missed");
+        Assert(store.FindByNameOrAlias("send report")?.Name == "Mail report", "Unique alias missed");
+    }
+    finally { dir.Delete(true); }
+});
+
+Run("Upgrade.LiveCallMemoryRedaction", () =>
+{
+    var memory = new LiveCallWorkingMemory();
+    memory.BeginSession();
+    memory.RecordUtterance("user", "Example password=syntheticFixture");
+    string context = memory.FormatForAgentPrompt("continue", "editor", null);
+    Assert(context.Contains(PrivacyRedactor.Mask) && !context.Contains("syntheticFixture"), "Voice history exposed a synthetic value");
+});
+
 Run("LiveCall.WorkingMemoryAndNavigationRecall", () =>
 {
     var mem = new LiveCallWorkingMemory();
@@ -4404,6 +4546,70 @@ Run("P3.ScreenCaptureLatencyBenchmark", () =>
         Console.WriteLine("  [BENCH] Screen capture skipped (headless desktop)");
     }
 });
+
+Run("Upgrade.CompoundForm", () =>
+{
+    var actions = ComputerUseSchema.ParseActionBatch("""{"steps":[{"tool":"batch_fill_form","fields":[{"id":"1","text":"A"},{"id":"2","text":"B"}]}]}""");
+    Assert(actions.Length == 2 && actions.All(a => a.Op == "fill" && !a.PressEnter && a.ClearFirst), "Form must expand without submission");
+    Assert(actions[1].Ref == "2" && actions[1].Text == "B", "Preserve field order");
+});
+Run("Upgrade.InvalidForm", () =>
+{
+    foreach (var fields in new[] { "[]", "[null]", """[{"id":"1","text":"A"},{"id":"1","text":"B"}]""" })
+        Assert(ComputerUseSchema.ParseActionBatch("{\"steps\":[{\"tool\":\"batch_fill_form\",\"fields\":" + fields + "}]}").Length == 0, "Reject invalid form");
+});
+Run("Upgrade.ScrollLimit", () =>
+    Assert(ComputerUseSchema.ParseAction("""{"tool":"scroll_until","query":"Footer","amount":999}""")?.Amount == 10, "Bound scrolling"));
+Run("Upgrade.AmbiguousTabs", () =>
+{
+    var page = new CdpTarget("a", "Example", "", "page", "", 0, "Chrome");
+    Assert(CdpBridge.MatchPage([page, page with { Id = "b" }], "Example - Chrome") is null, "Reject duplicate title");
+    Assert(CdpBridge.MatchPage([page], "Unrelated") is null, "Reject different page");
+    Assert(CdpBridge.MatchPage([page], "Example - Chrome") == page, "Match active title");
+});
+Run("Upgrade.ApprovalScope", () =>
+{
+    var guard = new SafetyGuard(Path.GetTempPath());
+    foreach (var action in new ComputerUseAction[] {
+        new("keys", Keys: "shift+delete"), new("interact", Op: "click", Query: "Send email"),
+        new("os", Op: "shell", Target: "Get-Date"), new("interact", Query: "Pay now") })
+    {
+        var risk = guard.EvaluateTier1(action, null, null, "");
+        Assert(risk.NeedsApproval(true) && risk.NeedsApproval(false), $"Approval missing for {action.Action}");
+    }
+});
+Run("Upgrade.WorkspaceBoundary", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "bench");
+    var guard = new SafetyGuard(root);
+    var risk = guard.EvaluateTier1(new("os", Op: "write", Arg: root + "-other\example.txt"), null, null, "");
+    Assert(risk.NeedsApproval(true), "Sibling prefix escaped workspace");
+});
+Run("Upgrade.SecretRoutine", () =>
+    Assert(!RoutineStore.CanReplay(new("interact", Text: "password=FixtureOnly42"), null), "Do not persist secret assignments"));
+
+Run("Upgrade.FileWorkflow", () =>
+{
+    var sandbox = Directory.CreateTempSubdirectory();
+    try
+    {
+        var os = new OsFastPath(sandbox.FullName);
+        Assert(os.WriteFile("note.txt", "café").Succeeded, "Write failed");
+        Assert(os.ListDir(null).ExtractedData?.Contains("note.txt") == true, "File absent");
+        Assert(os.ReadFile("note.txt").ExtractedData == "café", "Unicode readback failed");
+        var guard = new SafetyGuard(sandbox.FullName);
+        var risk = guard.EvaluateTier1(new("keys", Keys: "shift+delete"), null, null, "");
+        Assert(risk.NeedsApproval(true) && File.Exists(Path.Combine(sandbox.FullName, "note.txt")), "Delete must require approval");
+    }
+    finally { sandbox.Delete(true); }
+});
+if (args.Contains("--desktop") || args.Contains("--uia-endurance"))
+    Run("Upgrade.DesktopSetup", () => DesktopBenchmarks.Run(Run, args.Contains("--uia-endurance")));
+if (args.Contains("--browser"))
+    await RunAsync("Upgrade.BrowserSetup", () => BrowserBenchmarks.RunAsync(RunAsync));
+int reportIndex = Array.IndexOf(args, "--scorecard");
+if (reportIndex >= 0)
+    DesktopBenchmarks.WriteReport(args[reportIndex + 1], measurements);
 
 Console.WriteLine($"\nTOTAL: {passed} passed, {failed} failed.");
 Environment.Exit(failed == 0 ? 0 : 1);

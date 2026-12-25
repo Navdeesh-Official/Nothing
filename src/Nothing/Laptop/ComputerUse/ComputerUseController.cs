@@ -52,6 +52,7 @@ internal sealed class ComputerUseController : IDisposable
     private TaskCompletionSource<string?>? _waitingReplyTcs;
     private TaskCompletionSource<bool>? _inlineConfirmTcs;
     private long _activeRunSeq;
+    private string? _resumePrompt;
     private long _cuTaskRunId;
     private volatile bool _isTaskRunning;
     private AgentRunResult? _lastRun;
@@ -261,6 +262,7 @@ internal sealed class ComputerUseController : IDisposable
             TryMutateLabel = text => _labels.TryMutateNaturalCommand(text, ResolveLiveExternalHwnd()),
             TryRunInstantCommand = async (text, ct) =>
             {
+                if (GuideOnly(text)) return (false, null);
                 nint hwnd = ResolveLiveExternalHwnd(consumeEphemeral: false);
                 try
                 {
@@ -338,9 +340,16 @@ internal sealed class ComputerUseController : IDisposable
             // routes right into the unified loop so the model can answer, label, guide, or act seamlessly!
             _ = HandleSubmitAsync(text);
         };
+        _hud.PauseRequested += () => _hooks.TriggerManualInterrupt(InterruptReason.ManualClick, "Paused from HUD.");
+        _hud.ResumeRequested += () =>
+        {
+            string? resume = Interlocked.Exchange(ref _resumePrompt, null);
+            if (resume is not null) _ = HandleSubmitAsync(resume);
+        };
         _hud.StopRequested += () => StopActive(InterruptReason.StopButton, "Stopped from HUD.");
         _hud.MicToggleRequested += () => _ = ToggleVoiceInSessionAsync();
         _hud.LiveCallToggleRequested += ToggleLiveCall;
+        _agent.AwaitingVoiceInput = () => _liveCall.AwaitingVoiceInput;
         _hud.LiveCallMuteRequested += () => _liveCall.ToggleMute();
         _hud.ClearMarksRequested += ClearAllMarks;
         _hud.SaveRoutineRequested += SaveLastTraceAsRoutine;
@@ -406,13 +415,13 @@ internal sealed class ComputerUseController : IDisposable
             _isTaskRunning = false;
             StopWalkthroughInternal();
             if (_voice.IsRecording) _voice.StopRecording();
-        _voice.StopSpeaking();
+            _voice.StopSpeaking();
             _waitingReplyTcs?.TrySetCanceled();
             _inlineConfirmTcs?.TrySetResult(false);
             _labels.ClearTransient();
             ActionActuator.ReleaseAllModifiers();
             LogInterrupt($"HOOK:{evt.Reason}", evt.Detail, evt.LatencyMs);
-            if (_hud.IsVisible)
+            if (_hud.IsVisible && Volatile.Read(ref _resumePrompt) is null)
                 PublishStatus(new(HudState.Interrupted, $"Stopped ({evt.LatencyMs} ms)", evt.Detail));
         };
     }
@@ -674,8 +683,24 @@ internal sealed class ComputerUseController : IDisposable
         });
     }
 
+    private bool GuideOnly(string prompt) =>
+        _settings.GuidedOnly || ReflexRouter.IsGuideOnlyNoClickGoal(prompt);
+
     private async Task<string> ExecuteActionTurnForCallAsync(string prompt, SpeculativeExecutionResult? specResult, CancellationToken ct)
     {
+        if (GuideOnly(prompt))
+        {
+            var (guideModel, _) = ResolveComputerUseModels(prompt);
+            if (guideModel is null) return "Load a model to start guidance.";
+            nint target = ResolveLiveExternalHwnd(consumeEphemeral: false);
+            if (target == 0) return "Show the window to guide.";
+            var steps = await _agent.BuildGuidePlanAsync(guideModel, _getCpuOnly(), _getQwenReasoning(),
+                target, prompt, _settings, PublishStatus, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (steps.Length == 0) return "No visible guide target found.";
+            _walkthrough.Start(steps, target);
+            return steps[0].Text ?? "Follow the highlighted steps.";
+        }
         // 0. Real-time Skydive camera/game modes (Rock-Paper-Scissors vs AI, 2-player Referee, Watch Camera/Screen)
         if (_realtime.TryHandleCommand(prompt))
             return "Updated live game.";
@@ -1094,11 +1119,11 @@ internal sealed class ComputerUseController : IDisposable
     public async Task HandleSubmitAsync(string prompt)
     {
         if (string.IsNullOrWhiteSpace(prompt)) return;
+        Interlocked.Exchange(ref _resumePrompt, null);
         // Allow explicit zero-LLM instant commands (including bilingual/Hinglish aliases) even before English-only gate.
         nint earlyHwnd = ResolveLiveExternalHwnd(consumeEphemeral: false);
         string earlyProc = earlyHwnd != 0 ? UiaGroundingEngine.GetProcessName(earlyHwnd) : "";
         bool isKnownInstant = InstantCommandEngine.TryParse(prompt, earlyProc, out _);
-        // English-only gate: silently ignore Hindi, non-Latin scripts, and gibberish with zero reply or LLM call!
         if (_waitingReplyTcs is null && !isKnownInstant && SpeechTextFormatter.ShouldIgnoreNonEnglishOrGibberish(prompt))
             return;
         if (_waitingReplyTcs is { } replyTcs)
@@ -1109,7 +1134,7 @@ internal sealed class ComputerUseController : IDisposable
         if (_walkthrough.IsActive && TryHandleInstantWalkthroughCommand(prompt))
             return;
 
-        if (_routines.FindByNameOrAlias(prompt) is { } matchedRoutine)
+        if (!GuideOnly(prompt) && _routines.FindByNameOrAlias(prompt) is { } matchedRoutine)
         {
             await RunRoutineAsync(matchedRoutine).ConfigureAwait(false);
             return;
@@ -1119,7 +1144,7 @@ internal sealed class ComputerUseController : IDisposable
         if (_realtime.TryHandleCommand(prompt))
             return;
         nint peekHwnd = ResolveLiveExternalHwnd(consumeEphemeral: false);
-        if (RpsEngine.TryParseStartCommand(prompt, out RealtimeGameSpec? gameSpec) && gameSpec is not null)
+        if (!GuideOnly(prompt) && RpsEngine.TryParseStartCommand(prompt, out RealtimeGameSpec? gameSpec) && gameSpec is not null)
         {
             await _realtime.StartAsync(gameSpec, peekHwnd).ConfigureAwait(false);
             return;
@@ -1128,7 +1153,7 @@ internal sealed class ComputerUseController : IDisposable
         // Tier 0 zero-LLM instant commands run immediately (<20 ms) BEFORE model resolution or grounding waits!
         // Respect Tutor (Read-Only) and Dry Run postures so instant commands never bypass the safety gate.
         string peekProc = peekHwnd != 0 ? UiaGroundingEngine.GetProcessName(peekHwnd) : "";
-        if (_settings.Posture == ExecutionPosture.Drive && InstantCommandEngine.TryParse(prompt, peekProc, out _))
+        if (!GuideOnly(prompt) && _settings.Posture == ExecutionPosture.Drive && InstantCommandEngine.TryParse(prompt, peekProc, out _))
         {
             SystemCursorManager.Pin("instant");
             try
@@ -1176,7 +1201,7 @@ internal sealed class ComputerUseController : IDisposable
             }
             catch { }
         }
-        CancellationTokenSource cts = BeginActiveRun(guardMouse: false, out long runSeq, preserveWalkthrough: true);
+        CancellationTokenSource cts = BeginActiveRun(guardMouse: !GuideOnly(prompt), out long runSeq, preserveWalkthrough: true);
         Action<HudStatusUpdate> runStatus = MakeRunStatusPublisher(runSeq, cts.Token);
         _isTaskRunning = true;
         SystemCursorManager.Pin("task");
@@ -1188,8 +1213,7 @@ internal sealed class ComputerUseController : IDisposable
                     liveHwnd, prompt, _settings, runStatus,
                     (req, ct) =>
                     {
-                        _hooks.EndGuarding();
-                        return WaitForApprovalAndRearmAsync(req, cts, false, ct);
+                        return WaitForApprovalAndRearmAsync(req, cts, true, ct);
                     },
                     item =>
                     {
@@ -1204,8 +1228,7 @@ internal sealed class ComputerUseController : IDisposable
                     prewarmedCursorTarget: prewarmedCursor,
                     requestScopedApproval: (req, ct) =>
                     {
-                        _hooks.EndGuarding();
-                        return WaitForScopedApprovalAndRearmAsync(req, cts, false, ct);
+                        return WaitForScopedApprovalAndRearmAsync(req, cts, true, ct);
                     }), cts.Token);
             if (!IsRunActive(runSeq, cts.Token))
             {
@@ -1218,7 +1241,7 @@ internal sealed class ComputerUseController : IDisposable
 
             bool hasAutonomousSteps = result.Trace.Any(t => t.Succeeded &&
                 t.Action.Action is not ("say" or "checklist" or "callout" or "clear_label" or "guide" or "annotate" or "done" or "ask"));
-            bool canSave = result.Succeeded && hasAutonomousSteps;
+            bool canSave = result.Succeeded && hasAutonomousSteps && CanSaveTrace(result);
             RoutineDefinition? candidate = canSave
                 ? _routines.BuildFromTrace($"Routine: {prompt.Trim()}", result.Summary, result.TargetProcess, result.Trace, _refs)
                 : null;
@@ -1270,6 +1293,19 @@ internal sealed class ComputerUseController : IDisposable
             if (Volatile.Read(ref _activeRunSeq) == runSeq)
                 _isTaskRunning = false;
             SystemCursorManager.Unpin("task");
+            lock (_ctsLock)
+            {
+                if (ReferenceEquals(_activeCts, cts) && cts.IsCancellationRequested &&
+                    _hooks.LastInterrupt?.Reason is InterruptReason.MouseTakeover or InterruptReason.ManualClick or InterruptReason.DoubleEscape)
+                {
+                    string progress = string.Join(" | ", _agent.LastTrace.TakeLast(5)
+                        .Select(step => PrivacyRedactor.RedactForLog(step.Observation)));
+                    _resumePrompt = $"Resume from the current desktop. Inspect first. Ask if the last effect is uncertain. " +
+                        $"Never repeat a completed action. Goal: {prompt}. Recent observations: {progress}";
+                    _isTaskRunning = false;
+                    PublishStatus(new(HudState.PausedByUser, "Paused by you"));
+                }
+            }
             EndActiveRun(cts);
         }
 
@@ -1305,33 +1341,8 @@ internal sealed class ComputerUseController : IDisposable
 
     private async Task<ApprovalDecision> WaitForScopedApprovalAndRearmAsync(ApprovalRequest req, CancellationTokenSource cts, bool guardMouse, CancellationToken ct)
     {
-        ApprovalDecision decision;
-        bool canScope = req.CanScopeApprove && !SafetyGuard.IsScopeApprovalForbidden(req.Category);
-        ScreenRect? badgeTarget = req.TargetBounds is { IsEmpty: false } tb ? tb
-            : _refs.All().FirstOrDefault(e => e.IsFocused && !e.Bounds.IsEmpty)?.Bounds;
-        if (badgeTarget is { IsEmpty: false } rect && !canScope)
-        {
-            var confirmTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _inlineConfirmTcs = confirmTcs;
-            _labels.ShowConfirmBadge(rect, req.Title, ResolveLiveExternalHwnd());
-            _hooks.WatchTabForConfirm = true;
-            using CancellationTokenRegistration reg = ct.Register(() => confirmTcs.TrySetCanceled(ct));
-            try
-            {
-                decision = await confirmTcs.Task.ConfigureAwait(false) ? ApprovalDecision.AllowOnce : ApprovalDecision.Deny;
-            }
-            catch (OperationCanceledException) { decision = ApprovalDecision.Deny; }
-            finally
-            {
-                _hooks.WatchTabForConfirm = false;
-                _labels.ClearConfirmBadge();
-                if (ReferenceEquals(_inlineConfirmTcs, confirmTcs)) _inlineConfirmTcs = null;
-            }
-        }
-        else
-        {
-            decision = await _hud.RequestScopedApprovalAsync(req, ct).ConfigureAwait(false);
-        }
+        _hooks.SetMouseGuardActive(false);
+        ApprovalDecision decision = await _hud.RequestScopedApprovalAsync(req, ct).ConfigureAwait(false);
         if (decision != ApprovalDecision.Deny && !ct.IsCancellationRequested)
             _hooks.BeginGuarding(cts, guardMouse);
         return decision;
@@ -1339,8 +1350,13 @@ internal sealed class ComputerUseController : IDisposable
 
     public async Task RunRoutineAsync(RoutineDefinition routine)
     {
+        if (_settings.GuidedOnly)
+        {
+            PublishStatus(new(HudState.Ready, "Routine playback is disabled in Guide only mode."));
+            return;
+        }
         nint liveHwnd = ResolveLiveExternalHwnd(consumeEphemeral: true);
-        CancellationTokenSource cts = BeginActiveRun(guardMouse: false);
+        CancellationTokenSource cts = BeginActiveRun(guardMouse: true);
         _isTaskRunning = true;
         SystemCursorManager.Pin("routine");
         try
@@ -1370,7 +1386,7 @@ internal sealed class ComputerUseController : IDisposable
 
             AgentRunResult result = await Task.Run(() =>
                 _routines.ReplayAsync(prepared, liveHwnd, _uia, _agent, _safety,
-                    (req, ct) => WaitForApprovalAndRearmAsync(req, cts, false, ct),
+                    (req, ct) => WaitForApprovalAndRearmAsync(req, cts, true, ct),
                     PublishStatus, cts.Token, _settings.FullAccess, _ocr), cts.Token);
             PublishStatus(new(result.Succeeded ? HudState.Done : HudState.Ready, result.Succeeded ? "Routine done" : "Stopped"));
             _hud.ShowResult(result.Summary, canSaveRoutine: false, canUndo: _undoStack.CanUndo);
@@ -1484,9 +1500,13 @@ internal sealed class ComputerUseController : IDisposable
         }
     }
 
+    private bool CanSaveTrace(AgentRunResult run) =>
+        run.Trace.Where(step => step.Succeeded).All(step =>
+            RoutineStore.CanReplay(step.Action, step.Action.Ref is { } id ? _refs.Get(id) : null));
+
     public void SaveLastTraceAsRoutine(string? customName = null)
     {
-        if (_lastRun is not { Trace.Length: > 0 } run) return;
+        if (_lastRun is not { Trace.Length: > 0 } run || !CanSaveTrace(run)) return;
         string name = string.IsNullOrWhiteSpace(customName) ? $"Routine {DateTime.Now:yyyy-MM-dd HH-mm}" : customName.Trim();
         RoutineDefinition saved = _routines.PromoteFromTrace(
             name, run.Summary, run.TargetProcess, run.Trace, _refs);
@@ -1526,6 +1546,7 @@ internal sealed class ComputerUseController : IDisposable
 
     public void CancelPending()
     {
+        Interlocked.Exchange(ref _resumePrompt, null);
         Interlocked.Increment(ref _activeRunSeq);
         _isTaskRunning = false;
         _realtime.Stop(dismissScoreboard: false);

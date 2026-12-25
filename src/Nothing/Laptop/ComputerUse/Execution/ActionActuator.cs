@@ -138,14 +138,14 @@ internal sealed class ActionActuator
             if (!_refs.TryResolveFresh(refId, out SemanticElement? el, out string? error) || el is null)
                 return new(false, error ?? $"Unknown element '{refId}'.", StateMayHaveChanged: false);
 
-            if (BackgroundMode && !forceHardware && !doubleClick && btnCheck == "left" && el.Uia3Handle is { } bgHandle && el.IsEnabled)
+            if (!el.IsEnabled) return new(false, "Target is disabled.");
+            if (BackgroundMode && !forceHardware && !doubleClick && btnCheck == "left" && el.Uia3Handle is { } bgHandle)
             {
                 if (!el.Bounds.IsEmpty) OnTargetHighlight?.Invoke(el.Bounds, null);
                 if (_uia.TryInvokePattern(bgHandle, out string? bgDesc))
                     return new(true, $"Invoked [{el.RefId}] \"{el.Name}\" in background ({bgDesc}).");
                 return new(false, $"Background mode: [{el.RefId}] \"{el.Name}\" has no non-cursor UIA Invoke pattern.", StateMayHaveChanged: false);
             }
-
             if (!forceHardware && !doubleClick && btn == "left" && el.Uia3Handle is { } handle && el.IsEnabled)
             {
                 if (!el.Bounds.IsEmpty)
@@ -176,7 +176,7 @@ internal sealed class ActionActuator
             bool raised = FocusOwnerWindow(el.Hwnd);
             if (raised) await Task.Delay(45, cancellation).ConfigureAwait(false);
             await HardwareClickAsync(el.Bounds.CenterX, el.Bounds.CenterY, btn, doubleClick, cancellation,
-                string.IsNullOrWhiteSpace(el.Name) ? null : $"Click {el.Name}").ConfigureAwait(false);
+                string.IsNullOrWhiteSpace(el.Name) ? null : $"Click {el.Name}", el).ConfigureAwait(false);
             return new(true, $"Clicked [{el.RefId}] \"{el.Name}\".", UsedHardwareFallback: true);
         }
 
@@ -253,7 +253,7 @@ internal sealed class ActionActuator
                     await Task.Delay(25, cancellation).ConfigureAwait(false);
                     FocusOwnerWindow(el.Hwnd);
                     _uia.TryFocus(handle);
-                    SendHotkey("enter");
+                    await SendHotkeyAsync("enter", cancellation).ConfigureAwait(false);
                 }
                 return new(true, $"Filled [{el.RefId}] ({text.Length} chars{(pressEnter ? " + Enter" : "")}).");
             }
@@ -401,7 +401,7 @@ internal sealed class ActionActuator
         return new(true, $"Scrolled {dir} ({steps} ticks).");
     }
 
-    public async Task HardwareClickAsync(int x, int y, string button, bool doubleClick, CancellationToken cancellation, string? caption = null)
+    public async Task HardwareClickAsync(int x, int y, string button, bool doubleClick, CancellationToken cancellation, string? caption = null, SemanticElement? expected = null)
     {
         if (TryBlockForPosture($"{(doubleClick ? "double-click" : $"{button}-click")} ({x},{y})", out _)) return;
         PushMouseGuard();
@@ -418,11 +418,19 @@ internal sealed class ActionActuator
             for (int i = 0; i < count; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
+                nint hit = WindowFromPoint(new POINT { X = x, Y = y });
+                if (hit == 0 || !GetCursorPos(out var cursor) || Math.Abs(cursor.X - x) > 2 || Math.Abs(cursor.Y - y) > 2)
+                    throw new InvalidOperationException("Cursor is outside the requested target.");
+                if (expected is not null &&
+                    (!_refs.TryResolveFresh(expected.RefId, out var live, out _) || live is null ||
+                     !live.IsEnabled || live.RuntimeKey != expected.RuntimeKey || !live.Bounds.Contains(x, y) ||
+                     GetAncestor(hit, 2) != GetAncestor(expected.Hwnd, 2)))
+                    throw new InvalidOperationException("Target moved or is covered. Refresh the screen map.");
                 OnClickRipple?.Invoke(x, y);
                 OnCursorPressed?.Invoke(true);
                 SendMouseButton(down);
-                await Task.Delay(38, cancellation).ConfigureAwait(false);
-                SendMouseButton(up);
+                try { await Task.Delay(38, cancellation).ConfigureAwait(false); }
+                finally { SendMouseButton(up); }
                 OnCursorPressed?.Invoke(false);
                 if (i + 1 < count) await Task.Delay(56, cancellation).ConfigureAwait(false);
             }
@@ -560,12 +568,14 @@ internal sealed class ActionActuator
         if (TryBlockForPosture($"drag ({sx},{sy}) -> ({ex},{ey})", out _)) return;
         PushMouseGuard();
         _ = timeBeginPeriod(1);
+        bool dragging = false;
         try
         {
             await MoveCursorAsync(sx, sy, cancellation, forceSmooth: false, caption: caption ?? "Picking up…").ConfigureAwait(false);
             await Task.Delay(30, cancellation).ConfigureAwait(false);
             OnCursorPressed?.Invoke(true);
             SendMouseButton(MOUSEEVENTF_LEFTDOWN);
+            dragging = true;
             await Task.Delay(48, cancellation).ConfigureAwait(false);
 
             double dx = ex - sx;
@@ -588,13 +598,14 @@ internal sealed class ActionActuator
             SendMouseMove(ex, ey);
             await Task.Delay(48, cancellation).ConfigureAwait(false);
             SendMouseButton(MOUSEEVENTF_LEFTUP);
+            dragging = false;
             OnCursorPressed?.Invoke(false);
             OnClickRipple?.Invoke(ex, ey);
             await Task.Delay(28, cancellation).ConfigureAwait(false);
         }
         finally
         {
-            SendMouseButton(MOUSEEVENTF_LEFTUP);
+            if (dragging) SendMouseButton(MOUSEEVENTF_LEFTUP);
             OnCursorPressed?.Invoke(false);
             _ = timeEndPeriod(1);
             PopMouseGuard();
@@ -670,58 +681,7 @@ internal sealed class ActionActuator
         }
     }
 
-    public bool SendHotkey(string combo)
-    {
-        if (Posture != ExecutionPosture.Drive)
-        {
-            if (Posture == ExecutionPosture.DryRun)
-                OnDryRunPreview?.Invoke($"[DRY RUN] Would press hotkey: {combo}");
-            return Posture == ExecutionPosture.DryRun;
-        }
-        if (string.IsNullOrWhiteSpace(combo)) return false;
-        string[] parts = combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var vks = new List<(ushort Vk, bool Extended)>(parts.Length);
-        foreach (string part in parts)
-        {
-            if (!TryMapKey(part, out ushort vk, out bool extended))
-                return false;
-            vks.Add((vk, extended));
-        }
-        if (vks.Count == 0) return false;
-
-        int size = Marshal.SizeOf<INPUT>();
-        try
-        {
-            if (vks.Any(v => v.Vk == 0x1B))
-                _hooks.NotifySyntheticInput(240);
-
-            if (vks.Count == 1)
-            {
-                // Games & debounced Chromium/canvas listeners (e.g. 2048) drop 0 ms down+up pairs.
-                SendInput(1, [KeyInput(vks[0].Vk, up: false, extended: vks[0].Extended)], size);
-                Thread.Sleep(20);
-                SendInput(1, [KeyInput(vks[0].Vk, up: true, extended: vks[0].Extended)], size);
-                return true;
-            }
-
-            var downs = new INPUT[vks.Count];
-            for (int i = 0; i < vks.Count; i++)
-                downs[i] = KeyInput(vks[i].Vk, up: false, extended: vks[i].Extended);
-            SendInput((uint)downs.Length, downs, size);
-            Thread.Sleep(10);
-
-            var ups = new INPUT[vks.Count];
-            for (int i = 0; i < vks.Count; i++)
-                ups[i] = KeyInput(vks[vks.Count - 1 - i].Vk, up: true, extended: vks[vks.Count - 1 - i].Extended);
-            SendInput((uint)ups.Length, ups, size);
-            return true;
-        }
-        catch
-        {
-            ReleaseAllModifiers();
-            return false;
-        }
-    }
+    public bool SendHotkey(string combo) => SendHotkeyAsync(combo).GetAwaiter().GetResult();
 
     public async Task<bool> SendHotkeyAsync(string combo, CancellationToken cancellation = default)
     {
@@ -742,40 +702,36 @@ internal sealed class ActionActuator
         }
         if (vks.Count == 0) return false;
 
+        if (vks.Any(key => key.Vk == 0x1B)) _hooks.NotifySyntheticInput(240);
         int size = Marshal.SizeOf<INPUT>();
+        int held = 0;
+        bool success = true;
         try
         {
-            if (vks.Any(v => v.Vk == 0x1B))
-                _hooks.NotifySyntheticInput(240);
-
-            if (vks.Count == 1)
+            foreach (var key in vks)
             {
-                SendInput(1, [KeyInput(vks[0].Vk, up: false, extended: vks[0].Extended)], size);
-                await Task.Delay(24, cancellation).ConfigureAwait(false);
-                SendInput(1, [KeyInput(vks[0].Vk, up: true, extended: vks[0].Extended)], size);
-                return true;
+                cancellation.ThrowIfCancellationRequested();
+                if (SendInput(1, [KeyInput(key.Vk, false, key.Extended)], size) != 1)
+                {
+                    success = false;
+                    break;
+                }
+                held++;
+                if (held == vks.Count - 1)
+                    await Task.Delay(8, cancellation).ConfigureAwait(false);
             }
-
-            // Hold modifiers slightly before main key so Chromium/Electron/DirectInput register combos cleanly.
-            var modDowns = new INPUT[vks.Count - 1];
-            for (int i = 0; i < vks.Count - 1; i++)
-                modDowns[i] = KeyInput(vks[i].Vk, up: false, extended: vks[i].Extended);
-            SendInput((uint)modDowns.Length, modDowns, size);
-            await Task.Delay(8, cancellation).ConfigureAwait(false);
-            SendInput(1, [KeyInput(vks[^1].Vk, up: false, extended: vks[^1].Extended)], size);
-            await Task.Delay(18, cancellation).ConfigureAwait(false);
-
-            var ups = new INPUT[vks.Count];
-            for (int i = 0; i < vks.Count; i++)
-                ups[i] = KeyInput(vks[vks.Count - 1 - i].Vk, up: true, extended: vks[vks.Count - 1 - i].Extended);
-            SendInput((uint)ups.Length, ups, size);
-            return true;
+            if (success) await Task.Delay(vks.Count == 1 ? 24 : 18, cancellation).ConfigureAwait(false);
         }
-        catch
+        finally
         {
-            ReleaseAllModifiers();
-            return false;
+            while (held > 0)
+            {
+                var key = vks[--held];
+                if (SendInput(1, [KeyInput(key.Vk, true, key.Extended)], size) != 1)
+                    success = false;
+            }
         }
+        return success;
     }
 
     /// <summary>
@@ -843,84 +799,56 @@ internal sealed class ActionActuator
         if (string.IsNullOrEmpty(text)) return;
         WaitForModifiersReleased(150);
 
-        (bool HasData, string? SavedText, Dictionary<string, object?>? Formats) backup = await RunOnStaAsync(() =>
+        var backup = await RunOnStaAsync(() =>
         {
-            for (int i = 0; i < 6; i++)
+            try
             {
-                try
+                uint before = GetClipboardSequenceNumber();
+                var original = Clipboard.GetDataObject();
+                var copy = new DataObject();
+                string[] formats = original?.GetFormats(false) ?? [];
+                foreach (string format in formats)
                 {
-                    var formats = new Dictionary<string, object?>(StringComparer.Ordinal);
-                    string? savedText = null;
-                    bool hasData = false;
-                    IDataObject? dobj = Clipboard.GetDataObject();
-                    if (dobj is not null)
-                    {
-                        if (dobj.GetDataPresent(DataFormats.UnicodeText))
-                        {
-                            savedText = dobj.GetData(DataFormats.UnicodeText) as string;
-                            hasData = true;
-                        }
-                        else
-                        {
-                            foreach (string fmt in dobj.GetFormats(false))
-                            {
-                                if (fmt == DataFormats.Bitmap || fmt == DataFormats.FileDrop || fmt == DataFormats.Rtf || fmt == DataFormats.Html)
-                                {
-                                    formats[fmt] = dobj.GetData(fmt, false);
-                                    hasData = true;
-                                }
-                            }
-                        }
-                    }
-                    Clipboard.SetText(text);
-                    return (hasData, savedText, formats);
+                    // Keep opaque, delayed-rendered or thread-affine data on its original clipboard.
+                    if (original!.GetData(format, false) is not string value) return null;
+                    copy.SetData(format, value, false);
                 }
-                catch (ExternalException) { Thread.Sleep(25); }
+                cancellation.ThrowIfCancellationRequested();
+                if (before != GetClipboardSequenceNumber()) return null;
+                Clipboard.SetText(text);
+                return new ClipboardBackup(GetClipboardSequenceNumber(), formats.Length == 0 ? null : copy);
             }
-            return (false, (string?)null, (Dictionary<string, object?>?)null);
+            catch (ExternalException) { return null; }
         }).ConfigureAwait(false);
-
+        if (backup is null)
+        {
+            SendUnicodeText(text, cancellation);
+            return;
+        }
         try
         {
-            await Task.Delay(25, cancellation).ConfigureAwait(false);
-            SendHotkey("ctrl+v");
-            // Give Chromium/Electron/VS Code/WhatsApp time to read CF_UNICODETEXT before restoring.
-            await Task.Delay(110, cancellation).ConfigureAwait(false);
+            if (GetClipboardSequenceNumber() != backup.Sequence)
+                throw new InvalidOperationException("Clipboard changed before paste.");
+            if (!await SendHotkeyAsync("ctrl+v", cancellation).ConfigureAwait(false))
+                throw new InvalidOperationException("Windows rejected the paste shortcut.");
+            // Some consumers read clipboard data asynchronously after key-up.
+            await Task.Delay(110, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
-            if (backup.HasData)
+            await RunOnStaAsync(() =>
             {
-                _ = await RunOnStaAsync(() =>
-                {
-                    for (int i = 0; i < 6; i++)
-                    {
-                        try
-                        {
-                            if (backup.SavedText is not null)
-                            {
-                                Clipboard.SetText(backup.SavedText);
-                            }
-                            else if (backup.Formats is { Count: > 0 })
-                            {
-                                var restore = new DataObject();
-                                foreach (var kv in backup.Formats)
-                                    if (kv.Value is not null) restore.SetData(kv.Key, kv.Value);
-                                Clipboard.SetDataObject(restore, true);
-                            }
-                            return true;
-                        }
-                        catch (ExternalException) { Thread.Sleep(25); }
-                    }
-                    return false;
-                }).ConfigureAwait(false);
-            }
-            else
-            {
-                _ = await RunOnStaAsync(() => { try { Clipboard.Clear(); } catch { } return true; }).ConfigureAwait(false);
-            }
+                if (GetClipboardSequenceNumber() != backup.Sequence) return false;
+                if (backup.Data is null) Clipboard.Clear();
+                else Clipboard.SetDataObject(backup.Data, true);
+                return true;
+            }).ConfigureAwait(false);
         }
+        cancellation.ThrowIfCancellationRequested();
     }
+
+    private sealed record ClipboardBackup(uint Sequence, DataObject? Data);
+    [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
 
     private void SendMouseMove(int x, int y)
     {
@@ -1156,6 +1084,7 @@ internal sealed class ActionActuator
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int nIndex);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out POINT lpPoint);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(POINT point);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint hwnd, uint gaFlags);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);
