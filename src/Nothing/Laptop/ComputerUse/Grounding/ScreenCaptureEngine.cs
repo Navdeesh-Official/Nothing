@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Windows.Interop;
 
 namespace Nothing.ComputerUse;
 
@@ -132,13 +133,52 @@ internal sealed class ScreenCaptureEngine : IDisposable
         try
         {
             uint requested = excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
-            bool applied = SetWindowDisplayAffinity(hwnd, requested) &&
+            bool applied = ApplyDisplayAffinity(hwnd, requested) &&
                 GetWindowDisplayAffinity(hwnd, out uint actual) && actual == requested;
             if (excluded && !applied) UnprotectedOverlays[hwnd] = 0;
             else UnprotectedOverlays.TryRemove(hwnd, out _);
             return applied;
         }
         catch { return false; }
+    }
+
+    private static bool ApplyDisplayAffinity(nint hwnd, uint requested)
+    {
+        if (SetWindowDisplayAffinity(hwnd, requested)) return true;
+
+        // Server 2022 can reject per-pixel layered windows with ERROR_NOT_ENOUGH_MEMORY.
+        // Set affinity before WPF presents the first frame. Never restyle a visible window.
+        const int errorNotEnoughMemory = 8;
+        const int extendedStyle = -20;
+        const int layered = 0x00080000;
+        if (Marshal.GetLastPInvokeError() != errorNotEnoughMemory ||
+            requested != WDA_EXCLUDEFROMCAPTURE || IsWindowVisible(hwnd)) return false;
+
+        var source = HwndSource.FromHwnd(hwnd);
+        int style = GetWindowLongW(hwnd, extendedStyle);
+        if ((style & layered) == 0 || source is null || !source.CheckAccess()) return false;
+
+        // WPF normally forces WS_EX_LAYERED back on during WM_STYLECHANGING.
+        static nint AllowStyleChange(nint window, int message, nint index, nint data, ref bool handled)
+        {
+            const int wmStyleChanging = 0x007C;
+            if (message == wmStyleChanging && index == extendedStyle) handled = true;
+            return 0;
+        }
+
+        bool applied;
+        source.AddHook(AllowStyleChange);
+        try
+        {
+            if (SetWindowLongW(hwnd, extendedStyle, style & ~layered) == 0) return false;
+            applied = SetWindowDisplayAffinity(hwnd, requested);
+        }
+        finally
+        {
+            source.RemoveHook(AllowStyleChange);
+            SetWindowLongW(hwnd, extendedStyle, style);
+        }
+        return applied && GetWindowLongW(hwnd, extendedStyle) == style;
     }
 
     public static bool GetWindowDisplayAffinitySafe(nint hwnd, out uint affinity)
@@ -870,6 +910,8 @@ internal sealed class ScreenCaptureEngine : IDisposable
     [DllImport("dxgi.dll")] private static extern int CreateDXGIFactory1(ref Guid riid, out nint ppFactory);
     [DllImport("d3d11.dll")] private static extern int D3D11CreateDevice(nint pAdapter, int driverType, nint software, uint flags, nint featureLevels, uint numFeatureLevels, uint sdkVersion, out nint ppDevice, out int pFeatureLevel, out nint ppImmediateContext);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLongW(nint hwnd, int index, int value);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowDisplayAffinity(nint hWnd, out uint pdwAffinity);

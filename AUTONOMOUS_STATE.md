@@ -1,0 +1,13 @@
+# Nothing evolution
+
+## Baseline 0795895
+
+- Scanned 195 tracked paths across the launcher, WPF app, local engines, Computer Use, packaging, tests and documentation.
+- Windows Server 2022, SDK 10.0.405 Release. Restore with explicit source https://api.nuget.org/v3/index.json and run the test project with --desktop --browser --scorecard.
+- Overlay exclusion returned Win32 error 8. Edge profile cleanup failed on data_0. GPU, model inference, mixed DPI and extended resource curves remain unmeasured.
+
+## Cycle 1
+
+- Set affinity before WPF presents layered windows on error 8. Retry transient Edge profile access failures within the existing cleanup budget.
+- Release passed 124/124. A green background stayed green under a magenta overlay in DXGI samples. Clearing protection while hidden restored magenta.
+- Across 500 warm 100×100 crops, GDI stayed at 22 and handles at 430. Working set rose from 87 to 106 MiB. Next check visible HUD toggles and capture allocations.
