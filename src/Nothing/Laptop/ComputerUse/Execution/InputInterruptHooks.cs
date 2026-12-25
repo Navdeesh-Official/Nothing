@@ -348,12 +348,12 @@ internal sealed class InputInterruptHooks : IDisposable
         long guardSeq = Interlocked.Increment(ref _guardSeq);
         _guardMouse = false;
         _guardEscape = false;
-        long elapsedMs = (long)((Stopwatch.GetTimestamp() - startTimestamp) * 1000.0 / Stopwatch.Frequency);
+        CancellationTokenSource? cts = Interlocked.Exchange(ref _activeRunCts, null);
+        try { _ = cts?.CancelAsync(); } catch (ObjectDisposedException) { }
+        try { ActionActuator.ReleaseAllModifiers(); } catch { }
+        long elapsedMs = (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
         var evt = new InterruptEvent(reason, elapsedMs, detail, guardSeq);
         _lastInterrupt = evt;
-        CancellationTokenSource? cts = Interlocked.Exchange(ref _activeRunCts, null);
-        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
-        ThreadPool.QueueUserWorkItem(_ => ActionActuator.ReleaseAllModifiers());
         ThreadPool.QueueUserWorkItem(_ => Interrupted?.Invoke(evt));
     }
 

@@ -248,7 +248,7 @@ internal sealed partial class RoutineStore : IWorkflowMemory
         Func<ApprovalRequest, CancellationToken, Task<bool>> requestApproval,
         Action<HudStatusUpdate> onStatus,
         CancellationToken cancellation,
-        bool fullAccess = true,
+        bool fullAccess = false,
         OcrFallback? ocr = null)
     {
         var trace = new List<AgentStepRecord>();
@@ -265,14 +265,14 @@ internal sealed partial class RoutineStore : IWorkflowMemory
             RoutineStep s = routine.Steps[i];
             onStatus(new(HudState.Acting, $"Routine: {routine.Name}", $"Step {i + 1}/{routine.Steps.Length}: {s.Action}", Step: i + 1, MaxSteps: routine.Steps.Length));
 
-            string? resolvedRef = s.TargetRefHint;
+            SemanticSnapshot? snap = hwnd != 0 && ElementRefTable.IsWindowAlive(hwnd)
+                ? uia.CaptureSnapshot(hwnd, resetRefs: false, maxNodes: 96) : null;
+            string? resolvedRef = null;
             SemanticElement? targetEl = null;
             int? fallbackX = null, fallbackY = null;
             if (!string.IsNullOrWhiteSpace(s.TargetName) || !string.IsNullOrWhiteSpace(s.TargetAutomationId) || s.RelativeBounds is not null)
             {
-                SemanticSnapshot snap = hwnd != 0 && ElementRefTable.IsWindowAlive(hwnd)
-                    ? uia.CaptureSnapshot(hwnd, resetRefs: false, maxNodes: 96)
-                    : new SemanticSnapshot("", "", 0, ScreenRect.Empty, 1.0, DateTimeOffset.UtcNow, [], true, false, false, null, "", 0, 0, 0, []);
+                if (snap is null) return new(false, "Routine target window disappeared.", trace.ToArray());
                 ScreenRect client = hwnd != 0 && ElementRefTable.IsWindowAlive(hwnd) ? ScreenCaptureEngine.GetClientScreenBounds(hwnd) : ScreenRect.Empty;
                 var (match, fbRect, strategy) = ResolveSelfHealingSelector(s, snap.Elements, null, client);
                 if (match is null && ocr is { IsAvailable: true } && hwnd != 0)
@@ -312,10 +312,10 @@ internal sealed partial class RoutineStore : IWorkflowMemory
                 Target: s.Arg ?? s.Url,
                 Op: s.BrowserOp ?? s.OsTool ?? (s.Action == "interact" ? (s.Text is not null ? "fill" : "click") : null));
 
-            RiskAssessment risk = safety.EvaluateTier1(action, null, targetEl, routine.Name);
+            RiskAssessment risk = safety.EvaluateTier1(action, snap, targetEl, routine.Name);
             if (risk.Tier == RiskTier.Blocked)
                 return new(false, $"Routine blocked at step {i + 1}: {risk.Reason}", trace.ToArray());
-            if (!fullAccess && risk.Tier == RiskTier.ConfirmRequired)
+            if (risk.NeedsApproval(fullAccess))
             {
                 onStatus(new(HudState.PausedApproval, "Routine approval needed", risk.Reason));
                 bool ok = await requestApproval(new($"Approve routine step {i + 1}?", risk.Category, risk.Reason, risk.Preview, false,
@@ -323,7 +323,7 @@ internal sealed partial class RoutineStore : IWorkflowMemory
                 if (!ok) return new(false, "Routine canceled by user.", trace.ToArray());
             }
 
-            ToolExecutionResult exec = await agent.ExecuteActionAsync(action, null, false, null, cancellation).ConfigureAwait(false);
+            ToolExecutionResult exec = await agent.ExecuteActionAsync(action, snap, false, null, cancellation).ConfigureAwait(false);
             trace.Add(new(i + 1, action, exec.Succeeded, exec.Message, exec.StateMayHaveChanged, DateTimeOffset.UtcNow));
             if (!exec.Succeeded)
                 return new(false, $"Routine stopped at step {i + 1}: {exec.Message}", trace.ToArray());

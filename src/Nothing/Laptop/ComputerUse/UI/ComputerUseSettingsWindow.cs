@@ -381,8 +381,8 @@ internal sealed class ComputerUseSettingsWindow : Window
             _showLiveTextCheck,
             _bargeInCheck));
 
-        _guidedOnlyCheck = MakeCheck("Guide only — show steps without controlling the mouse or keyboard", "NothingCuGuideOnly");
-        _askBeforeRiskyCheck = MakeCheck("Ask before risky actions (payments, deletes, shell commands)", "NothingCuAskBeforeRisky");
+        _guidedOnlyCheck = MakeCheck("Guide only â€” show steps without controlling the mouse or keyboard", "NothingCuGuideOnly");
+        _askBeforeRiskyCheck = MakeCheck("Ask before closing windows unexpectedly", "NothingCuAskBeforeRisky");
         _continuousVoiceCheck = MakeCheck("Hands-free voice (keep listening after each turn)", "NothingCuContinuousVoice");
         _voiceReplyCheck = MakeCheck("Speak replies aloud (off = Skydive on-screen labels only)", "NothingCuVoiceReply");
         _hideCapsuleCheck = MakeCheck("Hide capsule from screenshots and screen shares", "NothingCuHideCapsule");

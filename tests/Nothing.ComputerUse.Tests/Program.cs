@@ -1180,7 +1180,7 @@ Run("Phase5.SafetyGuardObfuscatedAndScoped", () =>
     Assert(SafetyGuard.IsScopeApprovalForbidden("financial_payment"), "Payment must forbid blanket approval");
     Assert(SafetyGuard.IsScopeApprovalForbidden("credential_or_banking"), "Credentials must forbid blanket approval");
     Assert(SafetyGuard.IsScopeApprovalForbidden("permanent_delete"), "Permanent delete must forbid blanket approval");
-    Assert(!SafetyGuard.IsScopeApprovalForbidden("send_or_submit"), "Non-critical categories can offer scoped approval");
+    Assert(SafetyGuard.IsScopeApprovalForbidden("send_or_submit"), "Every send requires explicit approval");
 });
 
 // P5-B: Self-healing routine selector cascade + {{variable}} extraction & substitution

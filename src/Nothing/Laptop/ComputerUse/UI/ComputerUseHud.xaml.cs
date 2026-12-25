@@ -691,7 +691,7 @@ public partial class ComputerUseHud : Window
 
         var askRiskyItem = new MenuItem
         {
-            Header = "Ask before risky actions",
+            Header = "Ask before closing windows unexpectedly",
             IsCheckable = true,
             IsChecked = !_fullAccess,
         };

@@ -140,7 +140,7 @@ internal sealed record ComputerUseSettings(
     int MaxSteps = 0, // 0 = unlimited until done or interrupted
     string WhisperModel = "parakeet",
     bool KeepWindowOnTop = true,
-    bool FullAccess = true,
+    bool FullAccess = false,
     int? PreferredModelSlot = null, // null = auto (Cloud subscription or best local model); -1 = follow chat model; 0..9 / 100+ = pinned slot
     bool EnableVocaelaSidecar = true,
     int? VisionQaModelSlot = null, // null = smallest local vision model; -1 = disabled; 0..9 / 100+ = pinned
@@ -335,6 +335,9 @@ internal sealed record RiskAssessment(
     string Preview,
     bool RequiresTier2 = false)
 {
+    public bool NeedsApproval(bool fullAccess) =>
+        Tier == RiskTier.ConfirmRequired && (!fullAccess || SafetyGuard.IsScopeApprovalForbidden(Category));
+
     public static RiskAssessment Safe(string preview) => new(RiskTier.Safe, "safe", "Low-risk action", preview, false);
 }
 
@@ -521,7 +524,7 @@ internal sealed record AgentStepRecord(
     DateTimeOffset TimestampUtc,
     double LatencyMs = 0);
 
-internal enum RiskTier { Safe, ConfirmRequired, Blocked }
+internal enum RiskTier { Safe, ConfirmRequired, Blocked, Reversible }
 
 internal sealed record RoutineStep(
     string Action,

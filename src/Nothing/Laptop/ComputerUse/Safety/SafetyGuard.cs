@@ -3,7 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace Nothing.ComputerUse;
 
-internal sealed partial class SafetyGuard
+internal interface ISafetyPolicy
+{
+    RiskAssessment EvaluateTier1(ComputerUseAction action, SemanticSnapshot? snapshot, SemanticElement? targetElement, string userGoal);
+}
+
+internal sealed partial class SafetyGuard : ISafetyPolicy
 {
     private readonly string _workspacePath;
 
@@ -16,6 +21,16 @@ internal sealed partial class SafetyGuard
     /// Tier-1 synchronous deterministic risk classifier executed BEFORE every action.
     /// </summary>
     public RiskAssessment EvaluateTier1(ComputerUseAction action, SemanticSnapshot? snapshot, SemanticElement? targetElement, string userGoal)
+    {
+        RiskAssessment risk = Classify(action, snapshot, targetElement, userGoal);
+        return risk with
+        {
+            Reason = PrivacyRedactor.RedactSecrets(risk.Reason),
+            Preview = PrivacyRedactor.RedactSecrets(risk.Preview)
+        };
+    }
+
+    private RiskAssessment Classify(ComputerUseAction action, SemanticSnapshot? snapshot, SemanticElement? targetElement, string userGoal)
     {
         string preview = action.CompactSummary();
         string winTitle = snapshot?.WindowTitle ?? "";
@@ -55,7 +70,9 @@ internal sealed partial class SafetyGuard
             if (tool is "write_file" or "write")
             {
                 string full = ResolveSafe(arg);
-                bool insideWorkspace = full.StartsWith(_workspacePath, StringComparison.OrdinalIgnoreCase);
+                string relative = Path.GetRelativePath(_workspacePath, full);
+                bool insideWorkspace = !Path.IsPathRooted(relative) && relative != ".." &&
+                    !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
                 if (SystemPathPattern().IsMatch(full))
                     return new(RiskTier.ConfirmRequired, "system_file_write",
                         "Writing inside a Windows system, program, or startup folder.",
@@ -66,6 +83,9 @@ internal sealed partial class SafetyGuard
                         $"Write to: {full}", RequiresTier2: false);
                 return RiskAssessment.Safe($"Write {Path.GetFileName(full)}");
             }
+
+            if (tool is "delete" or "delete_file" or "remove" or "remove_directory")
+                return new(RiskTier.ConfirmRequired, "permanent_delete", "Delete a file or directory.", arg, true);
 
             if (tool == "launch_app" && arg.Contains("regedit", StringComparison.OrdinalIgnoreCase))
                 return new(RiskTier.ConfirmRequired, "system_tool", "Opening Registry Editor.", arg, RequiresTier2: true);
@@ -86,9 +106,12 @@ internal sealed partial class SafetyGuard
         if (action.Action is "hotkey" or "keys")
         {
             string keys = (action.Keys ?? action.Target ?? "").ToLowerInvariant();
-            if (keys.Contains("shift+delete") || keys.Contains("shift+del"))
+            if (keys.Split('+').Any(key => key.Trim() is "enter" or "return") &&
+                (SendPostWindowPattern().IsMatch(winTitle) || keys.Contains("ctrl")))
+                return new(RiskTier.ConfirmRequired, "send_message", "This shortcut can submit a message.", preview, true);
+            if (keys is "del" or "delete" || keys.Contains("shift+delete") || keys.Contains("shift+del"))
                 return new(RiskTier.ConfirmRequired, "permanent_delete",
-                    "Shift+Delete permanently bypasses the Recycle Bin.", preview, RequiresTier2: true);
+                    "This shortcut can delete the selection.", preview, RequiresTier2: true);
             if (keys.Contains("alt+f4") && !userGoal.Contains("close", StringComparison.OrdinalIgnoreCase))
                 return new(RiskTier.ConfirmRequired, "close_window",
                     "Alt+F4 closes the active window, possibly discarding unsaved work.", preview, RequiresTier2: true);
@@ -107,7 +130,7 @@ internal sealed partial class SafetyGuard
                 return RiskAssessment.Safe(preview);
             }
 
-            string label = $"{targetElement?.Name} {targetElement?.AutomationId} {action.Query} {action.Text}";
+            string label = $"{targetElement?.Name} {targetElement?.AutomationId} {action.Query} {action.Target} {action.Selector} {action.Text}";
             if (DeleteLabelPattern().IsMatch(label))
                 return new(RiskTier.ConfirmRequired, "permanent_delete",
                     $"Action triggers deletion/removal: \"{label.Trim()}\".", preview, RequiresTier2: true);
@@ -138,7 +161,7 @@ internal sealed partial class SafetyGuard
                     preview, RequiresTier2: true);
         }
 
-        return RiskAssessment.Safe(preview);
+        return new(RiskTier.Reversible, "interaction", "Local interaction", preview);
     }
 
     /// <summary>
@@ -188,14 +211,7 @@ internal sealed partial class SafetyGuard
     /// Categories that MUST NEVER receive blanket task-wide approval ("Allow for this app").
     /// </summary>
     public static bool IsScopeApprovalForbidden(string? category) =>
-        (category ?? "").Trim().ToLowerInvariant() is
-            "destructive_shell" or
-            "catastrophicshell" or
-            "financial_payment" or
-            "credential_or_banking" or
-            "banking_navigation" or
-            "password_field" or
-            "permanent_delete";
+        !string.Equals(category, "close_window", StringComparison.OrdinalIgnoreCase);
 
     private string ResolveSafe(string raw)
     {

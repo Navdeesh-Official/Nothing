@@ -156,12 +156,18 @@ internal sealed class BatchEventWatcher : IDisposable
 /// continuous UIA3 WindowOpened/FocusChanged/StructureChanged + DXGI dirty-rect mid-batch verification,
 /// anti-hallucination guards, and verification notes.
 /// </summary>
-internal sealed class MicroPlanExecutor
+internal interface IActionExecutor
+{
+    Task<BatchExecutionResult> ExecuteBatchAsync(ComputerUseAction[] batch, BatchExecutionContext ctx,
+        LoopRecovery recovery, Stopwatch turnSw, CancellationToken cancellation);
+}
+
+internal sealed class MicroPlanExecutor : IActionExecutor
 {
     private readonly ElementRefTable _refs;
     private readonly UiaGroundingEngine _uia;
     private readonly OsFastPath _os;
-    private readonly SafetyGuard _safety;
+    private readonly ISafetyPolicy _safety;
     private readonly LabelOverlayManager? _labels;
     private readonly ScreenCaptureEngine? _capture;
     private readonly Func<string, ScreenRect?, CancellationToken, Task<string?>>? _waitForReply;
@@ -176,7 +182,7 @@ internal sealed class MicroPlanExecutor
         ElementRefTable refs,
         UiaGroundingEngine uia,
         OsFastPath os,
-        SafetyGuard safety,
+        ISafetyPolicy safety,
         LabelOverlayManager? labels,
         Func<string, ScreenRect?, CancellationToken, Task<string?>>? waitForReply,
         Func<ComputerUseAction, SemanticSnapshot?, bool, Action<AnnotationItem>?, CancellationToken, ModelSlot?, bool, ModelSlot?, Action<HudStatusUpdate>?, Task<ToolExecutionResult>> executeAction,
@@ -407,7 +413,7 @@ internal sealed class MicroPlanExecutor
                 break;
             }
 
-            if (!ctx.Settings.FullAccess && risk.Tier == RiskTier.ConfirmRequired)
+            if (risk.NeedsApproval(ctx.Settings.FullAccess))
             {
                 bool canScope = !SafetyGuard.IsScopeApprovalForbidden(risk.Category);
                 string appScopeKey = $"{currentSnap.ProcessName.ToLowerInvariant()}|{risk.Category.ToLowerInvariant()}";
@@ -436,6 +442,11 @@ internal sealed class MicroPlanExecutor
                         ctx.Trace.Add(new(stepCounter, action, false, "User denied action.", false, DateTimeOffset.UtcNow));
                         return Terminal(new(false, "Paused because you denied the requested action.", ctx.Trace.ToArray(), TargetProcess: lastTargetProcess, Timings: ctx.TimingLog.ToArray(), Goal: goal));
                     }
+                    cancellation.ThrowIfCancellationRequested();
+                    if (targetEl is not null && (!_refs.TryResolveFresh(targetEl.RefId, out var fresh, out _) ||
+                        fresh is null || fresh.Hwnd != targetEl.Hwnd || fresh.Name != targetEl.Name ||
+                        fresh.Bounds != targetEl.Bounds || !fresh.IsEnabled))
+                        return Terminal(new(false, "Target changed during approval. Inspect again.", ctx.Trace.ToArray(), Goal: goal));
                     if (decision == ApprovalDecision.AllowForAppThisTask && canScope)
                         ctx.ScopedApprovedApps?.Add(appScopeKey);
                 }
@@ -541,7 +552,10 @@ internal sealed class MicroPlanExecutor
             turnSw.Restart();
 
             string verifyNote = BuildPostActionVerificationNote(action, exec, titleBeforeExec, activeHwnd);
-            ctx.Trace.Add(new(stepCounter, action, exec.Succeeded, exec.Message, exec.StateMayHaveChanged, DateTimeOffset.UtcNow, stepMs));
+            var recorded = RoutineStore.CanReplay(action, targetEl) ? action :
+                new ComputerUseAction(action.Action, Op: action.Op, Text: PrivacyRedactor.Mask);
+            ctx.Trace.Add(new(stepCounter, recorded, exec.Succeeded, PrivacyRedactor.RedactSecrets(exec.Message),
+                exec.StateMayHaveChanged, DateTimeOffset.UtcNow, stepMs));
             batchObs.Add($"{bi + 1}. {(exec.Succeeded ? "OK" : "FAIL")}: {TrimCaption(exec.Message, 120)}" +
                          (verifyNote.Length > 0 ? $" {verifyNote}" : "") +
                          (!string.IsNullOrEmpty(exec.ExtractedData) && !exec.ExtractedData.StartsWith("STATE:", StringComparison.Ordinal)

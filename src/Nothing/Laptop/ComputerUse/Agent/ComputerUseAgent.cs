@@ -52,7 +52,7 @@ internal sealed class ComputerUseAgent
 
     private readonly ReflexRouter _reflex;
     private readonly TieredPlanner _planner;
-    private readonly MicroPlanExecutor _executor;
+    private readonly IActionExecutor _executor;
 
     private readonly List<AgentStepRecord> _lastTrace = [];
     private readonly ConcurrentQueue<string> _steeringQueue = new();

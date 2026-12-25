@@ -395,7 +395,7 @@ internal sealed class ComputerUseController : IDisposable
             _isTaskRunning = false;
             StopWalkthroughInternal();
             if (_voice.IsRecording) _voice.StopRecording();
-        _voice.StopSpeaking();
+            _voice.StopSpeaking();
             _waitingReplyTcs?.TrySetCanceled();
             _inlineConfirmTcs?.TrySetResult(false);
             _labels.ClearTransient();
@@ -1055,7 +1055,7 @@ internal sealed class ComputerUseController : IDisposable
             }
             catch { }
         }
-        CancellationTokenSource cts = BeginActiveRun(guardMouse: false, out long runSeq, preserveWalkthrough: true);
+        CancellationTokenSource cts = BeginActiveRun(guardMouse: !GuideOnly(prompt), out long runSeq, preserveWalkthrough: true);
         Action<HudStatusUpdate> runStatus = MakeRunStatusPublisher(runSeq, cts.Token);
         _isTaskRunning = true;
         SystemCursorManager.Pin("task");
@@ -1067,8 +1067,7 @@ internal sealed class ComputerUseController : IDisposable
                     liveHwnd, prompt, _settings, runStatus,
                     (req, ct) =>
                     {
-                        _hooks.EndGuarding();
-                        return WaitForApprovalAndRearmAsync(req, cts, false, ct);
+                        return WaitForApprovalAndRearmAsync(req, cts, true, ct);
                     },
                     item =>
                     {
@@ -1083,8 +1082,7 @@ internal sealed class ComputerUseController : IDisposable
                     prewarmedCursorTarget: prewarmedCursor,
                     requestScopedApproval: (req, ct) =>
                     {
-                        _hooks.EndGuarding();
-                        return WaitForScopedApprovalAndRearmAsync(req, cts, false, ct);
+                        return WaitForScopedApprovalAndRearmAsync(req, cts, true, ct);
                     }), cts.Token);
             if (!IsRunActive(runSeq, cts.Token))
             {
@@ -1184,33 +1182,8 @@ internal sealed class ComputerUseController : IDisposable
 
     private async Task<ApprovalDecision> WaitForScopedApprovalAndRearmAsync(ApprovalRequest req, CancellationTokenSource cts, bool guardMouse, CancellationToken ct)
     {
-        ApprovalDecision decision;
-        bool canScope = req.CanScopeApprove && !SafetyGuard.IsScopeApprovalForbidden(req.Category);
-        ScreenRect? badgeTarget = req.TargetBounds is { IsEmpty: false } tb ? tb
-            : _refs.All().FirstOrDefault(e => e.IsFocused && !e.Bounds.IsEmpty)?.Bounds;
-        if (badgeTarget is { IsEmpty: false } rect && !canScope)
-        {
-            var confirmTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _inlineConfirmTcs = confirmTcs;
-            _labels.ShowConfirmBadge(rect, req.Title, ResolveLiveExternalHwnd());
-            _hooks.WatchTabForConfirm = true;
-            using CancellationTokenRegistration reg = ct.Register(() => confirmTcs.TrySetCanceled(ct));
-            try
-            {
-                decision = await confirmTcs.Task.ConfigureAwait(false) ? ApprovalDecision.AllowOnce : ApprovalDecision.Deny;
-            }
-            catch (OperationCanceledException) { decision = ApprovalDecision.Deny; }
-            finally
-            {
-                _hooks.WatchTabForConfirm = false;
-                _labels.ClearConfirmBadge();
-                if (ReferenceEquals(_inlineConfirmTcs, confirmTcs)) _inlineConfirmTcs = null;
-            }
-        }
-        else
-        {
-            decision = await _hud.RequestScopedApprovalAsync(req, ct).ConfigureAwait(false);
-        }
+        _hooks.SetMouseGuardActive(false);
+        ApprovalDecision decision = await _hud.RequestScopedApprovalAsync(req, ct).ConfigureAwait(false);
         if (decision != ApprovalDecision.Deny && !ct.IsCancellationRequested)
             _hooks.BeginGuarding(cts, guardMouse);
         return decision;
@@ -1224,7 +1197,7 @@ internal sealed class ComputerUseController : IDisposable
             return;
         }
         nint liveHwnd = ResolveLiveExternalHwnd(consumeEphemeral: true);
-        CancellationTokenSource cts = BeginActiveRun(guardMouse: false);
+        CancellationTokenSource cts = BeginActiveRun(guardMouse: true);
         _isTaskRunning = true;
         SystemCursorManager.Pin("routine");
         try
@@ -1254,7 +1227,7 @@ internal sealed class ComputerUseController : IDisposable
 
             AgentRunResult result = await Task.Run(() =>
                 _routines.ReplayAsync(prepared, liveHwnd, _uia, _agent, _safety,
-                    (req, ct) => WaitForApprovalAndRearmAsync(req, cts, false, ct),
+                    (req, ct) => WaitForApprovalAndRearmAsync(req, cts, true, ct),
                     PublishStatus, cts.Token, _settings.FullAccess, _ocr), cts.Token);
             PublishStatus(new(result.Succeeded ? HudState.Done : HudState.Ready, result.Succeeded ? "Routine done" : "Stopped"));
             _hud.ShowResult(result.Summary, canSaveRoutine: false, canUndo: _undoStack.CanUndo);
