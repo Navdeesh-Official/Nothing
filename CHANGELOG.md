@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
+
+- **Privacy** masks sensitive fields in Windows and browser snapshots, form summaries and owned dialogs. Browser fills recheck the page after focus.
+- **Stop** cancels a restarted run immediately, including pending inference reads.
+- **Screen capture** handles layered overlays on Windows Server 2022 and samples DXGI visual signatures directly. OCR refreshes when small labels or privacy settings change.
 
 - **Guide only** highlights steps while you control the desktop. Autonomous runs can pause and replan from the current screen.
 - **Computer Use** checks targets before clicking, verifies field edits and rejects ambiguous browser tabs. Form filling supports up to five fields per batch.

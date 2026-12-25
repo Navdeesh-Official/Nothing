@@ -62,3 +62,8 @@
 
 - Move the historical 86/1 result outside the current scorecard table. Verified the totals against the individual rows in a combined build with the privacy follow-ups through 741f436.
 - Release passed 141/141. UIA p95 was 54.96 ms, GDI held at 68 and handles fell from 978 to 942. Manual stop p95 was 3.427 ms. Stalled HTTP stream cancellation took 3.195 ms.
+
+## Cycle 11
+
+- Both extracted 2.1.0 x64 packages launched and passed checksum verification. Release passed 141/141. UIA p95 was 64.70 ms and manual stop dispatch p95 was 3.349 ms.
+- The packaged CPU engine returned the correct structured answer twice with MiniCPM5-2B Q4_K_M. The second request reused 15 of 16 prompt tokens. GPU inference and live model operation through the desktop UI still need verification.

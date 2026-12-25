@@ -10,3 +10,4 @@ cycle,base,change,build_errors,build_warnings,passed,failed,wpf_passed,edge_pass
 8,90c67dc+741f436,Stalled HTTP cancellation,0,0,139,0,23,17,334,2060.94,,,
 9,dad7cd6,Owned dialog and UIA endurance,0,0,139,0,25,16,339,2027.73,,,
 10,1213b1a+741f436,Current scorecard totals,0,0,141,0,25,17,338,2094.96,,,
+11,147f083,2.1.0 portable packages,0,0,141,0,25,17,,,6.4,9.1,320000

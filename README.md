@@ -35,7 +35,7 @@
 - **Delegate a task.** Ask Nothing to work in a desktop app or browser. Review high-impact actions in the confirmation card. Double-tap Esc to interrupt a run.
 - **Work by voice.** Start a Live Call to ask follow-up questions, redirect a task or keep a checklist on screen.
 
-See [unreleased changes](CHANGELOG.md#unreleased) for features available in the source checkout ahead of the packaged release.
+See the [2.1.0 changelog](CHANGELOG.md#210) for Computer Use, privacy and reliability improvements.
 
 ---
 

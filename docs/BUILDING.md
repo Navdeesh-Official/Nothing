@@ -11,6 +11,10 @@
 - **Optional (for offline webcam hand-shape fallback in RPS):**
   - Python `opencv-python` and `numpy` (`pip install opencv-python numpy`)
 
+## Portable Windows x64 releases
+
+With the full build prerequisites installed, run `python tools/release.py v2.1.0` from the repository root. The tag must match the project version. The script stages a clean app, writes slim and full ZIPs into `dist/v2.1.0`, verifies archive integrity and generates SHA256SUMS.txt. Both packages omit user data and model weights.
+
 ## Quick Build & Run Tests
 
 ```powershell
