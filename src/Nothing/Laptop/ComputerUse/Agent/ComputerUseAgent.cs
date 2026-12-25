@@ -1386,6 +1386,9 @@ internal sealed class ComputerUseAgent
         nint hwnd = snap?.Hwnd ?? UiaGroundingEngine.ForegroundWindowHandle();
         ToolExecutionResult res = action.Action switch
         {
+            "inspect_context" => new(true, "Refreshed screen map.", false,
+                ExtractedData: _uia.CaptureSnapshot(hwnd, resetRefs: false).FormattedSkeleton),
+            "scroll_until" => await ScrollUntilAsync(action, hwnd, cancellation).ConfigureAwait(false),
             "interact" => await ExecuteInteractAsync(action, forceHardware, cancellation).ConfigureAwait(false),
             "find_act" => await ExecuteFindActAsync(action, hwnd, forceHardware, vocaelaGrounder, cpuOnly, cancellation).ConfigureAwait(false),
             "keys" => await ExecuteKeysAsync(action, hwnd, cancellation).ConfigureAwait(false),
@@ -1425,6 +1428,28 @@ internal sealed class ComputerUseAgent
             _inTaskMacros.RecordStep(++_currentMacroStepNo, action, macroEl, succeeded: true);
         }
         return res;
+    }
+
+    private async Task<ToolExecutionResult> ScrollUntilAsync(ComputerUseAction action, nint hwnd, CancellationToken cancellation)
+    {
+        string? previous = null;
+        int limit = Math.Clamp(action.Amount ?? 5, 1, 10);
+        for (int i = 0; i <= limit; i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (hwnd == 0 || UiaGroundingEngine.ForegroundWindowHandle() != hwnd)
+                return new(false, "Scroll target lost focus.");
+            var snapshot = _uia.CaptureSnapshot(hwnd, resetRefs: false);
+            var match = snapshot.Elements.FirstOrDefault(e => !e.IsRedacted && !e.Bounds.IsEmpty &&
+                e.Name.Contains(action.Query!, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) return new(true, $"Found [{match.RefId}] after {i} scrolls.", i > 0);
+            if (i == limit || previous == snapshot.FormattedSkeleton) break;
+            previous = snapshot.FormattedSkeleton;
+            var scroll = await _actuator.ScrollAsync(action.Ref, action.Direction ?? "down", 3, cancellation).ConfigureAwait(false);
+            if (!scroll.Succeeded) return scroll;
+            await _uia.WaitForSettleAsync(80, 40, 300, cancellation).ConfigureAwait(false);
+        }
+        return new(false, "Target not found before scrolling stopped.");
     }
 
     private async Task<ToolExecutionResult> ExecuteInteractAsync(ComputerUseAction action, bool forceHardware, CancellationToken cancellation)

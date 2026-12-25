@@ -130,7 +130,7 @@ internal sealed partial class InferenceEngine
                 body["response_format"] = new
                 {
                     type = "json_schema",
-                    json_schema = new { name = "computer_use_action", strict = false, schema = jsonSchema.Value },
+                    json_schema = new { name = "computer_use_action", strict = true, schema = jsonSchema.Value },
                 };
             }
 
@@ -139,20 +139,17 @@ internal sealed partial class InferenceEngine
 
             try
             {
-                HttpResponseMessage response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode && jsonSchema.HasValue && body.ContainsKey("response_format"))
+                HttpResponseMessage response;
+                try
                 {
-                    response.Dispose();
-                    body["response_format"] = new { type = "json_object" };
                     response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        response.Dispose();
-                        body.Remove("response_format");
-                        response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
-                    }
                 }
-
+                catch (HttpRequestException) when (session.Process.HasExited && !timeout.IsCancellationRequested)
+                {
+                    Reset();
+                    session = await EnsureSession(model, context, cpuOnly, status, timeout.Token).ConfigureAwait(false);
+                    response = await SendOnceAsync(session, body, timeout.Token).ConfigureAwait(false);
+                }
                 using (response)
                 {
                     if (!response.IsSuccessStatusCode)
