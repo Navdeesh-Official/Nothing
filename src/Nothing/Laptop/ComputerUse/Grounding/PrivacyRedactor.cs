@@ -84,7 +84,7 @@ internal static partial class PrivacyRedactor
     [GeneratedRegex(@"\b(password|passwd|passphrase|cvv|cvc|otp|totp|api[-_\s]?key|private[-_\s]?key|seed\s*phrase|recovery\s*phrase)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StrongSecretField();
 
-    [GeneratedRegex(@"^(button|hyperlink|link|tab|tabitem|menuitem|heading|text)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(button|hyperlink|link|tab|tabitem|menuitem|heading|text|document)$", RegexOptions.IgnoreCase)]
     private static partial Regex NonInputSafeRole();
 
     [GeneratedRegex(@"^(keepass|keepassxc|1password|bitwarden|lastpass|dashlane|enpass|roboform|protonpass|nordpass|credentialuibroker|consent)$", RegexOptions.IgnoreCase)]

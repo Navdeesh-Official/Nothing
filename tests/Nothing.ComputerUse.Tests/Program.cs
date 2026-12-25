@@ -1992,6 +1992,16 @@ Run("SkillCompiler.CompilePersistReplayAndDemote", () =>
     finally { try { Directory.Delete(dir, true); } catch { } }
 });
 
+Run("Privacy.DocumentTitles", () =>
+{
+    Assert(!PrivacyRedactor.IsSensitiveField("The Secret Garden", "", "document", "", false),
+        "An ordinary document title must remain readable");
+    Assert(PrivacyRedactor.IsSensitiveField("Private key", "", "document", "", false),
+        "Strong secret labels must remain protected");
+    Assert(PrivacyRedactor.IsSensitiveField("Secret", "", "edit", "", false),
+        "Editable secret fields must remain protected");
+});
+
 // False-stop & interrupt-hardening regression tests
 Run("Reliability.HooksRejectFalseInterrupts", () =>
 {
