@@ -11,3 +11,9 @@
 - Set affinity before WPF presents layered windows on error 8. Retry transient Edge profile access failures within the existing cleanup budget.
 - Release passed 124/124. A green background stayed green under a magenta overlay in DXGI samples. Clearing protection while hidden restored magenta.
 - Across 500 warm 100×100 crops, GDI stayed at 22 and handles at 430. Working set rose from 87 to 106 MiB. Next check visible HUD toggles and capture allocations.
+
+## Cycle 2
+
+- Windows also rejected clearing affinity on a visible layered window. Retry with the HUD briefly hidden and restore it without activation.
+- Release passed 124/124 including native readback after disabling and re-enabling protection on the same live HUD.
+- Profile visual signatures next. The live stream currently allocates a full client bitmap for a 384-byte sample.

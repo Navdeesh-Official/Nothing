@@ -34,7 +34,7 @@ Use an unlocked Windows desktop with Microsoft Edge installed. Quit Nothing from
 dotnet run --project tests/Nothing.ComputerUse.Tests -c Release -- --desktop --browser --scorecard scorecard.md
 ```
 
-Use `--desktop` for the WPF fixture or `--browser` for a temporary Edge profile and local test page. The scorecard records elapsed time and pass or fail for each check. See [regression measurements](ARCHITECTURE.md#regression-measurements) for the baseline and known display-affinity failure.
+Use `--desktop` for the WPF fixture or `--browser` for a temporary Edge profile and local test page. The scorecard records elapsed time and pass or fail for each check. See [regression measurements](ARCHITECTURE.md#regression-measurements) for the Windows baseline and capture checks.
 
 ## Full Desktop Installer Script (with Engines & Launcher)
 

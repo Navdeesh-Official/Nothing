@@ -147,12 +147,11 @@ internal sealed class ScreenCaptureEngine : IDisposable
         if (SetWindowDisplayAffinity(hwnd, requested)) return true;
 
         // Server 2022 can reject per-pixel layered windows with ERROR_NOT_ENOUGH_MEMORY.
-        // Set affinity before WPF presents the first frame. Never restyle a visible window.
+        // Only restyle hidden windows, including the HUD during a privacy setting change.
         const int errorNotEnoughMemory = 8;
         const int extendedStyle = -20;
         const int layered = 0x00080000;
-        if (Marshal.GetLastPInvokeError() != errorNotEnoughMemory ||
-            requested != WDA_EXCLUDEFROMCAPTURE || IsWindowVisible(hwnd)) return false;
+        if (Marshal.GetLastPInvokeError() != errorNotEnoughMemory || IsWindowVisible(hwnd)) return false;
 
         var source = HwndSource.FromHwnd(hwnd);
         int style = GetWindowLongW(hwnd, extendedStyle);

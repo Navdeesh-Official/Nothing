@@ -8,7 +8,7 @@ Nothing is designed to keep your credentials, screen content, voice audio, and l
 - **Encrypted secrets at rest:** Cloud API keys and ChatGPT OAuth access/refresh tokens are encrypted using **Windows DPAPI** (`DataProtectionScope.CurrentUser`). Nobody else (and no other Windows user account) can decrypt them.
 - **No third-party auth relays:** ChatGPT sign-in uses direct OAuth 2.0 PKCE (`S256`) with `auth.openai.com`.
 - **No telemetry:** Nothing sends zero analytics, crash reports, or usage tracking.
-- **Screen-share privacy:** Enable **Hide capsule from screenshots and screen shares** to request Windows `WDA_EXCLUDEFROMCAPTURE`. Windows Server 2022 returned error 8 during validation. When a visible overlay lacks protection, the local capture engine falls back to BitBlt. External screen sharing can still show the overlay. Verify exclusion with the intended recorder before displaying private material.
+- **Screen-share privacy:** Enable **Hide capsule from screenshots and screen shares** to request Windows `WDA_EXCLUDEFROMCAPTURE`. The capsule may briefly disappear while Windows applies the setting. If Windows rejects exclusion, the local BitBlt fallback and external recorders can still show the overlay. Verify exclusion with the intended recorder before displaying private material.
 
 ## Computer Use Safety Guardrails
 

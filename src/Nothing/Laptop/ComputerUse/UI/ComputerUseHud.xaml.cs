@@ -139,6 +139,14 @@ public partial class ComputerUseHud : Window
         if (_hwnd == 0) _hwnd = new WindowInteropHelper(this).Handle;
         if (_hwnd == 0) return;
         bool ok = ScreenCaptureEngine.SetCaptureExcluded(_hwnd, _hideFromCapture);
+        if (!ok && IsVisible && ScreenCaptureEngine.GetWindowDisplayAffinitySafe(_hwnd, out uint affinity) &&
+            affinity != (_hideFromCapture ? ScreenCaptureEngine.WDA_EXCLUDEFROMCAPTURE : ScreenCaptureEngine.WDA_NONE))
+        {
+            // The layered-window fallback requires a hidden HWND. ShowActivated is false.
+            Hide();
+            try { ok = ScreenCaptureEngine.SetCaptureExcluded(_hwnd, _hideFromCapture); }
+            finally { Show(); }
+        }
         _isExcluded = _hideFromCapture && ok;
     }
 
