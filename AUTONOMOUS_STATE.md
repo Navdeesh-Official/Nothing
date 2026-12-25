@@ -46,3 +46,8 @@
 - The 180 ms duplicate-stop cooldown suppressed cancellation across rapid restarts. Serialize guard transitions and always accept the first interrupt after BeginGuarding.
 - All 500 immediate manual stops cancelled the new token. Median 0.743 ms, p95 2.347 ms, maximum 4.670 ms from manual trigger through modifier release and event dispatch queueing. Physical input, HTTP shutdown and HUD paint latency remain unmeasured.
 - Release passed 136/136. Next check cancellation propagation through inference.
+
+## Cycle 8
+
+- Stream one synthetic token over loopback HTTP and hold the response open. The stop request cancelled the pending provider read in 2.463 ms in the combined run. This covers client cancellation without a live model.
+- Tested the interrupt branch plus the privacy follow-ups through 741f436 in a separate build directory. Release passed 139/139 with 23 desktop and 17 Edge checks. Manual stop p95 was 1.504 ms across 500 restarts. Physical input to HUD latency remains unmeasured.
