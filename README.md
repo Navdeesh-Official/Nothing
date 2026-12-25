@@ -184,7 +184,7 @@ Every user can tailor Nothing to their own machine and workflow — see the full
 - **Hardware-adaptive sizing:** `SystemHardwareInfo` detects live GPU VRAM, RAM, and CPU threads at runtime.
 - **Label positions:** Pick any of 9 default anchors in Settings, by voice, or by right-clicking any label on screen.
 - **Voice & STT:** Switch between Parakeet TDT 0.6B (English), Whisper `small.en`, multilingual Whisper `small`, or `tiny`; pin any microphone; pick your Live Call voice; toggle Silent Label Mode.
-- **Cursor & Safety:** Tune cursor speed (`Instant` → `Deliberate`), toggle **Ask before risky actions**, **Hide capsule from screenshots/screen shares**, and manage **Max turns**.
+- **Cursor & Safety:** Tune cursor speed (`Instant` → `Deliberate`), toggle **Ask before closing windows unexpectedly**, **Hide capsule from screenshots/screen shares**, and manage **Max turns**.
 - **Routines & MCP:** Save reusable workflows with `{{variables}}` and voice aliases, and connect external MCP servers in `Data\mcp-clients.json`.
 
 ---

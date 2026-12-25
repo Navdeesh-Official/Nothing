@@ -579,7 +579,7 @@ public partial class MainWindow : Window
         string cuModelLabel = cu.IsLocalMode
             ? $"Local ({Nothing.ComputerUse.ComputerUseController.SelectBestLocalModel(_catalog.Slots, SelectedModel)?.DisplayName ?? "On-device"})"
             : cuCloudName;
-        string safetyLabel = cu.FullAccess ? "Full access" : "Ask before risky actions";
+        string safetyLabel = cu.FullAccess ? "Allow unexpected window closes" : "Ask before closing windows unexpectedly";
         cuSummary = $"{cuModelLabel} · {cu.MouseSpeed} cursor · {safetyLabel}";
         var img = _state.ImageOptions ?? new ImageSettings();
         imgSummary = $"{img.Width}×{img.Height} · {img.Steps} steps · {img.Encoding}";
