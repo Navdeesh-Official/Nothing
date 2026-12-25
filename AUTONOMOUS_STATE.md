@@ -23,3 +23,9 @@
 - Sample the DXGI buffer under its lock. Clean Release passed 126/126 including a custom grid comparison and 500 live samples (6.5 µs median, 10.2 µs p95, 320000 bytes allocated).
 - Separate static 786×586 DXGI comparison after 20 warmups, 500 signatures matching full-frame pixels. GDI 22, handles 425, working set 92–93 MiB after optimization. CSV signature columns refer to this comparison.
 - Next measure changing content, mixed DPI and live OCR. Inference, VRAM and COM reference counts remain unverified on this host.
+
+## Cycle 4
+
+- Reusing one OCR engine returned WINDOWS after a change to CAPSULE. Sparse dHash sampling missed changed pixels. Fingerprint all region rows and publish one complete cache entry keyed by window, bounds, privacy and limit.
+- The shared desktop fixture captured the background instead of its label. An independent topmost OCR window passed changing text, stable references and a sensitive title transition with --ocr. Release passed 127/127.
+- Separate en-US DXGI probe matched 21 changes and 21 repeats using one engine. Next address sensitive UIA values observed in snapshots and form summaries.

@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO.Hashing;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Graphics.Imaging;
@@ -9,21 +10,20 @@ namespace Nothing.ComputerUse;
 
 /// <summary>
 /// Fast WinRT OCR + crop-and-zoom capture layer powered by ScreenCaptureEngine (DXGI Desktop Duplication
-/// + BitBlt fallback). Uses 64-bit perceptual frame hashing and 2x2 dirty-region caching so unchanged
-/// windows/regions return cached boxes in 0 ms.
+/// + BitBlt fallback). Fingerprints every row of each OCR region to detect small text edits.
 /// </summary>
 internal sealed class OcrFallback : IDisposable
 {
     private readonly ElementRefTable _refs;
     private readonly ScreenCaptureEngine _capture;
     private readonly OcrEngine? _engine;
+    private readonly SemaphoreSlim _recognition = new(1, 1);
     private readonly object _cacheLock = new();
+    private int _generation;
+    private CacheEntry? _cache;
 
-    private nint _cachedHwnd;
-    private ScreenRect _cachedClientRect;
-    private ulong _cachedFullHash;
-    private readonly ulong[] _quadHashes = new ulong[4];
-    private readonly List<SemanticElement>[] _quadElements = [[], [], [], []];
+    private sealed record Region(UInt128 Fingerprint, List<SemanticElement> Elements);
+    private sealed record CacheEntry(nint Hwnd, ScreenRect Bounds, bool Sensitive, int Limit, Region[] Regions);
 
     public bool IsAvailable => _engine is not null;
     public string? LanguageTag => _engine?.RecognizerLanguage.LanguageTag;
@@ -45,85 +45,76 @@ internal sealed class OcrFallback : IDisposable
     public async Task<SemanticElement[]> ExtractTextElementsAsync(nint hwnd, int maxElements = 64,
         ScreenRect? cropHint = null, CancellationToken cancellation = default)
     {
-        if (_engine is null || hwnd == 0 || !ElementRefTable.IsWindowAlive(hwnd)) return [];
-
-        ScreenRect clientRect = cropHint is { IsEmpty: false } c ? c : ScreenCaptureEngine.GetClientScreenBounds(hwnd);
-        if (clientRect.IsEmpty || clientRect.Width < 20 || clientRect.Height < 20) return [];
-
-        CapturedFrame? frame = _capture.CaptureScreenRect(clientRect, hwnd);
-        if (frame is null) return [];
-
-        // Fast path: 0 ms OCR when the perceptual hash of the entire client area is unchanged!
-        lock (_cacheLock)
+        if (_engine is null || hwnd == 0 || maxElements <= 0) return [];
+        await _recognition.WaitAsync(cancellation).ConfigureAwait(false);
+        try
         {
-            if (hwnd == _cachedHwnd && frame.ScreenBounds == _cachedClientRect &&
-                ScreenCaptureEngine.HammingDistance(frame.PerceptualHash, _cachedFullHash) <= 0)
+            if (!ElementRefTable.IsWindowAlive(hwnd)) return [];
+            CacheEntry? previous;
+            int generation;
+            lock (_cacheLock)
             {
-                var allCached = _quadElements.SelectMany(x => x).Take(maxElements).ToArray();
-                return _refs.ReplaceSource(ElementSource.Ocr, allCached);
+                previous = _cache;
+                generation = _generation;
             }
-        }
 
-        string title = UiaGroundingEngine.GetWindowTitle(hwnd);
-        string proc = UiaGroundingEngine.GetProcessName(hwnd);
-        bool sensitiveWindow = PrivacyRedactor.IsSensitiveWindow(title, proc);
+            var bounds = cropHint is { IsEmpty: false } crop ? crop : ScreenCaptureEngine.GetClientScreenBounds(hwnd);
+            if (bounds.Width < 20 || bounds.Height < 20) return [];
+            var frame = _capture.CaptureScreenRect(bounds, hwnd);
+            if (frame is null) return [];
 
-        bool fullCacheInvalid;
-        lock (_cacheLock)
-            fullCacheInvalid = hwnd != _cachedHwnd || frame.ScreenBounds != _cachedClientRect;
+            bool sensitive = PrivacyRedactor.IsSensitiveWindow(
+                UiaGroundingEngine.GetWindowTitle(hwnd), UiaGroundingEngine.GetProcessName(hwnd));
+            if (previous?.Hwnd != hwnd || previous.Bounds != frame.ScreenBounds ||
+                previous.Sensitive != sensitive || previous.Limit < maxElements)
+                previous = null;
 
-        int midX = frame.Width / 2;
-        int midY = frame.Height / 2;
-        (int X, int Y, int W, int H)[] quads =
-        [
-            (0, 0, midX, midY),
-            (midX, 0, frame.Width - midX, midY),
-            (0, midY, midX, frame.Height - midY),
-            (midX, midY, frame.Width - midX, frame.Height - midY),
-        ];
+            int columns = frame.Width >= 32 ? 2 : 1;
+            int rows = frame.Height >= 32 ? 2 : 1;
+            var regions = new Region[columns * rows];
+            var hash = new XxHash128();
+            for (int i = 0; i < regions.Length; i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                int column = i % columns, row = i / columns;
+                int x = column * frame.Width / columns, y = row * frame.Height / rows;
+                int width = (column + 1) * frame.Width / columns - x;
+                int height = (row + 1) * frame.Height / rows - y;
+                for (int line = y; line < y + height; line++)
+                    hash.Append(frame.BgraPixels.AsSpan(line * frame.Stride + x * 4, width * 4));
+                UInt128 fingerprint = hash.GetCurrentHashAsUInt128();
+                hash.Reset();
+                if (previous is not null && previous.Regions[i].Fingerprint == fingerprint)
+                {
+                    regions[i] = previous.Regions[i];
+                    continue;
+                }
 
-        var collected = new List<SemanticElement>(maxElements);
-        for (int qi = 0; qi < 4; qi++)
-        {
+                using var bitmap = CropToSoftwareBitmap(frame, x, y, width, height);
+                if (bitmap is null) return [];
+                var result = await _engine.RecognizeAsync(bitmap).AsTask(cancellation).ConfigureAwait(false);
+                var origin = new ScreenRect(frame.ScreenBounds.X + x, frame.ScreenBounds.Y + y, width, height);
+                var elements = new List<SemanticElement>();
+                ExtractLines(result, origin, frame.ScreenBounds, hwnd, sensitive, elements, maxElements);
+                regions[i] = new Region(fingerprint, elements);
+            }
+
+            // Publish a complete snapshot only. Interrupted reads must never mix two windows.
             cancellation.ThrowIfCancellationRequested();
-            var q = quads[qi];
-            if (q.W < 16 || q.H < 16) continue;
-            ulong qHash = ScreenCaptureEngine.ComputeRegionHash(frame.BgraPixels, frame.Width, frame.Height, frame.Stride, q.X, q.Y, q.W, q.H);
-            bool unchanged;
-            lock (_cacheLock)
-                unchanged = !fullCacheInvalid && ScreenCaptureEngine.HammingDistance(qHash, _quadHashes[qi]) <= 0;
-
-            if (unchanged)
-            {
-                lock (_cacheLock) collected.AddRange(_quadElements[qi]);
-                continue;
-            }
-
-            var quadList = new List<SemanticElement>(24);
-            using SoftwareBitmap? sb = CropToSoftwareBitmap(frame, q.X, q.Y, q.W, q.H);
-            if (sb is not null)
-            {
-                OcrResult res = await _engine.RecognizeAsync(sb).AsTask(cancellation).ConfigureAwait(false);
-                var origin = new ScreenRect(frame.ScreenBounds.X + q.X, frame.ScreenBounds.Y + q.Y, q.W, q.H);
-                ExtractLines(res, origin, frame.ScreenBounds, hwnd, sensitiveWindow, quadList, maxElements);
-            }
-
             lock (_cacheLock)
             {
-                _quadHashes[qi] = qHash;
-                _quadElements[qi] = quadList;
+                if (generation != _generation) return [];
+                _cache = new CacheEntry(hwnd, frame.ScreenBounds, sensitive, maxElements, regions);
+                // Resolve IDs before ReplaceSource retires the previous mappings.
+                var current = regions.SelectMany(r => r.Elements).Take(maxElements)
+                    .Select(e => e with { RefId = _refs.AssignRef(ElementSource.Ocr, e.RuntimeKey) }).ToArray();
+                return _refs.ReplaceSource(ElementSource.Ocr, current);
             }
-            collected.AddRange(quadList);
         }
-
-        lock (_cacheLock)
+        finally
         {
-            _cachedHwnd = hwnd;
-            _cachedClientRect = frame.ScreenBounds;
-            _cachedFullHash = frame.PerceptualHash;
+            _recognition.Release();
         }
-
-        return _refs.ReplaceSource(ElementSource.Ocr, collected.Take(maxElements));
     }
 
     private void ExtractLines(OcrResult result, ScreenRect quadOrigin, ScreenRect windowRect,
@@ -170,13 +161,12 @@ internal sealed class OcrFallback : IDisposable
             Math.Max(4, (int)Math.Round(maxB - minY)));
 
         bool redacted = sensitiveWindow || PrivacyRedactor.IsSensitiveField(raw, null, "text", null, false);
-        string safeText = sensitiveWindow ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(raw);
+        string safeText = redacted ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(raw);
         string key = $"ocr:{hwnd}:{bounds.X / 8}:{bounds.Y / 8}:{safeText}";
-        string refId = _refs.AssignRef(ElementSource.Ocr, key);
 
         string zone = InferZone(bounds, windowRect);
         output.Add(new SemanticElement(
-            RefId: refId,
+            RefId: "",
             Source: ElementSource.Ocr,
             Role: "ocr_text",
             Name: safeText,
@@ -302,13 +292,8 @@ internal sealed class OcrFallback : IDisposable
     {
         lock (_cacheLock)
         {
-            _cachedHwnd = 0;
-            _cachedFullHash = 0;
-            for (int i = 0; i < 4; i++)
-            {
-                _quadHashes[i] = 0;
-                _quadElements[i] = [];
-            }
+            _generation++;
+            _cache = null;
         }
     }
 
@@ -326,5 +311,9 @@ internal sealed class OcrFallback : IDisposable
 
     internal static ScreenRect GetRawWindowRect(nint hwnd) => ScreenCaptureEngine.GetClientScreenBounds(hwnd);
 
-    public void Dispose() => _capture.Dispose();
+    public void Dispose()
+    {
+        InvalidateCache();
+        _capture.Dispose();
+    }
 }

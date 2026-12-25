@@ -36,6 +36,8 @@ dotnet run --project tests/Nothing.ComputerUse.Tests -c Release -- --desktop --b
 
 Use `--desktop` for the WPF fixture or `--browser` for a temporary Edge profile and local test page. The scorecard records elapsed time and pass or fail for each check. See [regression measurements](ARCHITECTURE.md#regression-measurements) for the Windows baseline and capture checks.
 
+Add `--ocr` on an English Windows desktop with the OCR language pack installed to check changing labels, stable references and privacy transitions with a single live OCR engine.
+
 ## Full Desktop Installer Script (with Engines & Launcher)
 
 To download pinned `llama.cpp`, VC++ runtime DLLs, `stable-diffusion.cpp` (for local image generation), compile the native Win32 launcher (`src/Launcher`), and install **Nothing** into `%LOCALAPPDATA%\Programs\Nothing` with a Start Menu shortcut:

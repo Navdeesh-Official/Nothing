@@ -57,6 +57,9 @@ void Assert(bool cond, string msg)
     if (!cond) throw new InvalidOperationException(msg);
 }
 
+if (args.Contains("--ocr"))
+    Run("Desktop.OcrCache", DesktopBenchmarks.CheckOcrCache);
+
 // 1. Test 1: ExtractOpeningAppAlias handles OS qualifiers
 Run("Test1.ExtractOpeningAppAlias", () =>
 {
