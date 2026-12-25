@@ -67,3 +67,8 @@
 
 - Both extracted 2.1.0 x64 packages launched and passed checksum verification. Release passed 141/141. UIA p95 was 64.70 ms and manual stop dispatch p95 was 3.349 ms.
 - The packaged CPU engine returned the correct structured answer twice with MiniCPM5-2B Q4_K_M. The second request reused 15 of 16 prompt tokens. GPU inference and live model operation through the desktop UI still need verification.
+
+## Cycle 12
+
+- Reproduced a negated prompt selecting a routine and a synthetic password reaching live-call history. Restricted routine selection to unique commands and applied secret masking before utterance compression.
+- Retried Edge port discovery during exclusive file writes. Release passed 143/143 and the browser build passed 117/117. UIA snapshot p95 was 49.77 ms and manual stop p95 was 2.481 ms.

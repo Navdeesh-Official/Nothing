@@ -33,8 +33,7 @@ internal static class BrowserBenchmarks
             var refs = new ElementRefTable();
             await using var cdp = new CdpBridge(refs);
             string portFile = Path.Combine(directory.FullName, "DevToolsActivePort");
-            while (!File.Exists(portFile)) await Task.Delay(100, token);
-            int port = int.Parse((await File.ReadAllLinesAsync(portFile, token))[0]);
+            int port = await ReadPortAsync(portFile, token);
             CdpTarget? target = null;
             while (target is null)
             {
@@ -121,6 +120,24 @@ internal static class BrowserBenchmarks
                     await Task.Delay(150);
                 }
             }
+        }
+    }
+
+    private static async Task<int> ReadPortAsync(string path, CancellationToken token)
+    {
+        while (true)
+        {
+            try
+            {
+                string[] lines = await File.ReadAllLinesAsync(path, token);
+                if (lines.Length >= 2 && int.TryParse(lines[0], out int port) && port is > 0 and <= 65535)
+                    return port;
+            }
+            catch (IOException)
+            {
+                // Edge may still be creating the file or holding it exclusively.
+            }
+            await Task.Delay(100, token);
         }
     }
 }

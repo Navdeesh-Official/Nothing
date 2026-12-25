@@ -4001,6 +4001,34 @@ await RunAsync("Realtime.RpsControllerEndToEnd", async () =>
     finally { try { Directory.Delete(tmpDir, true); } catch { } }
 });
 
+Run("Upgrade.RoutineVoiceSelection", () =>
+{
+    var dir = Directory.CreateTempSubdirectory();
+    try
+    {
+        var store = new RoutineStore(dir.FullName);
+        var refs = new ElementRefTable();
+        store.Save(store.BuildFromTrace("Mail report", "", null, [], refs, ["morning", "send report"]));
+        store.Save(store.BuildFromTrace("Mail", "", null, [], refs, ["morning"]) with { LastRunUtc = DateTimeOffset.UtcNow.AddMinutes(1) });
+        Assert(store.FindByNameOrAlias("do not run Mail") is null, "Negated request selected a routine");
+        Assert(store.FindByNameOrAlias("open Gmail") is null, "Substring selected a routine");
+        Assert(store.FindByNameOrAlias("morning") is null, "Shared alias must not select by recency");
+        Assert(store.FindByNameOrAlias("Mail report")?.Name == "Mail report", "Exact name lost to prefix");
+        Assert(store.FindByNameOrAlias("Please run Mail report.")?.Name == "Mail report", "Explicit command missed");
+        Assert(store.FindByNameOrAlias("send report")?.Name == "Mail report", "Unique alias missed");
+    }
+    finally { dir.Delete(true); }
+});
+
+Run("Upgrade.LiveCallMemoryRedaction", () =>
+{
+    var memory = new LiveCallWorkingMemory();
+    memory.BeginSession();
+    memory.RecordUtterance("user", "Example password=syntheticFixture");
+    string context = memory.FormatForAgentPrompt("continue", "editor", null);
+    Assert(context.Contains(PrivacyRedactor.Mask) && !context.Contains("syntheticFixture"), "Voice history exposed a synthetic value");
+});
+
 Run("LiveCall.WorkingMemoryAndNavigationRecall", () =>
 {
     var mem = new LiveCallWorkingMemory();

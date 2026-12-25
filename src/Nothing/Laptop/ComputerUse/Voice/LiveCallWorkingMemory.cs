@@ -123,7 +123,7 @@ internal sealed partial class LiveCallWorkingMemory
     public void RecordUtterance(string role, string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
-        string clean = Flatten(text, 240);
+        string clean = Flatten(PrivacyRedactor.RedactSecrets(text), 240);
         if (clean.Length == 0) return;
         lock (_lock)
         {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1
+
+- Saved routines now require a unique name or voice alias. Say the name alone or use a command such as “Please run Mail report.” A partial match inside another request no longer starts a routine.
+- Live-call history masks recognized secret values before storing utterances or summarizing earlier requests.
+
 ## 2.1.0
 
 - **Privacy** masks sensitive fields in Windows and browser snapshots, form summaries and owned dialogs. Browser fills recheck the page after focus.
