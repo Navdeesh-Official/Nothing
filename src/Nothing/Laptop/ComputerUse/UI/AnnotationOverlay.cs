@@ -15,7 +15,23 @@ namespace Nothing.ComputerUse;
 /// zero fullscreen continuous aura/shaders, collapsed when idle (0% CPU / 0% GPU), and a tiny
 /// dedicated AI cursor window moved directly via SetWindowPos so cursor glides composite ~200x fewer pixels.
 /// </summary>
-internal sealed class AnnotationOverlay : Window
+internal interface IOverlayRenderer
+{
+    event Action<string>? LabelDismissedByUser;
+    event Action<int, int>? TrackedWindowMoved;
+    int AnnotationCount { get; }
+    void SetTrackedWindow(nint hwnd);
+    string FormatActiveAnnotationsSummary();
+    void ClearItemsOnly();
+    int UndoLastAnnotation();
+    int RemoveMatching(string? colorHexFilter, AnnotationKind? kindFilter, string? textFilter, bool removeAll);
+    int RecolorMatching(string newColorHex, string? colorHexFilter, AnnotationKind? kindFilter, string? textFilter);
+    void AddOrReplace(AnnotationItem item);
+    void SetLiveLabels(IReadOnlyList<LiveLabelState> labels);
+    byte[]? CaptureWithLabelsCompositePng(ScreenCaptureEngine capture, IReadOnlyList<LiveLabelState> labels, ScreenRect? cropBounds, nint hintHwnd);
+}
+
+internal sealed class AnnotationOverlay : Window, IOverlayRenderer
 {
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_LAYERED = 0x00080000;
@@ -90,6 +106,10 @@ internal sealed class AnnotationOverlay : Window
         _host.Visibility = Visibility.Collapsed;
 
         Content = _host;
+        Loaded += (_, _) =>
+        {
+            if (!_isExcluded) _isExcluded = ScreenCaptureEngine.ExcludeWindowFromCapture(_hwnd);
+        };
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;

@@ -149,7 +149,7 @@ internal sealed record ComputerUseSettings(
     string CustomInstructions = "",
     bool ContinuousVoice = false,
     bool EnableWebcamVision = true,
-    bool HideCapsuleFromCapture = false,
+    bool HideCapsuleFromCapture = true,
     bool EnableVoiceReply = false,
     int? EscalationModelSlot = null, // null = auto (remote -> InferSSD -> largest 4B); -1 = disabled; 0..9 / 100+ = pinned
     bool AutoEscalation = true,

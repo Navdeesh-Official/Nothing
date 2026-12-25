@@ -10,9 +10,9 @@ namespace Nothing.ComputerUse;
 /// </summary>
 internal sealed class TieredPlanner
 {
-    private readonly InferenceEngine _engine;
+    private readonly IInferenceBackend _engine;
 
-    public TieredPlanner(InferenceEngine engine)
+    public TieredPlanner(IInferenceBackend engine)
     {
         _engine = engine;
     }

@@ -121,12 +121,23 @@ internal sealed class ScreenCaptureEngine : IDisposable
     private long _lastCaptureTick;
     private System.Threading.Timer? _idleReleaseTimer;
 
+    // SRCCOPY without CAPTUREBLT omits layered windows on compatible GDI desktops.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<nint, byte> UnprotectedOverlays = new();
+
     public static bool ExcludeWindowFromCapture(nint hwnd) => SetCaptureExcluded(hwnd, excluded: true);
 
     public static bool SetCaptureExcluded(nint hwnd, bool excluded)
     {
         if (hwnd == 0) return false;
-        try { return SetWindowDisplayAffinity(hwnd, excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE); }
+        try
+        {
+            uint requested = excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
+            bool applied = SetWindowDisplayAffinity(hwnd, requested) &&
+                GetWindowDisplayAffinity(hwnd, out uint actual) && actual == requested;
+            if (excluded && !applied) UnprotectedOverlays[hwnd] = 0;
+            else UnprotectedOverlays.TryRemove(hwnd, out _);
+            return applied;
+        }
         catch { return false; }
     }
 
@@ -347,6 +358,12 @@ internal sealed class ScreenCaptureEngine : IDisposable
     public CapturedFrame? CaptureScreenRect(ScreenRect target, nint hintHwnd = 0)
     {
         if (_disposed || target.IsEmpty || target.Width < 4 || target.Height < 4) return null;
+
+        foreach (nint overlay in UnprotectedOverlays.Keys)
+        {
+            if (!IsWindow(overlay)) UnprotectedOverlays.TryRemove(overlay, out _);
+            else if (IsWindowVisible(overlay)) return CaptureBitBlt(target);
+        }
 
         lock (_lock)
         {
@@ -842,7 +859,9 @@ internal sealed class ScreenCaptureEngine : IDisposable
 
     [DllImport("dxgi.dll")] private static extern int CreateDXGIFactory1(ref Guid riid, out nint ppFactory);
     [DllImport("d3d11.dll")] private static extern int D3D11CreateDevice(nint pAdapter, int driverType, nint software, uint flags, nint featureLevels, uint numFeatureLevels, uint sdkVersion, out nint ppDevice, out int pFeatureLevel, out nint ppImmediateContext);
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
+    [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowDisplayAffinity(nint hWnd, out uint pdwAffinity);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetClientRect(nint hWnd, out RECT lpRect);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ClientToScreen(nint hWnd, ref POINT lpPoint);

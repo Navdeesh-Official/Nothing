@@ -242,7 +242,7 @@ internal sealed partial class RoutineStore : IWorkflowMemory
     public async Task<AgentRunResult> ReplayAsync(
         RoutineDefinition routine,
         nint targetHwnd,
-        UiaGroundingEngine uia,
+        IPerceptionProvider uia,
         ComputerUseAgent agent,
         SafetyGuard safety,
         Func<ApprovalRequest, CancellationToken, Task<bool>> requestApproval,

@@ -338,6 +338,7 @@ internal sealed class ComputerUseController : IDisposable
         _hud.StopRequested += () => StopActive(InterruptReason.StopButton, "Stopped from HUD.");
         _hud.MicToggleRequested += () => _ = ToggleVoiceInSessionAsync();
         _hud.LiveCallToggleRequested += ToggleLiveCall;
+        _agent.AwaitingVoiceInput = () => _liveCall.AwaitingVoiceInput;
         _hud.LiveCallMuteRequested += () => _liveCall.ToggleMute();
         _hud.ClearMarksRequested += ClearAllMarks;
         _hud.SaveRoutineRequested += SaveLastTraceAsRoutine;

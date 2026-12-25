@@ -6,7 +6,51 @@ using System.Text.Json;
 
 namespace Nothing;
 
-internal sealed partial class InferenceEngine
+internal interface IInferenceBackend
+{
+    Nothing.ComputerUse.InferenceTimings? LastTimings { get; }
+
+    Task<string> CompleteStructuredAsync(
+        ModelSlot model,
+        string systemInstruction,
+        string userPrompt,
+        JsonElement? jsonSchema,
+        bool cpuOnly,
+        int maxTokens,
+        double temperature,
+        Action<EngineStatus> status,
+        CancellationToken cancellation,
+        byte[]? optionalImagePng = null,
+        InferSsdReasoning qwenReasoning = InferSsdReasoning.Off,
+        bool allowThinking = false);
+
+    Task<string> CompleteMultiTurnStructuredAsync(
+        ModelSlot model,
+        IReadOnlyList<(string Role, object Content)> messages,
+        JsonElement? jsonSchema,
+        bool cpuOnly,
+        int maxTokens,
+        double temperature,
+        Action<EngineStatus> status,
+        CancellationToken cancellation,
+        bool hasImage = false,
+        InferSsdReasoning qwenReasoning = InferSsdReasoning.Off,
+        bool allowThinking = false,
+        int slotId = 0,
+        ThinkingLevel? thinkingOverride = null);
+
+    Task<string> CompleteQuickTextAsync(
+        ModelSlot model,
+        string systemInstruction,
+        string userPrompt,
+        bool cpuOnly,
+        int maxTokens,
+        double temperature,
+        Action<EngineStatus> status,
+        CancellationToken cancellation);
+}
+
+internal sealed partial class InferenceEngine : IInferenceBackend
 {
     public Nothing.ComputerUse.InferenceTimings? LastTimings { get; private set; }
     public bool HasActiveMainSession => _current is { Process.HasExited: false };

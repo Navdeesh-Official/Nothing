@@ -58,6 +58,7 @@ internal sealed class ComputerUseAgent
     private readonly ConcurrentQueue<string> _steeringQueue = new();
     private readonly Dictionary<string, DateTimeOffset> _inFlightAppLaunches = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _abortBatch;
+    internal Func<bool>? AwaitingVoiceInput { get; set; }
     private CancellationTokenSource? _activeTurnCts;
     private readonly object _turnCtsLock = new();
     private volatile bool _enableWebcamVision = true;
@@ -146,6 +147,7 @@ internal sealed class ComputerUseAgent
         _executor = new MicroPlanExecutor(
             _refs, _uia, _os, _safety, _labels, _waitForReply,
             ExecuteActionAsync, ResolveActionTarget, () => _abortBatch, _steeringQueue, _ocr.Capture,
+            awaitingVoiceInput: () => AwaitingVoiceInput?.Invoke() == true,
             onStepTransition: (act, targetEl, beforeTitle, beforeUrl, ok, afterTitle, afterUrl) =>
             {
                 if (_liveMemory is not { IsActive: true }) return;

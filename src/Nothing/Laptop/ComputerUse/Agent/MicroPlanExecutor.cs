@@ -174,6 +174,7 @@ internal sealed class MicroPlanExecutor : IActionExecutor
     private readonly Func<ComputerUseAction, SemanticSnapshot?, bool, Action<AnnotationItem>?, CancellationToken, ModelSlot?, bool, ModelSlot?, Action<HudStatusUpdate>?, Task<ToolExecutionResult>> _executeAction;
     private readonly Func<ComputerUseAction, SemanticElement?> _resolveTarget;
     private readonly Func<bool> _shouldAbortBatch;
+    private readonly Func<bool> _awaitingVoiceInput;
     private readonly ConcurrentQueue<string> _steeringQueue;
 
     private readonly Action<ComputerUseAction, SemanticElement?, string, string?, bool, string, string?>? _onStepTransition;
@@ -190,6 +191,7 @@ internal sealed class MicroPlanExecutor : IActionExecutor
         Func<bool> shouldAbortBatch,
         ConcurrentQueue<string> steeringQueue,
         ScreenCaptureEngine? capture = null,
+        Func<bool>? awaitingVoiceInput = null,
         Action<ComputerUseAction, SemanticElement?, string, string?, bool, string, string?>? onStepTransition = null)
     {
         _refs = refs;
@@ -202,6 +204,7 @@ internal sealed class MicroPlanExecutor : IActionExecutor
         _executeAction = executeAction;
         _resolveTarget = resolveTarget;
         _shouldAbortBatch = shouldAbortBatch;
+        _awaitingVoiceInput = awaitingVoiceInput ?? (() => false);
         _steeringQueue = steeringQueue;
         _onStepTransition = onStepTransition;
     }
@@ -496,6 +499,15 @@ internal sealed class MicroPlanExecutor : IActionExecutor
                 stepCounter, ctx.Unlimited ? null : ctx.MaxTurns, ctx.TimingLog.Count > 0 ? ctx.TimingLog[^1].TotalMs : null));
 
             bool forceHardware = recovery.TriedHardwareFallback;
+            if (_awaitingVoiceInput())
+            {
+                while (_awaitingVoiceInput())
+                    await Task.Delay(25, cancellation).ConfigureAwait(false);
+                batchObs.Add("Voice interruption. Refresh the desktop before continuing.");
+                interruptedMidBatch = true;
+                interruptReason = "Voice input";
+                break;
+            }
             string titleBeforeExec = currentSnap.WindowTitle;
             string? urlBeforeExec = currentSnap.CdpUrl;
             ToolExecutionResult exec = await _executeAction(

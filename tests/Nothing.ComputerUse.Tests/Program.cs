@@ -1073,8 +1073,9 @@ Run("Phase2.OverlayExcludeFromCapture", () =>
             if (!excluded || affinity != ScreenCaptureEngine.WDA_EXCLUDEFROMCAPTURE)
             {
                 bool directOk = ScreenCaptureEngine.ExcludeWindowFromCapture(hwnd);
+                int lastError = System.Runtime.InteropServices.Marshal.GetLastPInvokeError();
                 ScreenCaptureEngine.GetWindowDisplayAffinitySafe(hwnd, out affinity);
-                err = $"hwnd=0x{hwnd:X} initialExcluded={excluded} directOk={directOk} got={got} affinity=0x{affinity:X} lastErr={System.Runtime.InteropServices.Marshal.GetLastWin32Error()}";
+                err = $"hwnd=0x{hwnd:X} initialExcluded={excluded} directOk={directOk} got={got} affinity=0x{affinity:X} lastErr={lastError}";
             }
             ov.Close();
         }

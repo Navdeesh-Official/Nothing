@@ -12,7 +12,13 @@ internal sealed record UserInteractionEvent(
     ScreenRect Bounds,
     int ControlTypeId);
 
-internal sealed class UiaGroundingEngine : IDisposable
+internal interface IPerceptionProvider
+{
+    SemanticSnapshot CaptureSnapshot(nint preferredHwnd = 0, bool resetRefs = false, int maxNodes = 128);
+    Task<bool> WaitForSettleAsync(int initialWaitMs, int settleQuietMs, int maxWaitMs, CancellationToken cancellation);
+}
+
+internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
 {
     public const int DefaultMaxBudgetTokens = 550;
     private const int MaxBudgetChars = 2200; // ~550 tokens: keeps real inputs/buttons visible even on Chrome/Office

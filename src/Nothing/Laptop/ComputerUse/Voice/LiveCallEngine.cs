@@ -1913,6 +1913,9 @@ internal sealed class LiveCallSession : IDisposable
     private string? _pendingIncompleteText;
     private long _pendingIncompleteTick;
     private volatile bool _isUserSpeaking;
+    private int _pendingUtterances;
+    internal bool AwaitingVoiceInput => _active && _getSettings().LiveCallBargeIn &&
+        (_isUserSpeaking || Volatile.Read(ref _pendingUtterances) > 0);
     private volatile bool _isTtsSpeaking;
     private Timer? _clockTimer;
     private DateTimeOffset _startedUtc;
@@ -2044,7 +2047,14 @@ internal sealed class LiveCallSession : IDisposable
             EmitCurrentState(_lastCaption, 0.5);
         };
         _capture.InterimAudioReady += pcm => _ = HandleInterimAudioAsync(pcm);
-        _capture.UtteranceCompleted += (pcm, peakRms) => _ = HandleUtteranceAsync(pcm, peakRms);
+        _capture.UtteranceCompleted += async (pcm, peakRms) =>
+        {
+            Interlocked.Increment(ref _pendingUtterances);
+            try { await HandleUtteranceAsync(pcm, peakRms).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            catch (Exception) { EmitCurrentState("Could not process voice input.", 0); }
+            finally { Interlocked.Decrement(ref _pendingUtterances); }
+        };
     }
 
     public void ReportTaskProgress(string title, string? detail)
