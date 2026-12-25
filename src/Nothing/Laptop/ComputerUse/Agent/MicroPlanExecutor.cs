@@ -156,18 +156,25 @@ internal sealed class BatchEventWatcher : IDisposable
 /// continuous UIA3 WindowOpened/FocusChanged/StructureChanged + DXGI dirty-rect mid-batch verification,
 /// anti-hallucination guards, and verification notes.
 /// </summary>
-internal sealed class MicroPlanExecutor
+internal interface IActionExecutor
+{
+    Task<BatchExecutionResult> ExecuteBatchAsync(ComputerUseAction[] batch, BatchExecutionContext ctx,
+        LoopRecovery recovery, Stopwatch turnSw, CancellationToken cancellation);
+}
+
+internal sealed class MicroPlanExecutor : IActionExecutor
 {
     private readonly ElementRefTable _refs;
     private readonly UiaGroundingEngine _uia;
     private readonly OsFastPath _os;
-    private readonly SafetyGuard _safety;
+    private readonly ISafetyPolicy _safety;
     private readonly LabelOverlayManager? _labels;
     private readonly ScreenCaptureEngine? _capture;
     private readonly Func<string, ScreenRect?, CancellationToken, Task<string?>>? _waitForReply;
     private readonly Func<ComputerUseAction, SemanticSnapshot?, bool, Action<AnnotationItem>?, CancellationToken, ModelSlot?, bool, ModelSlot?, Action<HudStatusUpdate>?, Task<ToolExecutionResult>> _executeAction;
     private readonly Func<ComputerUseAction, SemanticElement?> _resolveTarget;
     private readonly Func<bool> _shouldAbortBatch;
+    private readonly Func<bool> _awaitingVoiceInput;
     private readonly ConcurrentQueue<string> _steeringQueue;
 
     private readonly Action<ComputerUseAction, SemanticElement?, string, string?, bool, string, string?>? _onStepTransition;
@@ -176,7 +183,7 @@ internal sealed class MicroPlanExecutor
         ElementRefTable refs,
         UiaGroundingEngine uia,
         OsFastPath os,
-        SafetyGuard safety,
+        ISafetyPolicy safety,
         LabelOverlayManager? labels,
         Func<string, ScreenRect?, CancellationToken, Task<string?>>? waitForReply,
         Func<ComputerUseAction, SemanticSnapshot?, bool, Action<AnnotationItem>?, CancellationToken, ModelSlot?, bool, ModelSlot?, Action<HudStatusUpdate>?, Task<ToolExecutionResult>> executeAction,
@@ -184,6 +191,7 @@ internal sealed class MicroPlanExecutor
         Func<bool> shouldAbortBatch,
         ConcurrentQueue<string> steeringQueue,
         ScreenCaptureEngine? capture = null,
+        Func<bool>? awaitingVoiceInput = null,
         Action<ComputerUseAction, SemanticElement?, string, string?, bool, string, string?>? onStepTransition = null)
     {
         _refs = refs;
@@ -196,6 +204,7 @@ internal sealed class MicroPlanExecutor
         _executeAction = executeAction;
         _resolveTarget = resolveTarget;
         _shouldAbortBatch = shouldAbortBatch;
+        _awaitingVoiceInput = awaitingVoiceInput ?? (() => false);
         _steeringQueue = steeringQueue;
         _onStepTransition = onStepTransition;
     }
@@ -396,51 +405,6 @@ internal sealed class MicroPlanExecutor
                 continue;
             }
 
-            // Tier-1 deterministic safety gate
-            RiskAssessment risk = _safety.EvaluateTier1(action, currentSnap, targetEl, goal);
-            if (risk.Tier == RiskTier.Blocked)
-            {
-                string msg = $"Blocked unsafe action: {risk.Reason}";
-                ctx.Trace.Add(new(stepCounter, action, false, msg, false, DateTimeOffset.UtcNow));
-                batchObs.Add(msg);
-                extraHint = "Choose a safe alternative or call ask.";
-                break;
-            }
-
-            if (!ctx.Settings.FullAccess && risk.Tier == RiskTier.ConfirmRequired)
-            {
-                bool canScope = !SafetyGuard.IsScopeApprovalForbidden(risk.Category);
-                string appScopeKey = $"{currentSnap.ProcessName.ToLowerInvariant()}|{risk.Category.ToLowerInvariant()}";
-                bool alreadyScoped = canScope && ctx.ScopedApprovedApps is not null && ctx.ScopedApprovedApps.Contains(appScopeKey);
-                if (!alreadyScoped)
-                {
-                    ctx.OnStatus(new(HudState.PausedApproval, "Approval needed", risk.Reason, currentSnap.WindowTitle, ctx.Badge, stepCounter));
-                    var req = new ApprovalRequest(
-                        Title: $"Approve {risk.Category.Replace('_', ' ')}?",
-                        Category: risk.Category,
-                        Reason: risk.Reason,
-                        ActionPreview: PrivacyRedactor.RedactSecrets(risk.Preview),
-                        Tier2Flagged: false,
-                        TargetBounds: targetEl is { Bounds.IsEmpty: false } ? targetEl.Bounds : null,
-                        CanScopeApprove: canScope,
-                        AppProcess: currentSnap.ProcessName);
-                    ApprovalDecision decision;
-                    if (ctx.RequestScopedApproval is not null)
-                        decision = await ctx.RequestScopedApproval(req, cancellation).ConfigureAwait(false);
-                    else
-                        decision = await ctx.RequestApproval(req, cancellation).ConfigureAwait(false)
-                            ? ApprovalDecision.AllowOnce : ApprovalDecision.Deny;
-
-                    if (decision == ApprovalDecision.Deny)
-                    {
-                        ctx.Trace.Add(new(stepCounter, action, false, "User denied action.", false, DateTimeOffset.UtcNow));
-                        return Terminal(new(false, "Paused because you denied the requested action.", ctx.Trace.ToArray(), TargetProcess: lastTargetProcess, Timings: ctx.TimingLog.ToArray(), Goal: goal));
-                    }
-                    if (decision == ApprovalDecision.AllowForAppThisTask && canScope)
-                        ctx.ScopedApprovedApps?.Add(appScopeKey);
-                }
-            }
-
             // Safety clamp: never press Enter / auto-submit mid-form on non-search fields
             if (action.PressEnter && action.Action == "interact" && action.Op is "fill" or "type" &&
                 ReflexRouter.IsFormGoal(goal, currentSnap.WindowTitle) &&
@@ -481,15 +445,89 @@ internal sealed class MicroPlanExecutor
                 break;
             }
 
+            // Tier-1 deterministic safety gate
+            RiskAssessment risk = _safety.EvaluateTier1(action, currentSnap, targetEl, goal);
+            if (risk.Tier == RiskTier.Blocked)
+            {
+                string msg = $"Blocked unsafe action: {risk.Reason}";
+                ctx.Trace.Add(new(stepCounter, action, false, msg, false, DateTimeOffset.UtcNow));
+                batchObs.Add(msg);
+                extraHint = "Choose a safe alternative or call ask.";
+                break;
+            }
+
+            if (risk.NeedsApproval(ctx.Settings.FullAccess))
+            {
+                bool canScope = !SafetyGuard.IsScopeApprovalForbidden(risk.Category);
+                string appScopeKey = $"{currentSnap.ProcessName.ToLowerInvariant()}|{risk.Category.ToLowerInvariant()}";
+                bool alreadyScoped = canScope && ctx.ScopedApprovedApps is not null && ctx.ScopedApprovedApps.Contains(appScopeKey);
+                if (!alreadyScoped)
+                {
+                    ctx.OnStatus(new(HudState.PausedApproval, "Approval needed", risk.Reason, currentSnap.WindowTitle, ctx.Badge, stepCounter));
+                    var req = new ApprovalRequest(
+                        Title: $"Approve {risk.Category.Replace('_', ' ')}?",
+                        Category: risk.Category,
+                        Reason: risk.Reason,
+                        ActionPreview: PrivacyRedactor.RedactSecrets(risk.Preview),
+                        Tier2Flagged: false,
+                        TargetBounds: targetEl is { Bounds.IsEmpty: false } ? targetEl.Bounds : null,
+                        CanScopeApprove: canScope,
+                        AppProcess: currentSnap.ProcessName);
+                    ApprovalDecision decision;
+                    if (ctx.RequestScopedApproval is not null)
+                        decision = await ctx.RequestScopedApproval(req, cancellation).ConfigureAwait(false);
+                    else
+                        decision = await ctx.RequestApproval(req, cancellation).ConfigureAwait(false)
+                            ? ApprovalDecision.AllowOnce : ApprovalDecision.Deny;
+
+                    if (decision == ApprovalDecision.Deny)
+                    {
+                        ctx.Trace.Add(new(stepCounter, action, false, "User denied action.", false, DateTimeOffset.UtcNow));
+                        return Terminal(new(false, "Paused because you denied the requested action.", ctx.Trace.ToArray(), TargetProcess: lastTargetProcess, Timings: ctx.TimingLog.ToArray(), Goal: goal));
+                    }
+                    cancellation.ThrowIfCancellationRequested();
+                    if (targetEl is not null && (!_refs.TryResolveFresh(targetEl.RefId, out var fresh, out _) ||
+                        fresh is null || fresh.Hwnd != targetEl.Hwnd || fresh.Name != targetEl.Name ||
+                        fresh.Bounds != targetEl.Bounds || !fresh.IsEnabled))
+                        return Terminal(new(false, "Target changed during approval. Inspect again.", ctx.Trace.ToArray(), Goal: goal));
+                    if (decision == ApprovalDecision.AllowForAppThisTask && canScope)
+                        ctx.ScopedApprovedApps?.Add(appScopeKey);
+                }
+            }
+
             ctx.OnStatus(new(HudState.Acting, FriendlyCaption(action, targetEl), null, currentSnap.WindowTitle, ctx.Badge,
                 stepCounter, ctx.Unlimited ? null : ctx.MaxTurns, ctx.TimingLog.Count > 0 ? ctx.TimingLog[^1].TotalMs : null));
 
             bool forceHardware = recovery.TriedHardwareFallback;
+            if (_awaitingVoiceInput())
+            {
+                while (_awaitingVoiceInput())
+                    await Task.Delay(25, cancellation).ConfigureAwait(false);
+                batchObs.Add("Voice interruption. Refresh the desktop before continuing.");
+                interruptedMidBatch = true;
+                interruptReason = "Voice input";
+                break;
+            }
             string titleBeforeExec = currentSnap.WindowTitle;
             string? urlBeforeExec = currentSnap.CdpUrl;
             ToolExecutionResult exec = await _executeAction(
                 action, currentSnap, forceHardware, ctx.OnAnnotate, cancellation,
                 ctx.VocaelaGrounder, ctx.CpuOnly, ctx.ActiveModel, ctx.OnStatus).ConfigureAwait(false);
+            if (exec.Succeeded && action.Action == "interact" && action.Op == "fill" &&
+                action.ClearFirst && !action.PressEnter && action.Text is { } expected &&
+                targetEl is { IsPassword: false, IsRedacted: false, Uia3Handle: { } field })
+            {
+                bool? matches = _uia.VerifyValue(field, expected);
+                if (matches == false)
+                {
+                    await _uia.WaitForSettleAsync(60, 40, 200, cancellation).ConfigureAwait(false);
+                    matches = _uia.VerifyValue(field, expected);
+                }
+                if (matches == false)
+                    exec = new(false, "Field did not retain the requested value. Re-read the form.");
+                else if (matches == true)
+                    exec = exec with { Message = exec.Message + " Value verified." };
+            }
             string titleAfterExec = activeHwnd != 0 ? UiaGroundingEngine.GetWindowTitle(activeHwnd) : titleBeforeExec;
             _onStepTransition?.Invoke(action, targetEl, titleBeforeExec, urlBeforeExec, exec.Succeeded, titleAfterExec, currentSnap.CdpUrl);
 
@@ -526,7 +564,10 @@ internal sealed class MicroPlanExecutor
             turnSw.Restart();
 
             string verifyNote = BuildPostActionVerificationNote(action, exec, titleBeforeExec, activeHwnd);
-            ctx.Trace.Add(new(stepCounter, action, exec.Succeeded, exec.Message, exec.StateMayHaveChanged, DateTimeOffset.UtcNow, stepMs));
+            var recorded = RoutineStore.CanReplay(action, targetEl) ? action :
+                new ComputerUseAction(action.Action, Op: action.Op, Text: PrivacyRedactor.Mask);
+            ctx.Trace.Add(new(stepCounter, recorded, exec.Succeeded, PrivacyRedactor.RedactSecrets(exec.Message),
+                exec.StateMayHaveChanged, DateTimeOffset.UtcNow, stepMs));
             batchObs.Add($"{bi + 1}. {(exec.Succeeded ? "OK" : "FAIL")}: {TrimCaption(exec.Message, 120)}" +
                          (verifyNote.Length > 0 ? $" {verifyNote}" : "") +
                          (!string.IsNullOrEmpty(exec.ExtractedData) && !exec.ExtractedData.StartsWith("STATE:", StringComparison.Ordinal)

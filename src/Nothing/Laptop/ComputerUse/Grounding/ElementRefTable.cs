@@ -117,7 +117,8 @@ internal sealed class ElementRefTable
                 bool foc = handle.get_CurrentHasKeyboardFocus(out int focV) >= 0 ? focV != 0 : cached.IsFocused;
                 bool pwd = handle.get_CurrentIsPassword(out int pwdV) >= 0 ? pwdV != 0 : cached.IsPassword;
                 string? nm = handle.get_CurrentName(out string n) >= 0 ? n : cached.Name;
-                bool alive = hrRect >= 0 || nm is not null;
+                bool alive = hrRect >= 0 && r.right > r.left && r.bottom > r.top &&
+                    handle.get_CurrentIsOffscreen(out int offscreen) >= 0 && offscreen == 0;
                 return (alive, b, en, foc, pwd, nm);
             }
 
@@ -132,7 +133,7 @@ internal sealed class ElementRefTable
                 }
                 fresh = cached with
                 {
-                    Name = res.IsPwd ? PrivacyRedactor.Mask : (res.Name ?? cached.Name),
+                    Name = res.IsPwd || cached.IsRedacted ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(res.Name ?? cached.Name),
                     Bounds = res.Bounds,
                     IsEnabled = res.Enabled,
                     IsFocused = res.Focused,
@@ -145,9 +146,9 @@ internal sealed class ElementRefTable
             }
             catch (Exception ex) when (ex is InvalidOperationException or COMException)
             {
-                fresh = cached;
-                error = null;
-                return true;
+                fresh = null;
+                error = $"Element [{cached.RefId}] could not be refreshed.";
+                return false;
             }
         }
 

@@ -15,7 +15,7 @@ namespace Nothing.ComputerUse;
 /// </summary>
 internal sealed partial class LabelOverlayManager
 {
-    private readonly AnnotationOverlay _overlay;
+    private readonly IOverlayRenderer _overlay;
     private readonly ElementRefTable _refs;
     private readonly ScreenCaptureEngine _capture;
     private readonly Func<ScreenRect> _getHudRect;
@@ -51,7 +51,7 @@ internal sealed partial class LabelOverlayManager
     internal int ActiveWindowCount { get { lock (_lock) return _windows.Count; } }
 
     public LabelOverlayManager(
-        AnnotationOverlay overlay,
+        IOverlayRenderer overlay,
         ElementRefTable refs,
         ScreenCaptureEngine capture,
         Func<ScreenRect> getHudRect)

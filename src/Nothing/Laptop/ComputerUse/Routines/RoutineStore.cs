@@ -4,7 +4,15 @@ using System.Text.RegularExpressions;
 
 namespace Nothing.ComputerUse;
 
-internal sealed partial class RoutineStore
+internal interface IWorkflowMemory
+{
+    RoutineDefinition? FindByNameOrAlias(string query);
+    RoutineDefinition[] ListAll();
+    void Save(RoutineDefinition routine);
+    bool Delete(string name);
+}
+
+internal sealed partial class RoutineStore : IWorkflowMemory
 {
     private readonly string _directory;
 
@@ -41,6 +49,14 @@ internal sealed partial class RoutineStore
             q.Contains(r.Name, StringComparison.OrdinalIgnoreCase));
     }
 
+    internal static bool CanReplay(ComputerUseAction action, SemanticElement? element)
+    {
+        if (element is { IsPassword: true } or { IsRedacted: true }) return false;
+        string?[] fields = [action.Text, action.Arg, action.Arg2, action.Url, action.Target, action.Query, action.Selector];
+        return fields.All(value => value is null ||
+            (!value.Contains(PrivacyRedactor.Mask) && PrivacyRedactor.RedactSecrets(value) == value));
+    }
+
     public RoutineDefinition BuildFromTrace(string name, string description, string? targetProcess,
         IReadOnlyList<AgentStepRecord> trace, ElementRefTable refs, string[]? voiceAliases = null)
     {
@@ -52,6 +68,8 @@ internal sealed partial class RoutineStore
             if (a.Action == "see" && a.Op is not ("copy_region" or "lens")) continue;
             if (a.Action == "web" && a.Op is "forms" or "extract" or "extract_text") continue;
             SemanticElement? el = !string.IsNullOrWhiteSpace(a.Ref) ? refs.Get(a.Ref) : null;
+            if (!CanReplay(a, el))
+                throw new InvalidOperationException("Sensitive steps cannot be saved as a routine.");
             ScreenRect? relBounds = null;
             if (el is { Bounds.IsEmpty: false } && el.Hwnd != 0 && ElementRefTable.IsWindowAlive(el.Hwnd))
             {
@@ -80,8 +98,8 @@ internal sealed partial class RoutineStore
         }
 
         return new RoutineDefinition(
-            Name: name.Trim(),
-            Description: description.Trim(),
+            Name: PrivacyRedactor.RedactSecrets(name.Trim()),
+            Description: PrivacyRedactor.RedactSecrets(description.Trim()),
             TargetProcess: targetProcess,
             CreatedUtc: DateTimeOffset.UtcNow,
             LastRunUtc: null,
@@ -102,8 +120,19 @@ internal sealed partial class RoutineStore
         Directory.CreateDirectory(_directory);
         string slug = SafeSlug(routine.Name);
         string path = Path.Combine(_directory, slug + ".json");
-        File.WriteAllText(path, JsonSerializer.Serialize(routine, ComputerUseJson.Options), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(_directory, slug + ".yaml"), ExportYaml(routine), new UTF8Encoding(false));
+        WriteAtomic(Path.ChangeExtension(path, ".yaml"), ExportYaml(routine));
+        WriteAtomic(path, JsonSerializer.Serialize(routine, ComputerUseJson.Options));
+    }
+
+    private static void WriteAtomic(string path, string content)
+    {
+        string stage = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(stage, content, new UTF8Encoding(false));
+            File.Move(stage, path, overwrite: true);
+        }
+        finally { File.Delete(stage); }
     }
 
     public bool Delete(string name)
@@ -213,13 +242,13 @@ internal sealed partial class RoutineStore
     public async Task<AgentRunResult> ReplayAsync(
         RoutineDefinition routine,
         nint targetHwnd,
-        UiaGroundingEngine uia,
+        IPerceptionProvider uia,
         ComputerUseAgent agent,
         SafetyGuard safety,
         Func<ApprovalRequest, CancellationToken, Task<bool>> requestApproval,
         Action<HudStatusUpdate> onStatus,
         CancellationToken cancellation,
-        bool fullAccess = true,
+        bool fullAccess = false,
         OcrFallback? ocr = null)
     {
         var trace = new List<AgentStepRecord>();
@@ -236,14 +265,14 @@ internal sealed partial class RoutineStore
             RoutineStep s = routine.Steps[i];
             onStatus(new(HudState.Acting, $"Routine: {routine.Name}", $"Step {i + 1}/{routine.Steps.Length}: {s.Action}", Step: i + 1, MaxSteps: routine.Steps.Length));
 
-            string? resolvedRef = s.TargetRefHint;
+            SemanticSnapshot? snap = hwnd != 0 && ElementRefTable.IsWindowAlive(hwnd)
+                ? uia.CaptureSnapshot(hwnd, resetRefs: false, maxNodes: 96) : null;
+            string? resolvedRef = null;
             SemanticElement? targetEl = null;
             int? fallbackX = null, fallbackY = null;
             if (!string.IsNullOrWhiteSpace(s.TargetName) || !string.IsNullOrWhiteSpace(s.TargetAutomationId) || s.RelativeBounds is not null)
             {
-                SemanticSnapshot snap = hwnd != 0 && ElementRefTable.IsWindowAlive(hwnd)
-                    ? uia.CaptureSnapshot(hwnd, resetRefs: false, maxNodes: 96)
-                    : new SemanticSnapshot("", "", 0, ScreenRect.Empty, 1.0, DateTimeOffset.UtcNow, [], true, false, false, null, "", 0, 0, 0, []);
+                if (snap is null) return new(false, "Routine target window disappeared.", trace.ToArray());
                 ScreenRect client = hwnd != 0 && ElementRefTable.IsWindowAlive(hwnd) ? ScreenCaptureEngine.GetClientScreenBounds(hwnd) : ScreenRect.Empty;
                 var (match, fbRect, strategy) = ResolveSelfHealingSelector(s, snap.Elements, null, client);
                 if (match is null && ocr is { IsAvailable: true } && hwnd != 0)
@@ -283,10 +312,10 @@ internal sealed partial class RoutineStore
                 Target: s.Arg ?? s.Url,
                 Op: s.BrowserOp ?? s.OsTool ?? (s.Action == "interact" ? (s.Text is not null ? "fill" : "click") : null));
 
-            RiskAssessment risk = safety.EvaluateTier1(action, null, targetEl, routine.Name);
+            RiskAssessment risk = safety.EvaluateTier1(action, snap, targetEl, routine.Name);
             if (risk.Tier == RiskTier.Blocked)
                 return new(false, $"Routine blocked at step {i + 1}: {risk.Reason}", trace.ToArray());
-            if (!fullAccess && risk.Tier == RiskTier.ConfirmRequired)
+            if (risk.NeedsApproval(fullAccess))
             {
                 onStatus(new(HudState.PausedApproval, "Routine approval needed", risk.Reason));
                 bool ok = await requestApproval(new($"Approve routine step {i + 1}?", risk.Category, risk.Reason, risk.Preview, false,
@@ -294,7 +323,7 @@ internal sealed partial class RoutineStore
                 if (!ok) return new(false, "Routine canceled by user.", trace.ToArray());
             }
 
-            ToolExecutionResult exec = await agent.ExecuteActionAsync(action, null, false, null, cancellation).ConfigureAwait(false);
+            ToolExecutionResult exec = await agent.ExecuteActionAsync(action, snap, false, null, cancellation).ConfigureAwait(false);
             trace.Add(new(i + 1, action, exec.Succeeded, exec.Message, exec.StateMayHaveChanged, DateTimeOffset.UtcNow));
             if (!exec.Succeeded)
                 return new(false, $"Routine stopped at step {i + 1}: {exec.Message}", trace.ToArray());

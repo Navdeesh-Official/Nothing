@@ -12,7 +12,13 @@ internal sealed record UserInteractionEvent(
     ScreenRect Bounds,
     int ControlTypeId);
 
-internal sealed class UiaGroundingEngine : IDisposable
+internal interface IPerceptionProvider
+{
+    SemanticSnapshot CaptureSnapshot(nint preferredHwnd = 0, bool resetRefs = false, int maxNodes = 128);
+    Task<bool> WaitForSettleAsync(int initialWaitMs, int settleQuietMs, int maxWaitMs, CancellationToken cancellation);
+}
+
+internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
 {
     public const int DefaultMaxBudgetTokens = 550;
     private const int MaxBudgetChars = 2200; // ~550 tokens: keeps real inputs/buttons visible even on Chrome/Office
@@ -202,8 +208,14 @@ internal sealed class UiaGroundingEngine : IDisposable
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
+            long deadline = Environment.TickCount64 + timeoutMs;
             _mtaQueue.Add(() =>
             {
+                if (Environment.TickCount64 >= deadline)
+                {
+                    tcs.TrySetResult(defaultValue);
+                    return;
+                }
                 try { tcs.TrySetResult(func()); }
                 catch (Exception ex) { tcs.TrySetException(ex); }
             });
@@ -1154,6 +1166,16 @@ internal sealed class UiaGroundingEngine : IDisposable
                 return sel.Select() >= 0;
             return false;
         }, false, timeoutMs: 800);
+
+    public bool? VerifyValue(IUIAutomationElement handle, string expected) =>
+        RunOnMta<bool?>(() =>
+        {
+            if (handle.get_CurrentIsPassword(out int password) < 0 || password != 0 ||
+                handle.GetCurrentPattern(Uia3.UIA_ValuePatternId, out object? pattern) < 0 ||
+                pattern is not IUIAutomationValuePattern value || value.get_CurrentValue(out string actual) < 0)
+                return null;
+            return string.Equals(actual, expected, StringComparison.Ordinal);
+        }, null, timeoutMs: 250);
 
     public bool TrySetValue(IUIAutomationElement handle, string text, bool clearFirst) =>
         RunOnMta(() =>

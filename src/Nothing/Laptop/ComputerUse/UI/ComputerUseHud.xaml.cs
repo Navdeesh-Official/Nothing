@@ -17,25 +17,25 @@ public partial class ComputerUseHud : Window
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_TOPMOST = 0x00000008;
 
-    private static readonly SolidColorBrush BrushIdle = Freeze(Color.FromRgb(0x3D, 0x3D, 0x45));
-    private static readonly SolidColorBrush BrushWhite = Freeze(Color.FromRgb(0xF5, 0xF5, 0xF7));
-    private static readonly SolidColorBrush BrushActive = Freeze(Color.FromRgb(0xD8, 0xE6, 0xFF));
-    private static readonly SolidColorBrush BrushGreen = Freeze(Color.FromRgb(0x5C, 0xE0, 0x8C));
-    private static readonly SolidColorBrush BrushRed = Freeze(Color.FromRgb(0xFF, 0x5A, 0x5F));
-    private static readonly SolidColorBrush BrushAmber = Freeze(Color.FromRgb(0xFF, 0xC8, 0x57));
+    private static readonly SolidColorBrush BrushIdle = Freeze(Color.FromRgb(0x3E, 0x3E, 0x3E));
+    private static readonly SolidColorBrush BrushWhite = Freeze(Color.FromRgb(0xF5, 0xF5, 0xF5));
+    private static readonly SolidColorBrush BrushActive = Freeze(Color.FromRgb(0xE5, 0xE5, 0xE5));
+    private static readonly SolidColorBrush BrushGreen = Freeze(Color.FromRgb(0xBE, 0xBE, 0xBE));
+    private static readonly SolidColorBrush BrushRed = Freeze(Color.FromRgb(0x7D, 0x7D, 0x7D));
+    private static readonly SolidColorBrush BrushAmber = Freeze(Color.FromRgb(0xCC, 0xCC, 0xCC));
     private static readonly SolidColorBrush BrushPillBorderIdle = Freeze(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush BrushPillBorderGreen = Freeze(Color.FromArgb(0x70, 0x5C, 0xE0, 0x8C));
-    private static readonly SolidColorBrush BrushPillBorderActive = Freeze(Color.FromArgb(0x78, 0xD8, 0xE6, 0xFF));
-    private static readonly SolidColorBrush BrushPillBorderAmber = Freeze(Color.FromArgb(0x78, 0xFF, 0xC8, 0x57));
-    private static readonly SolidColorBrush BrushPillBorderRed = Freeze(Color.FromArgb(0x88, 0xFF, 0x5A, 0x5F));
-    private static readonly SolidColorBrush BrushMicIdle = Freeze(Color.FromRgb(0xDC, 0xDC, 0xE4));
-    private static readonly SolidColorBrush BrushMicBgOn = Freeze(Color.FromArgb(46, 0xFF, 0x5A, 0x5F));
-    private static readonly SolidColorBrush BrushLightRedBg = Freeze(Color.FromArgb(36, 0xFF, 0x3B, 0x30));
-    private static readonly SolidColorBrush BrushRimGreen = Freeze(Color.FromArgb(0xD8, 0x9C, 0xF0, 0xBA));
-    private static readonly SolidColorBrush BrushRimActive = Freeze(Color.FromArgb(0xDC, 0xE6, 0xEE, 0xFF));
-    private static readonly SolidColorBrush BrushRimAmber = Freeze(Color.FromArgb(0xD4, 0xFF, 0xDA, 0x85));
-    private static readonly SolidColorBrush BrushRimRed = Freeze(Color.FromArgb(0xD8, 0xFF, 0x7A, 0x7E));
-    private static readonly SolidColorBrush BrushRimIdle = Freeze(Color.FromArgb(0xCC, 0xF5, 0xF5, 0xF7));
+    private static readonly SolidColorBrush BrushPillBorderGreen = Freeze(Color.FromArgb(0x70, 0xBE, 0xBE, 0xBE));
+    private static readonly SolidColorBrush BrushPillBorderActive = Freeze(Color.FromArgb(0x78, 0xE5, 0xE5, 0xE5));
+    private static readonly SolidColorBrush BrushPillBorderAmber = Freeze(Color.FromArgb(0x78, 0xCC, 0xCC, 0xCC));
+    private static readonly SolidColorBrush BrushPillBorderRed = Freeze(Color.FromArgb(0x88, 0x7D, 0x7D, 0x7D));
+    private static readonly SolidColorBrush BrushMicIdle = Freeze(Color.FromRgb(0xDD, 0xDD, 0xDD));
+    private static readonly SolidColorBrush BrushMicBgOn = Freeze(Color.FromArgb(46, 0x7D, 0x7D, 0x7D));
+    private static readonly SolidColorBrush BrushLightRedBg = Freeze(Color.FromArgb(36, 0x64, 0x64, 0x64));
+    private static readonly SolidColorBrush BrushRimGreen = Freeze(Color.FromArgb(0xD8, 0xDA, 0xDA, 0xDA));
+    private static readonly SolidColorBrush BrushRimActive = Freeze(Color.FromArgb(0xDC, 0xEE, 0xEE, 0xEE));
+    private static readonly SolidColorBrush BrushRimAmber = Freeze(Color.FromArgb(0xD4, 0xDC, 0xDC, 0xDC));
+    private static readonly SolidColorBrush BrushRimRed = Freeze(Color.FromArgb(0xD8, 0x97, 0x97, 0x97));
+    private static readonly SolidColorBrush BrushRimIdle = Freeze(Color.FromArgb(0xCC, 0xF5, 0xF5, 0xF5));
     private double _orbAngle;
     private double _lastOrbScale = 1.0;
     private LiveCallPhase? _lastOrbPhase;
@@ -74,6 +74,8 @@ public partial class ComputerUseHud : Window
     internal event Action<string>? SubmitRequested;
     internal event Action<string>? SteerRequested;
     internal event Action? StopRequested;
+    internal event Action? PauseRequested;
+    internal event Action? ResumeRequested;
     internal event Action? MicToggleRequested;
     internal event Action? LiveCallToggleRequested;
     internal event Action? LiveCallMuteRequested;
@@ -232,6 +234,7 @@ public partial class ComputerUseHud : Window
                 ResultCard.Visibility = Visibility.Collapsed;
                 RunButton.Visibility = Visibility.Collapsed;
                 OptionsButton.Visibility = Visibility.Collapsed;
+                PauseResumeButton.Visibility = Visibility.Collapsed;
                 StopButton.Visibility = Visibility.Collapsed;
                 MicButton.Visibility = Visibility.Collapsed;
                 CallButton.Visibility = Visibility.Collapsed;
@@ -324,26 +327,19 @@ public partial class ComputerUseHud : Window
             OrbPetalRotB.Angle = 45 - _orbAngle * 0.7;
         }
 
-        // Only reallocate/assign brushes & gradient colors when (phase, muted) actually changes — prevents layered-window flicker!
+        // Only reallocate/assign brushes when (phase, muted) actually changes — prevents layered-window flicker!
         if (_lastOrbPhase == phase && _lastOrbMuted == muted) return;
         _lastOrbPhase = phase;
         _lastOrbMuted = muted;
 
-        (Color halo, Color top, Color mid, Color edge, SolidColorBrush rimBrush) = muted
-            ? (Color.FromRgb(0xFF, 0x5A, 0x5F), Color.FromRgb(0x46, 0x1D, 0x20), Color.FromRgb(0x1E, 0x0E, 0x10), Color.FromRgb(0x0B, 0x06, 0x07), BrushRimRed)
-            : phase switch
-            {
-                LiveCallPhase.Listening => (Color.FromRgb(0x5C, 0xE0, 0x8C), Color.FromRgb(0x21, 0x3D, 0x31), Color.FromRgb(0x11, 0x1D, 0x18), Color.FromRgb(0x07, 0x0B, 0x09), BrushRimGreen),
-                LiveCallPhase.Acting or LiveCallPhase.Speaking => (Color.FromRgb(0xB8, 0xD4, 0xFF), Color.FromRgb(0x2B, 0x37, 0x4E), Color.FromRgb(0x14, 0x19, 0x24), Color.FromRgb(0x08, 0x0A, 0x0E), BrushRimActive),
-                LiveCallPhase.Connecting => (Color.FromRgb(0xFF, 0xC8, 0x57), Color.FromRgb(0x40, 0x34, 0x1C), Color.FromRgb(0x1C, 0x17, 0x0E), Color.FromRgb(0x0A, 0x08, 0x06), BrushRimAmber),
-                _ => (Color.FromRgb(0xD4, 0xD8, 0xE4), Color.FromRgb(0x36, 0x3B, 0x49), Color.FromRgb(0x17, 0x1A, 0x22), Color.FromRgb(0x08, 0x09, 0x0C), BrushRimIdle),
-            };
-        OrbCoreTop.Color = top;
-        OrbCoreMid.Color = mid;
-        OrbCoreEdge.Color = edge;
-        OrbCoreSphere.Stroke = rimBrush;
-        OrbHaloInner.Color = Color.FromArgb(0xB8, halo.R, halo.G, halo.B);
-        OrbHaloMid.Color = Color.FromArgb(0x48, halo.R, halo.G, halo.B);
+        OrbCoreSphere.Stroke = muted ? BrushRimRed : phase switch
+        {
+            LiveCallPhase.Listening => BrushRimGreen,
+            LiveCallPhase.Acting or LiveCallPhase.Speaking => BrushRimActive,
+            LiveCallPhase.Connecting => BrushRimAmber,
+            _ => BrushRimIdle
+        };
+        OrbOuterHalo.Opacity = muted ? 0.12 : 0.38;
     }
 
     private void SetWaveBarsColor(SolidColorBrush brush)
@@ -394,7 +390,16 @@ public partial class ComputerUseHud : Window
                 SkydiveOrbDock.ToolTip = tip;
             }
 
-            bool running = update.State is HudState.Listening or HudState.Thinking or HudState.Acting or HudState.Guiding or HudState.WaitingForReply or HudState.PausedApproval;
+            bool paused = update.State == HudState.PausedByUser;
+            bool planning = update.State is HudState.Thinking or HudState.Acting;
+            GroundingPill.Visibility = planning && !string.IsNullOrWhiteSpace(update.GroundingBadge)
+                ? Visibility.Visible : Visibility.Collapsed;
+            LatencyPill.Visibility = planning && update.LastStepMs is > 0 ? Visibility.Visible : Visibility.Collapsed;
+            PauseResumeButton.Visibility = paused || planning ? Visibility.Visible : Visibility.Collapsed;
+            PauseResumeButton.Content = paused ? "" : "";
+            PauseResumeButton.ToolTip = paused ? "Resume from the current screen" : "Pause";
+            System.Windows.Automation.AutomationProperties.SetName(PauseResumeButton, paused ? "Resume" : "Pause");
+            bool running = update.State is HudState.PausedByUser or HudState.Listening or HudState.Thinking or HudState.Acting or HudState.Guiding or HudState.WaitingForReply or HudState.PausedApproval;
             bool listening = update.State == HudState.Listening;
             bool waitingReply = update.State == HudState.WaitingForReply;
             bool guiding = update.State == HudState.Guiding;
@@ -403,8 +408,6 @@ public partial class ComputerUseHud : Window
             {
                 ShowSkydiveOrb(active: running);
                 WaveformPanel.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
-                GroundingPill.Visibility = Visibility.Collapsed;
-                LatencyPill.Visibility = Visibility.Collapsed;
                 SteerStrip.Visibility = update.State is HudState.Guiding or HudState.WaitingForReply or HudState.Thinking
                     ? Visibility.Visible : Visibility.Collapsed;
                 SteerPlaceholder.Text = waitingReply
@@ -593,7 +596,7 @@ public partial class ComputerUseHud : Window
 
     private bool IsAnyModeActive() =>
         _isLiveCall || _lastState is HudState.Listening or HudState.Thinking or HudState.Acting or
-            HudState.Speaking or HudState.Guiding or HudState.WaitingForReply or HudState.PausedApproval;
+            HudState.Speaking or HudState.Guiding or HudState.WaitingForReply or HudState.PausedApproval or HudState.PausedByUser;
 
     private void ShowSkydiveOrb(bool active)
     {
@@ -609,7 +612,6 @@ public partial class ComputerUseHud : Window
         SkydivePill.Visibility = active && showPill ? Visibility.Visible : Visibility.Collapsed;
         CapsuleBorder.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
         CommandCenter.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
-        LiveCenter.Visibility = Visibility.Collapsed;
         if (active && !showPill)
         {
             ApplyOrbTheme(LiveCallPhase.Idle, muted: false, level: 0);
@@ -691,7 +693,7 @@ public partial class ComputerUseHud : Window
 
         var askRiskyItem = new MenuItem
         {
-            Header = "Ask before risky actions",
+            Header = "Ask before closing windows unexpectedly",
             IsCheckable = true,
             IsChecked = !_fullAccess,
         };
@@ -917,6 +919,12 @@ public partial class ComputerUseHud : Window
     private void CapsuleContextMenu(object sender, MouseButtonEventArgs e) => OpenOptionsMenu(CapsuleBorder);
     private void OptionsMenuClick(object sender, RoutedEventArgs e) => OpenOptionsMenu(OptionsButton);
     private void RunClick(object sender, RoutedEventArgs e) => SubmitCurrent();
+    private void PauseResumeClick(object sender, RoutedEventArgs e)
+    {
+        if (_lastState == HudState.PausedByUser) ResumeRequested?.Invoke();
+        else PauseRequested?.Invoke();
+    }
+
     private void StopClick(object sender, RoutedEventArgs e) => StopRequested?.Invoke();
     private void MicClick(object sender, RoutedEventArgs e) => MicToggleRequested?.Invoke();
     private void CallClick(object sender, RoutedEventArgs e) => LiveCallToggleRequested?.Invoke();

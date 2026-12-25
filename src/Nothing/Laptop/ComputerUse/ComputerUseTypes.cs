@@ -17,6 +17,7 @@ internal enum HudState
     Speaking,
     Guiding,
     WaitingForReply,
+    PausedByUser,
     PausedApproval,
     Interrupted,
     Done,
@@ -140,7 +141,7 @@ internal sealed record ComputerUseSettings(
     int MaxSteps = 0, // 0 = unlimited until done or interrupted
     string WhisperModel = "parakeet",
     bool KeepWindowOnTop = true,
-    bool FullAccess = true,
+    bool FullAccess = false,
     int? PreferredModelSlot = null, // null = auto (Cloud subscription or best local model); -1 = follow chat model; 0..9 / 100+ = pinned slot
     bool EnableVocaelaSidecar = true,
     int? VisionQaModelSlot = null, // null = smallest local vision model; -1 = disabled; 0..9 / 100+ = pinned
@@ -149,7 +150,7 @@ internal sealed record ComputerUseSettings(
     string CustomInstructions = "",
     bool ContinuousVoice = false,
     bool EnableWebcamVision = true,
-    bool HideCapsuleFromCapture = false,
+    bool HideCapsuleFromCapture = true,
     bool EnableVoiceReply = false,
     int? EscalationModelSlot = null, // null = auto (remote -> InferSSD -> largest 4B); -1 = disabled; 0..9 / 100+ = pinned
     bool AutoEscalation = true,
@@ -163,7 +164,8 @@ internal sealed record ComputerUseSettings(
     string VoiceLanguage = "en",
     string? PreferredLabelAnchor = null,
     string? CloudModel = null,
-    ThinkingLevel CloudThinkingLevel = ThinkingLevel.Off)
+    ThinkingLevel CloudThinkingLevel = ThinkingLevel.Off,
+    bool GuidedOnly = false)
 {
     public const string CloudMode = "cloud";
     public const string LocalMode = "local";
@@ -334,6 +336,9 @@ internal sealed record RiskAssessment(
     string Preview,
     bool RequiresTier2 = false)
 {
+    public bool NeedsApproval(bool fullAccess) =>
+        Tier == RiskTier.ConfirmRequired && (!fullAccess || SafetyGuard.IsScopeApprovalForbidden(Category));
+
     public static RiskAssessment Safe(string preview) => new(RiskTier.Safe, "safe", "Low-risk action", preview, false);
 }
 
@@ -520,7 +525,7 @@ internal sealed record AgentStepRecord(
     DateTimeOffset TimestampUtc,
     double LatencyMs = 0);
 
-internal enum RiskTier { Safe, ConfirmRequired, Blocked }
+internal enum RiskTier { Safe, ConfirmRequired, Blocked, Reversible }
 
 internal sealed record RoutineStep(
     string Action,

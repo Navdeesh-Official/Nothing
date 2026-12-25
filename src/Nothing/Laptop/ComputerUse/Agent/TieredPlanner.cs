@@ -10,9 +10,9 @@ namespace Nothing.ComputerUse;
 /// </summary>
 internal sealed class TieredPlanner
 {
-    private readonly InferenceEngine _engine;
+    private readonly IInferenceBackend _engine;
 
-    public TieredPlanner(InferenceEngine engine)
+    public TieredPlanner(IInferenceBackend engine)
     {
         _engine = engine;
     }
@@ -83,18 +83,18 @@ internal sealed class TieredPlanner
 
         // Attach the Set-of-Mark screenshot strictly on a shallow copy of the LAST user message
         // so the immutable prefix messages remain 100% byte-identical for KV-cache reuse!
-        IReadOnlyList<(string Role, object Content)> wireMessages = messages;
-        if (attachImage && messages.Count > 0 && messages[^1].Role == "user" && messages[^1].Content is string lastText)
+        var wireMessages = messages.Select(message => (message.Role,
+            Content: message.Content is string text && message.Role != "system"
+                ? PrivacyRedactor.RedactSecrets(text) : message.Content)).ToArray();
+        if (attachImage && messages.Count > 0 && messages[^1].Role == "user" && wireMessages[^1].Content is string lastText)
         {
             string mime = optionalImagePng!.Length >= 2 && optionalImagePng[0] == 0xFF && optionalImagePng[1] == 0xD8
                 ? "image/jpeg" : "image/png";
-            var copy = new List<(string Role, object Content)>(messages);
-            copy[^1] = ("user", new object[]
+            wireMessages[^1] = ("user", new object[]
             {
                 new { type = "image_url", image_url = new { url = $"data:{mime};base64," + Convert.ToBase64String(optionalImagePng!) } },
                 new { type = "text", text = lastText },
             });
-            wireMessages = copy;
         }
 
         onStatus(new(HudState.Thinking, planningHeadline,
@@ -188,7 +188,7 @@ internal sealed class TieredPlanner
         string userPrompt,
         bool cpuOnly,
         CancellationToken cancellation) =>
-        await _engine.CompleteQuickTextAsync(model, ComputerUseSchema.AskSystemPrompt, userPrompt,
+        await _engine.CompleteQuickTextAsync(model, ComputerUseSchema.AskSystemPrompt, PrivacyRedactor.RedactSecrets(userPrompt),
             cpuOnly, 480, 0.2, _ => { }, cancellation).ConfigureAwait(false);
 
     public async Task<AnnotationItem[]> BuildGuidePlanAsync(
@@ -207,7 +207,7 @@ internal sealed class TieredPlanner
             ct => _engine.CompleteStructuredAsync(
                 model,
                 ComputerUseSchema.GuideSystemPrompt,
-                prompt,
+                PrivacyRedactor.RedactSecrets(prompt),
                 ComputerUseSchema.GuidePlanSchema,
                 cpuOnly,
                 maxTokens: 380,
