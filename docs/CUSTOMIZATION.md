@@ -58,7 +58,7 @@ Under **Settings → Computer Use → General → Speed & voice**:
 
 ## 4. Safety & Behavior
 
-- **Ask before risky actions:** Prompt for confirmation before payments, deletes, or shell execution.
+- **Ask before closing windows unexpectedly** controls confirmation for window closes. Flagged payments, deletions and shell commands still require approval.
 - **Hands-free voice:** Keep listening after each turn.
 - **Speak replies aloud:** Toggle spoken responses vs. silent Skydive-style on-screen labels only.
 - **Hide capsule from screenshots and screen shares:** Applies `WDA_EXCLUDEFROMCAPTURE` to the HUD overlay.

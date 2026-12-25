@@ -1332,6 +1332,9 @@ await RunAsync("Phase3.SpeculativeGroundingConsumed", async () =>
         var agent = new ComputerUseAgent(refs, uia, cdp, os, ocr, actuator, safety, engine);
 
         nint targetHwnd = OsFastPath.FindTopExternalWindow();
+        // An interactive desktop can have every application minimized.
+        if (targetHwnd == 0) targetHwnd = UiaGroundingEngine.ForegroundWindowHandle();
+        Assert(ElementRefTable.IsWindowAlive(targetHwnd), "Warm snapshot requires a live desktop target.");
         var warmSnap = new SemanticSnapshot("Warm Test App", "code", targetHwnd, new(0, 0, 1280, 720), 1.25,
             DateTimeOffset.UtcNow, [], false, false, false, null, "WINDOW: \"Warm Test App\" (code)\n[1] Button \"PREWARMED_SENTINEL\"", 1, 1, 20, []);
         var warmCursor = new CursorTargetContext(200, 150, targetHwnd,
