@@ -17,8 +17,8 @@ internal sealed class CdpBridge : IAsyncDisposable
 
     // Recheck the live DOM inside the action, including changes made by focus handlers.
     private static readonly string PrivacyChecks = $$"""
-        const sensitivePage = new RegExp({{JsonSerializer.Serialize(PrivacyRedactor.SensitiveWindowPattern().ToString())}}, 'i')
-          .test(document.title + ' ' + location.href);
+        const pagePattern = new RegExp({{JsonSerializer.Serialize(PrivacyRedactor.SensitiveWindowPattern().ToString())}}, 'i');
+        const sensitivePage = () => pagePattern.test(document.title + ' ' + location.href);
         const fieldPattern = new RegExp({{JsonSerializer.Serialize(PrivacyRedactor.SensitiveFieldPattern().ToString())}}, 'i');
         const boundary = new RegExp({{JsonSerializer.Serialize(PrivacyRedactor.IdentifierBoundary().ToString())}}, 'g');
         const sensitiveField = (el, label = '') => {
@@ -249,7 +249,7 @@ internal sealed class CdpBridge : IAsyncDisposable
         string js = $$"""
             (() => {
               {{PrivacyChecks}}
-              if (sensitivePage) return '';
+              if (sensitivePage()) return '';
               const q = {{lit}};
               const els = [...document.querySelectorAll('a,button,input[type=submit],input[type=button],[role=button],[role=link],[role=tab],[role=menuitem],label,summary')];
               const hit = els.find(e => ((e.innerText || e.value || e.getAttribute('aria-label') || '').trim().toLowerCase() === q))
@@ -284,10 +284,10 @@ internal sealed class CdpBridge : IAsyncDisposable
                 : e === document.activeElement);
               if (matches.length !== 1) return false;
               const el = matches[0];
-              if (sensitivePage || sensitiveField(el) || el.readOnly || el.matches(':disabled') || !el.checkVisibility()) return false;
+              if (sensitivePage() || sensitiveField(el) || el.readOnly || el.matches(':disabled') || !el.checkVisibility()) return false;
               el.scrollIntoView({block:'center'});
               el.focus();
-              if (document.activeElement !== el || sensitiveField(el)) return false;
+              if (document.activeElement !== el || sensitivePage() || sensitiveField(el)) return false;
               const next = {{(clearFirst ? "v" : "(el.value || el.innerText || '') + v")}};
               const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
               if (setter) setter.call(el, next); else if ('value' in el) el.value = next; else el.innerText = next;
@@ -357,7 +357,7 @@ internal sealed class CdpBridge : IAsyncDisposable
         string js = $$"""
             (() => {
               {{PrivacyChecks}}
-              if (sensitivePage) return '{{PrivacyRedactor.Mask}}';
+              if (sensitivePage()) return '{{PrivacyRedactor.Mask}}';
               const out = [];
               const norm = s => (s || '').replace(/\s+/g, ' ').trim();
               const labelFor = (el) => {
@@ -431,7 +431,7 @@ internal sealed class CdpBridge : IAsyncDisposable
         string act = $$"""
             function(value, clear) {
               {{PrivacyChecks}}
-              if (!this.isConnected || !this.ownerDocument.hasFocus() || this.disabled || sensitivePage || sensitiveField(this)) return false;
+              if (!this.isConnected || !this.ownerDocument.hasFocus() || this.disabled || sensitivePage() || sensitiveField(this)) return false;
               this.scrollIntoView({block:'nearest'});
               const r = this.getBoundingClientRect();
               if (!r.width || !r.height) return false;
@@ -444,7 +444,7 @@ internal sealed class CdpBridge : IAsyncDisposable
               }
               if (this.readOnly || (!this.matches('input,textarea,select') && !this.isContentEditable)) return false;
               this.focus();
-              if (!this.matches(':focus') || sensitiveField(this)) return false;
+              if (!this.matches(':focus') || sensitivePage() || sensitiveField(this)) return false;
               const key = this.isContentEditable ? 'innerText' : 'value';
               const expected = clear ? value : this[key] + value;
               const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), key)?.set;
@@ -489,7 +489,7 @@ internal sealed class CdpBridge : IAsyncDisposable
             expression = $$"""
                 (() => {
                   {{PrivacyChecks}}
-                  if (sensitivePage) return '{{PrivacyRedactor.Mask}}';
+                  if (sensitivePage()) return '{{PrivacyRedactor.Mask}}';
                   const header = document.title ? 'TITLE: ' + document.title + '\nURL: ' + location.href + '\n\n' : '';
                   return header + (document.body?.innerText || '');
                 })()

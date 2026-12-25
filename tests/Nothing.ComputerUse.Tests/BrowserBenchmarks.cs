@@ -17,7 +17,7 @@ internal static class BrowserBenchmarks
             <input aria-label="Integration" id="accountAccessToken" value="PrivateFixture84">
             <input aria-label="Notes" onfocus="this.name='api_key'">
             <button onclick="document.querySelector('output').textContent=city.value; this.remove()">Apply</button>
-            <button onclick="document.title='Password Manager'">Switch context</button>
+            <input aria-label="Region" onfocus="document.title='Password Manager'">
             <output></output><p style="height:2000px">Local article</p><footer>End</footer>
             """);
         var start = new ProcessStartInfo(edge) { UseShellExecute = false };
@@ -87,7 +87,7 @@ internal static class BrowserBenchmarks
                 Check(!(await cdp.ClickRefAsync(fields.Single(f => f.Name == "Apply" && f.Role == "button").RefId, token)).Succeeded));
             await run("Browser.SensitiveTab", async () =>
             {
-                Check((await cdp.ClickTextAsync("Switch context", token)).Succeeded);
+                Check(!(await cdp.FillByTextAsync("Region", "wrong", cancellation: token)).Succeeded);
                 var masked = await cdp.CaptureWebElementsAsync(0, cancellation: token);
                 Check(masked.Length > 0 && masked.All(f => f.IsRedacted && f.Name == PrivacyRedactor.Mask));
                 Check((await cdp.ExtractFormFieldsAsync(token)).ExtractedData == PrivacyRedactor.Mask);
