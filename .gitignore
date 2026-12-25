@@ -15,6 +15,9 @@ __pycache__/
 
 # User runtime state, encrypted OAuth tokens & local weights (never commit!)
 Data/
+!/src/Nothing/Data/
+/src/Nothing/Data/*
+!/src/Nothing/Data/*.cs
 Models/
 chatgpt-auth.json
 chats.json
