@@ -16,6 +16,9 @@ internal sealed class ComputerUseSettingsWindow : Window
     private readonly ComboBox _callVoiceCombo;
     private readonly ComboBox _micCombo;
     private readonly CheckBox _askBeforeRiskyCheck;
+    private readonly ComboBox _postureCombo;
+    private readonly CheckBox _blackoutCheck;
+    private readonly CheckBox _backgroundModeCheck;
     private readonly CheckBox _bargeInCheck;
     private readonly CheckBox _showLiveTextCheck;
     private readonly CheckBox _continuousVoiceCheck;
@@ -25,6 +28,11 @@ internal sealed class ComputerUseSettingsWindow : Window
     private readonly CheckBox _cdpCheck;
     private readonly CheckBox _autoCdpCheck;
     private readonly CheckBox _webcamCheck;
+    private readonly CheckBox _realtimeVoiceCheck;
+    private readonly ComboBox _realtimeProviderCombo;
+    private readonly CheckBox _cuMcpCheck;
+    private readonly TextBox _doctorOutputBox;
+    private readonly Button _runDoctorBtn;
     private readonly ComboBox _labelAnchorCombo;
     private readonly TextBox _customInstructionsBox;
     private readonly TextBox _maxStepsBox;
@@ -60,6 +68,8 @@ internal sealed class ComputerUseSettingsWindow : Window
     private readonly SkillCompiler? _skills;
     private readonly Action<RoutineDefinition>? _runRoutine;
     private readonly Action? _openMemory;
+    private readonly Func<LocalAccessSettings>? _getLocalAccess;
+    private readonly Func<bool, string?, Task<string?>>? _saveCuMcp;
     private readonly RemoteProviderClient _tester = new();
 
     public ComputerUseSettings Settings { get; private set; }
@@ -78,10 +88,14 @@ internal sealed class ComputerUseSettingsWindow : Window
         Action? openProvidersFallback = null,
         SkillCompiler? skills = null,
         Action? openMemory = null,
-        ChatGptSubscriptionAuth? chatGptAuth = null)
+        ChatGptSubscriptionAuth? chatGptAuth = null,
+        Func<LocalAccessSettings>? getLocalAccess = null,
+        Func<bool, string?, Task<string?>>? saveCuMcp = null)
     {
         Settings = current;
         _chatGptAuth = chatGptAuth;
+        _getLocalAccess = getLocalAccess;
+        _saveCuMcp = saveCuMcp;
         _allAvailableModels = availableModels.Where(m => m.IsAvailable).OrderBy(m => m.Slot).ToArray();
         _executionMode = current.IsLocalMode ? ComputerUseSettings.LocalMode : ComputerUseSettings.CloudMode;
 
@@ -380,7 +394,20 @@ internal sealed class ComputerUseSettingsWindow : Window
             _showLiveTextCheck,
             _bargeInCheck));
 
+        _postureCombo = new ComboBox
+        {
+            Style = Theme("FieldCombo"),
+            ItemsSource = new[]
+            {
+                new Option<ExecutionPosture>(ExecutionPosture.Drive, "Drive (Act) — full guarded execution"),
+                new Option<ExecutionPosture>(ExecutionPosture.DryRun, "Dry Run — preview actions, zero clicks/keys"),
+                new Option<ExecutionPosture>(ExecutionPosture.Tutor, "Tutor (Read-Only) — guide overlays only"),
+            },
+        };
+        AutomationProperties.SetAutomationId(_postureCombo, "NothingCuPosture");
         _askBeforeRiskyCheck = MakeCheck("Ask before risky actions (payments, deletes, shell commands)", "NothingCuAskBeforeRisky");
+        _blackoutCheck = MakeCheck("Blackout sensitive windows (password managers, auth prompts) in captures", "NothingCuBlackoutSensitive");
+        _backgroundModeCheck = MakeCheck("Background mode (avoid moving cursor or stealing focus when possible)", "NothingCuBackgroundMode");
         _continuousVoiceCheck = MakeCheck("Hands-free voice (keep listening after each turn)", "NothingCuContinuousVoice");
         _voiceReplyCheck = MakeCheck("Speak replies aloud (off = Skydive on-screen labels only)", "NothingCuVoiceReply");
         _hideCapsuleCheck = MakeCheck("Hide capsule from screenshots and screen shares", "NothingCuHideCapsule");
@@ -403,6 +430,9 @@ internal sealed class ComputerUseSettingsWindow : Window
         AutomationProperties.SetAutomationId(_labelAnchorCombo, "NothingCuLabelPosition");
 
         general.Children.Add(SectionCard("Safety & behavior",
+            Labeled("Execution posture", _postureCombo),
+            _blackoutCheck,
+            _backgroundModeCheck,
             _askBeforeRiskyCheck,
             _continuousVoiceCheck,
             _voiceReplyCheck,
@@ -514,13 +544,109 @@ internal sealed class ComputerUseSettingsWindow : Window
             Margin = new Thickness(0, 4, 0, 0),
         };
 
+        _realtimeVoiceCheck = MakeCheck("Enable optional Realtime WebSocket voice/vision (requires provider API key)", "NothingCuRealtimeVoice");
+        _realtimeProviderCombo = new ComboBox
+        {
+            Style = Theme("FieldCombo"),
+            ItemsSource = new[]
+            {
+                new Option<string>(RealtimeVoiceClient.ProviderGemini, "Gemini Live (WebSocket)"),
+                new Option<string>(RealtimeVoiceClient.ProviderOpenAi, "OpenAI Realtime (WebSocket)"),
+            },
+        };
+        AutomationProperties.SetAutomationId(_realtimeProviderCombo, "NothingCuRealtimeProvider");
+
         adv.Children.Add(SectionCard("Perception & limits",
             Labeled("Max turns per task (0 = unlimited)", _maxStepsBox),
             _ocrCheck,
             _cdpCheck,
             _autoCdpCheck,
             _webcamCheck,
+            _realtimeVoiceCheck,
+            Labeled("Realtime provider (fallback: local Parakeet/Whisper)", _realtimeProviderCombo),
             privacyNote));
+
+        // Computer Use MCP Server (opt-in, separate DPAPI bearer key, human-only Confirm gate)
+        var la = _getLocalAccess?.Invoke();
+        _cuMcpCheck = MakeCheck($"Enable Computer Use MCP server on {ComputerUseMcpServer.EndpointAddress}", "NothingCuMcpServerEnabled");
+        _cuMcpCheck.IsChecked = la?.CuMcpEnabled == true;
+        var cuMcpBtns = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        var copyClaudeBtn = MakeButton("Copy Claude snippet", "Copy Claude Code MCP snippet", "ActionButton");
+        copyClaudeBtn.MinHeight = 26;
+        copyClaudeBtn.Margin = new Thickness(0, 0, 6, 4);
+        copyClaudeBtn.Click += (_, _) =>
+        {
+            string k = _getLocalAccess?.Invoke().CuMcpKey ?? "";
+            try { Clipboard.SetText(ComputerUseMcpServer.BuildClientConfigSnippet("claude", k)); _endpointStatus.Text = "Claude MCP snippet copied."; } catch { }
+        };
+        var copyCursorBtn = MakeButton("Copy Cursor/Gemini JSON", "Copy Cursor or Gemini CLI JSON snippet", "ActionButton");
+        copyCursorBtn.MinHeight = 26;
+        copyCursorBtn.Margin = new Thickness(0, 0, 6, 4);
+        copyCursorBtn.Click += (_, _) =>
+        {
+            string k = _getLocalAccess?.Invoke().CuMcpKey ?? "";
+            try { Clipboard.SetText(ComputerUseMcpServer.BuildClientConfigSnippet("cursor", k)); _endpointStatus.Text = "Cursor/Gemini MCP JSON copied."; } catch { }
+        };
+        var rotateCuKeyBtn = MakeButton("Rotate key", "Rotate Computer Use MCP bearer key", "ActionButton");
+        rotateCuKeyBtn.MinHeight = 26;
+        rotateCuKeyBtn.Margin = new Thickness(0, 0, 0, 4);
+        rotateCuKeyBtn.Click += async (_, _) =>
+        {
+            if (_saveCuMcp is null) return;
+            string? err = await _saveCuMcp(_cuMcpCheck.IsChecked == true, LocalAccessSettings.NewKey());
+            if (!string.IsNullOrEmpty(err)) { _error.Text = err; _error.Visibility = Visibility.Visible; }
+            else _endpointStatus.Text = "Rotated Computer Use MCP key.";
+        };
+        cuMcpBtns.Children.Add(copyClaudeBtn);
+        cuMcpBtns.Children.Add(copyCursorBtn);
+        cuMcpBtns.Children.Add(rotateCuKeyBtn);
+        adv.Children.Add(SectionCard("Computer Use MCP server (opt-in)",
+            _cuMcpCheck,
+            new TextBlock
+            {
+                Text = "Off by default. Uses a separate DPAPI-encrypted bearer key on loopback 127.0.0.1:17870. High-risk calls pause behind a local human-only Confirm button.",
+                Style = Theme("MutedText"),
+                FontSize = 10.8,
+                TextWrapping = TextWrapping.Wrap,
+            },
+            cuMcpBtns));
+
+        // Built-in Doctor Diagnostics
+        _doctorOutputBox = MakeTextBox("Click Run Health Check to inspect capture, UIA3, CDP, OCR, mic/STT, TTS, llama-server, OAuth, blackout, and port 17870.", "NothingCuDoctorOutput", multiLine: true);
+        _doctorOutputBox.IsReadOnly = true;
+        _doctorOutputBox.FontFamily = (FontFamily)FindResource("MonoFont");
+        _doctorOutputBox.FontSize = 10.5;
+        _doctorOutputBox.MinHeight = 110;
+        _runDoctorBtn = MakeButton("Run Health Check", "Run Nothing Doctor diagnostics", "ActionButton");
+        _runDoctorBtn.HorizontalAlignment = HorizontalAlignment.Left;
+        _runDoctorBtn.Margin = new Thickness(0, 0, 0, 6);
+        AutomationProperties.SetAutomationId(_runDoctorBtn, "NothingCuRunDoctor");
+        _runDoctorBtn.Click += async (_, _) =>
+        {
+            _runDoctorBtn.IsEnabled = false;
+            _doctorOutputBox.Text = "Running health checks…";
+            bool bo = _blackoutCheck.IsChecked == true;
+            bool? signed = _chatGptAuth?.Current.IsSignedIn;
+            try
+            {
+                var doctorPaths = AppPaths.Discover();
+                var report = await Task.Run(() => NothingDoctor.RunAll(
+                    appBaseDir: doctorPaths.Root,
+                    dataDir: doctorPaths.Data,
+                    blackoutEnabled: bo,
+                    chatGptSignedIn: signed));
+                if (!_isClosed) _doctorOutputBox.Text = report.FormatPlainText();
+            }
+            catch (Exception ex)
+            {
+                if (!_isClosed) _doctorOutputBox.Text = $"Doctor failed: {ex.Message}";
+            }
+            finally
+            {
+                if (!_isClosed) _runDoctorBtn.IsEnabled = true;
+            }
+        };
+        adv.Children.Add(SectionCard("Diagnostics (Doctor)", _runDoctorBtn, _doctorOutputBox));
 
         string initialMcp = _mcpClient is not null && File.Exists(_mcpClient.ConfigPath)
             ? File.ReadAllText(_mcpClient.ConfigPath) : "[]";
@@ -561,7 +687,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         {
             if (_speedCombo.IsDropDownOpen || _whisperCombo.IsDropDownOpen || _callVoiceCombo.IsDropDownOpen ||
                 _micCombo.IsDropDownOpen || _labelAnchorCombo.IsDropDownOpen || _cloudModelCombo.IsDropDownOpen ||
-                _cloudThinkingCombo.IsDropDownOpen) return;
+                _cloudThinkingCombo.IsDropDownOpen || _postureCombo.IsDropDownOpen || _realtimeProviderCombo.IsDropDownOpen) return;
             if (dismiss.Matches(Shortcut.Pressed(args))) { args.Handled = true; DialogResult = false; }
         };
         Closed += (_, _) =>
@@ -985,6 +1111,9 @@ internal sealed class ComputerUseSettingsWindow : Window
         _showLiveTextCheck.IsChecked = s.ShowLiveText;
         _bargeInCheck.IsChecked = s.LiveCallBargeIn;
         _askBeforeRiskyCheck.IsChecked = !s.FullAccess;
+        SelectOption(_postureCombo, s.Posture);
+        _blackoutCheck.IsChecked = s.BlackoutSensitiveWindows;
+        _backgroundModeCheck.IsChecked = s.BackgroundMode;
         _continuousVoiceCheck.IsChecked = s.ContinuousVoice;
         _voiceReplyCheck.IsChecked = s.EnableVoiceReply;
         _hideCapsuleCheck.IsChecked = s.HideCapsuleFromCapture;
@@ -997,6 +1126,8 @@ internal sealed class ComputerUseSettingsWindow : Window
         _cdpCheck.IsChecked = s.PreferCdp;
         _autoCdpCheck.IsChecked = s.AutoChromeCdp;
         _webcamCheck.IsChecked = s.EnableWebcamVision;
+        _realtimeVoiceCheck.IsChecked = s.RealtimeVoiceEnabled;
+        SelectOption(_realtimeProviderCombo, string.IsNullOrWhiteSpace(s.RealtimeProvider) ? RealtimeVoiceClient.ProviderGemini : s.RealtimeProvider);
         _customInstructionsBox.Text = s.CustomInstructions ?? "";
         _error.Visibility = Visibility.Collapsed;
     }
@@ -1029,16 +1160,26 @@ internal sealed class ComputerUseSettingsWindow : Window
             AudioDeviceName = (_micCombo.SelectedItem as Option<string?>)?.Value,
             MaxSteps = maxSteps,
             FullAccess = _askBeforeRiskyCheck.IsChecked != true,
+            Posture = (_postureCombo.SelectedItem as Option<ExecutionPosture>)?.Value ?? ExecutionPosture.Drive,
+            BlackoutSensitiveWindows = _blackoutCheck.IsChecked == true,
+            BackgroundMode = _backgroundModeCheck.IsChecked == true,
             AutoOcrFallback = _ocrCheck.IsChecked == true,
             PreferCdp = _cdpCheck.IsChecked == true,
             AutoChromeCdp = _autoCdpCheck.IsChecked == true,
             ContinuousVoice = _continuousVoiceCheck.IsChecked == true,
             EnableVoiceReply = _voiceReplyCheck.IsChecked == true,
             EnableWebcamVision = _webcamCheck.IsChecked == true,
+            RealtimeVoiceEnabled = _realtimeVoiceCheck.IsChecked == true,
+            RealtimeProvider = (_realtimeProviderCombo.SelectedItem as Option<string>)?.Value ?? RealtimeVoiceClient.ProviderGemini,
             HideCapsuleFromCapture = _hideCapsuleCheck.IsChecked == true,
             PreferredLabelAnchor = (_labelAnchorCombo.SelectedItem as Option<string>)?.Value ?? "center",
             CustomInstructions = _customInstructionsBox.Text.Trim(),
         };
+
+        if (_saveCuMcp is not null)
+        {
+            _ = _saveCuMcp(_cuMcpCheck.IsChecked == true, null);
+        }
 
         if (_mcpClient is not null)
         {

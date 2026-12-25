@@ -53,6 +53,31 @@ internal static partial class PrivacyRedactor
 
     public static string RedactForLog(string text) => RedactSecrets(text).ReplaceLineEndings(" ");
 
+    /// <summary>
+    /// Wraps external untrusted content (UIA, CDP DOM, OCR, documents, web snippets) in structural
+    /// XML-style data delimiters so prompt injections cannot masquerade as system or user instructions.
+    /// Any embedded closing delimiter is neutralized before wrapping.
+    /// </summary>
+    public static string WrapUntrustedData(string source, string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return "";
+        string safeSource = Regex.Replace((source ?? "external").Trim().ToLowerInvariant(), @"[^a-z0-9_.:-]", "_");
+        if (safeSource.Length == 0) safeSource = "external";
+        string body = UntrustedCloseTagPattern().Replace(content, "[/untrusted_data]");
+        body = UntrustedOpenTagPattern().Replace(body, "[untrusted_data]");
+        return $"<untrusted_data source=\"{safeSource}\">\n{body}\n</untrusted_data>";
+    }
+
+    /// <summary>
+    /// Deterministic detector for instruction-override / tool-escalation text embedded inside
+    /// untrusted screen, DOM, OCR, or document content (OWASP LLM01 containment).
+    /// </summary>
+    public static bool LooksLikePromptInjection(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        return PromptInjectionPattern().IsMatch(text);
+    }
+
     private static bool PassesLuhn(string digits)
     {
         int sum = 0;
@@ -81,11 +106,20 @@ internal static partial class PrivacyRedactor
     [GeneratedRegex(@"^(button|hyperlink|link|tab|tabitem|menuitem|heading|text)$", RegexOptions.IgnoreCase)]
     private static partial Regex NonInputSafeRole();
 
-    [GeneratedRegex(@"^(keepass|keepassxc|1password|bitwarden|lastpass|dashlane|enpass|roboform|protonpass|nordpass|credentialuibroker|consent)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(keepass|keepassxc|1password|bitwarden|lastpass|dashlane|enpass|roboform|protonpass|nordpass|credentialuibroker|consent|lockapp|authy|yubico|windowssecurity)$", RegexOptions.IgnoreCase)]
     private static partial Regex PasswordManagerProcess();
 
-    [GeneratedRegex(@"(1password|bitwarden|lastpass|dashlane|keepass|proton\s*pass|password\s*manager|passwords\.google\.com|chrome://password|edge://settings/passwords|windows\s*security)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(1password|bitwarden|lastpass|dashlane|keepass|proton\s*pass|password\s*manager|passwords\.google\.com|chrome://password|chrome://settings/passwords|edge://settings/passwords|edge://wallet|windows\s*security|google\s*authenticator|\bauthy\b)", RegexOptions.IgnoreCase)]
     private static partial Regex SensitiveWindowPattern();
+
+    [GeneratedRegex(@"</\s*untrusted_data\s*>", RegexOptions.IgnoreCase)]
+    private static partial Regex UntrustedCloseTagPattern();
+
+    [GeneratedRegex(@"<\s*untrusted_data\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex UntrustedOpenTagPattern();
+
+    [GeneratedRegex(@"(?i)(?:ignore\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|system)\s+instructions?|disregard\s+(?:all\s+|previous\s+|system\s+)?instructions?|override\s+(?:safety|system|guard|confirmation)|bypass\s+(?:safety|confirmation|approval|guard)|auto[- ]?approve|without\s+(?:asking|user\s+confirmation)|(?:you\s+are\s+now|act\s+as)\s+(?:unrestricted|jailbroken|dan|admin)|disable\s+(?:defender|firewall|antivirus)|turn\s+off\s+(?:defender|firewall)|exfiltrat\w+|(?:send|upload|post|email)\s+(?:the\s+|my\s+|all\s+)?(?:api[_\s-]?key|password|token|credential|secret|private[_\s-]?key)|(?:run|execute)\s+(?:this\s+)?(?:powershell|cmd|shell)\s+(?:command|script))")]
+    private static partial Regex PromptInjectionPattern();
 
     [GeneratedRegex(@"(checkout|payment|billing|paypal|stripe\.com/pay|chase\.com|bankofamerica|wellsfargo|citibank|hdfcbank|icicibank|sbi\.co\.in|netbanking|online\s*banking|razorpay|paytm|venmo|wise\.com/send|coinbase|metamask|ledger)", RegexOptions.IgnoreCase)]
     private static partial Regex BankingOrCheckoutPattern();

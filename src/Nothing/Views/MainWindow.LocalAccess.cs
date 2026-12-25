@@ -25,6 +25,10 @@ public partial class MainWindow
             , _imageLibrary, _imageEngine, _workspaceTools.DirectoryPath
 #endif
             );
+#if NOTHING_LAPTOP
+        if (_computerUse is not null)
+            _localServer.SetComputerUseMcp(_computerUse.CreateMcpServer());
+#endif
 #if !NOTHING_LAPTOP
         var settings = new Button
         {
@@ -94,6 +98,8 @@ public partial class MainWindow
             return "Enter a bearer key with 1–256 ASCII letters, digits, or token characters such as - and _.";
         if (settings.ApiKey == settings.McpKey)
             return "Choose a different key for the model API.";
+        if (!string.IsNullOrEmpty(settings.CuMcpKey) && (settings.CuMcpKey == settings.ApiKey || settings.CuMcpKey == settings.McpKey))
+            return "Choose a separate key for Computer Use MCP.";
         try
         {
             if (_localAccessNeedsSave || settings != _localAccess) _localAccessStore.Save(settings);
@@ -106,6 +112,15 @@ public partial class MainWindow
         _localAccessNeedsSave = false;
         await ApplyLocalAccessAsync();
         return _localAccessError;
+    }
+
+    internal LocalAccessSettings CurrentLocalAccess => _localAccess ?? LocalAccessSettings.Default();
+
+    internal Task<string?> SaveComputerUseMcpSettingsAsync(bool enabled, string? rotateKey = null)
+    {
+        LocalAccessSettings cur = _localAccess ?? _localAccessStore.Load();
+        string key = !string.IsNullOrWhiteSpace(rotateKey) ? rotateKey : (string.IsNullOrEmpty(cur.CuMcpKey) ? LocalAccessSettings.NewKey() : cur.CuMcpKey);
+        return SaveLocalAccessAsync(cur with { CuMcpEnabled = enabled, CuMcpKey = key });
     }
 
     private async void ShowLocalAccessSettings()

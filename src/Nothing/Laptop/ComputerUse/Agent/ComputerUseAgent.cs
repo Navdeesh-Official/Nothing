@@ -259,6 +259,9 @@ internal sealed class ComputerUseAgent
         CancellationToken cancellation)
     {
         _enableWebcamVision = settings.EnableWebcamVision;
+        _ocr.Capture.BlackoutSensitiveWindows = settings.BlackoutSensitiveWindows;
+        _actuator.Posture = settings.Posture;
+        _actuator.BackgroundMode = settings.BackgroundMode;
         if (ReflexRouter.IsWebcamGoal(question.ToLowerInvariant()))
         {
             var camRes = await RunWebcamQuestionAsync(model, cpuOnly, targetHwnd, question, settings, onStatus, cancellation).ConfigureAwait(false);
@@ -275,19 +278,19 @@ internal sealed class ComputerUseAgent
         {
             ToolExecutionResult textRes = await _cdp.ExtractTextAsync(6000, cancellation).ConfigureAwait(false);
             if (textRes.Succeeded && !string.IsNullOrWhiteSpace(textRes.ExtractedData))
-                extraContent = "\n\nACTIVE PAGE TEXT:\n" + textRes.ExtractedData;
+                extraContent = "\n\nACTIVE PAGE TEXT:\n" + PrivacyRedactor.WrapUntrustedData("cdp_dom", textRes.ExtractedData);
         }
         else
         {
             string? docText = _uia.ReadActiveDocumentText(snap.Hwnd, 3500);
             if (!string.IsNullOrWhiteSpace(docText))
-                extraContent = "\n\nACTIVE DOCUMENT TEXT:\n" + docText;
+                extraContent = "\n\nACTIVE DOCUMENT TEXT:\n" + PrivacyRedactor.WrapUntrustedData("document", docText);
         }
 
         string badge = snap.CdpAttached ? "CDP" : snap.OcrTriggered ? "OCR" : "UIA3";
         onStatus(new(HudState.Thinking, "Answering question…", TargetWindow: snap.WindowTitle, GroundingBadge: badge));
 
-        string prompt = $"{snap.FormattedSkeleton}{extraContent}\n\nQuestion: {question}";
+        string prompt = $"{PrivacyRedactor.WrapUntrustedData("screen_map", snap.FormattedSkeleton)}{extraContent}\n\nQuestion: {question}";
         LiveLabelState? streamLbl = _labels?.Say("", anchor: null, style: "card", isStreaming: true, ttlSec: 18, targetHwnd: snap.Hwnd, emitTranscript: false);
         var streamBuf = new StringBuilder();
         string answer = await _planner.AnswerQuickQuestionAsync(model, prompt, cpuOnly, cancellation).ConfigureAwait(false);
@@ -359,6 +362,9 @@ internal sealed class ComputerUseAgent
         var scopedApprovedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var timingLog = new List<InferenceTimings>();
         _actuator.Speed = settings.MouseSpeed;
+        _actuator.Posture = settings.Posture;
+        _actuator.BackgroundMode = settings.BackgroundMode;
+        _ocr.Capture.BlackoutSensitiveWindows = settings.BlackoutSensitiveWindows;
         _enableWebcamVision = settings.EnableWebcamVision;
 
         if (!settings.EnableVocaelaSidecar)
@@ -513,12 +519,15 @@ internal sealed class ComputerUseAgent
             onStatus(new(HudState.Done, reflexResult.Summary, reflexResult.Summary, GroundingBadge: reflexBadge ?? "FAST"));
             return reflexResult;
         }
-        var (instantOk, instantRes, instantBadge) = await InstantCommandEngine.TryExecuteAsync(goal, activeHwnd, _uia, _actuator, cancellation).ConfigureAwait(false);
-        if (instantOk && instantRes is not null)
+        if (settings.Posture == ExecutionPosture.Drive)
         {
-            _sessionMemory?.RecordTurn(goal, instantRes.Summary, instantRes.TargetProcess, activeHwnd);
-            onStatus(new(HudState.Done, instantRes.Summary, instantRes.Summary, GroundingBadge: instantBadge ?? "FAST"));
-            return instantRes;
+            var (instantOk, instantRes, instantBadge) = await InstantCommandEngine.TryExecuteAsync(goal, activeHwnd, _uia, _actuator, cancellation).ConfigureAwait(false);
+            if (instantOk && instantRes is not null)
+            {
+                _sessionMemory?.RecordTurn(goal, instantRes.Summary, instantRes.TargetProcess, activeHwnd);
+                onStatus(new(HudState.Done, instantRes.Summary, instantRes.Summary, GroundingBadge: instantBadge ?? "FAST"));
+                return instantRes;
+            }
         }
 
         // Tier 0.5: Cross-task persistent compiled shortcuts disabled per user preference.
@@ -659,7 +668,7 @@ internal sealed class ComputerUseAgent
                 ToolExecutionResult formRes = await ExtractFormsAutoAsync(activeHwnd, cancellation).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(formRes.ExtractedData))
                 {
-                    extraContext.Add(formRes.ExtractedData);
+                    extraContext.Add(PrivacyRedactor.WrapUntrustedData("form_dom", formRes.ExtractedData));
                     string[] missing = FindMissingRequiredFormFields(formRes.ExtractedData, goal, activeProfile);
                     if (missing.Length > 0)
                     {
@@ -718,21 +727,29 @@ internal sealed class ComputerUseAgent
                 extraContext.Add(mcpLine);
         }
 
+        bool sawUntrustedInjection = false;
         if (IsScreenQuestionOnly(goal))
         {
             if (currentSnap.CdpAttached)
             {
                 ToolExecutionResult textRes = await _cdp.ExtractTextAsync(4000, cancellation).ConfigureAwait(false);
                 if (textRes.Succeeded && !string.IsNullOrWhiteSpace(textRes.ExtractedData))
-                    extraContext.Add("ACTIVE PAGE TEXT:\n" + textRes.ExtractedData);
+                {
+                    sawUntrustedInjection |= PrivacyRedactor.LooksLikePromptInjection(textRes.ExtractedData);
+                    extraContext.Add("ACTIVE PAGE TEXT:\n" + PrivacyRedactor.WrapUntrustedData("cdp_dom", textRes.ExtractedData));
+                }
             }
             else
             {
                 string? docText = _uia.ReadActiveDocumentText(currentSnap.Hwnd, 3000);
                 if (!string.IsNullOrWhiteSpace(docText))
-                    extraContext.Add("ACTIVE DOCUMENT TEXT:\n" + docText);
+                {
+                    sawUntrustedInjection |= PrivacyRedactor.LooksLikePromptInjection(docText);
+                    extraContext.Add("ACTIVE DOCUMENT TEXT:\n" + PrivacyRedactor.WrapUntrustedData("document", docText));
+                }
             }
         }
+        sawUntrustedInjection |= PrivacyRedactor.LooksLikePromptInjection(currentSnap.FormattedSkeleton);
 
         string activeLabelsLine = _labels?.FormatActiveLabelsSummary() ?? "";
         if (!string.IsNullOrEmpty(activeLabelsLine))
@@ -812,7 +829,7 @@ internal sealed class ComputerUseAgent
                     if (winFrame is null && activeHwnd != 0 && ElementRefTable.IsWindowAlive(activeHwnd))
                     {
                         var bounds = ScreenCaptureEngine.GetCaptureFrameBounds(activeHwnd);
-                        if (!bounds.IsEmpty) winFrame = ScreenCaptureEngine.CaptureBitBlt(bounds);
+                        if (!bounds.IsEmpty) winFrame = _ocr.Capture.CaptureBitBltBlackoutFiltered(bounds);
                     }
                     string? cdpChessHint = _cdp.IsConnected ? await _cdp.TryReadChessDomHintAsync(cancellation).ConfigureAwait(false) : null;
                     bool? cdpWhiteBottom = cdpChessHint is not null && cdpChessHint.Contains("flipped=true", StringComparison.OrdinalIgnoreCase)
@@ -1005,12 +1022,13 @@ internal sealed class ComputerUseAgent
                     (CdpBridge.IsBrowserProcess(currentSnap.ProcessName) && batch.Any(a => a.Action is "keys" or "hotkey" or "interact")));
                 byte[]? visBefore = trackVisualDiff ? _ocr.Capture.CaptureVisualSignature(activeHwnd) : null;
 
+                bool turnInjectionDetected = sawUntrustedInjection || PrivacyRedactor.LooksLikePromptInjection(currentSnap.FormattedSkeleton);
                 var batchCtx = new BatchExecutionContext(
                     goal, goal.ToLowerInvariant(), settings, unlimited, maxTurns, badge,
                     activeHwnd, currentSnap, lastTargetProcess, walkthroughStarted, labelPlaced,
                     stepCounter, activeProfile, missingRequiredFields, now, cpuOnly, model,
                     vocaelaGrounder, timingLog, _lastTrace, onStatus, requestApproval, onAnnotate,
-                    requestScopedApproval, scopedApprovedApps);
+                    requestScopedApproval, scopedApprovedApps, turnInjectionDetected);
 
                 BatchExecutionResult batchRes = await _executor.ExecuteBatchAsync(batch, batchCtx, recovery, turnSw, cancellation).ConfigureAwait(false);
                 activeHwnd = batchRes.ActiveHwnd;
@@ -1196,7 +1214,10 @@ internal sealed class ComputerUseAgent
                 if (!string.IsNullOrWhiteSpace(extraHint))
                     nextUser.AppendLine($"HINT: {extraHint}");
                 if (!string.IsNullOrWhiteSpace(deltaText))
-                    nextUser.AppendLine(deltaText);
+                {
+                    sawUntrustedInjection |= PrivacyRedactor.LooksLikePromptInjection(deltaText);
+                    nextUser.AppendLine(PrivacyRedactor.WrapUntrustedData("screen_delta", deltaText));
+                }
 
                 messages.Add(("user", nextUser.ToString().TrimEnd()));
 
@@ -1958,6 +1979,10 @@ internal sealed class ComputerUseAgent
             case "find_files":
                 return new(true, $"Searched files for \"{target}\".", StateMayHaveChanged: false, ExtractedData: ScreenVisionAndQr.SearchFilesFast(target, string.IsNullOrWhiteSpace(text) ? null : text));
             case "open_file":
+                if (_actuator.Posture == ExecutionPosture.Tutor)
+                    return new(false, "Blocked by Tutor (Read-Only) mode: open_file.", StateMayHaveChanged: false);
+                if (_actuator.Posture == ExecutionPosture.DryRun)
+                    return new(true, $"[DRY RUN] Would open file: {PrivacyRedactor.RedactSecrets(target)}", StateMayHaveChanged: false);
                 try
                 {
                     string resolved = _os.ResolvePath(target);
@@ -1986,10 +2011,18 @@ internal sealed class ComputerUseAgent
                 }
                 return new(true, $"Settled in {waited} ms.", StateMayHaveChanged: true);
             case "shell" or "powershell" or "run_powershell":
+                if (_actuator.Posture == ExecutionPosture.Tutor)
+                    return new(false, "Blocked by Tutor (Read-Only) mode: shell execution.", StateMayHaveChanged: false);
+                if (_actuator.Posture == ExecutionPosture.DryRun)
+                    return new(true, $"[DRY RUN] Would run PowerShell: {PrivacyRedactor.RedactSecrets(target)}", StateMayHaveChanged: false);
                 return await _os.ExecuteAsync("run_powershell", target, null, c => _actuator.SendHotkey(c), cancellation).ConfigureAwait(false);
             case "read" or "read_file":
                 return _os.ReadFile(target);
             case "write" or "write_file":
+                if (_actuator.Posture == ExecutionPosture.Tutor)
+                    return new(false, "Blocked by Tutor (Read-Only) mode: write_file.", StateMayHaveChanged: false);
+                if (_actuator.Posture == ExecutionPosture.DryRun)
+                    return new(true, $"[DRY RUN] Would write {text.Length} chars to: {PrivacyRedactor.RedactSecrets(target)}", StateMayHaveChanged: false);
                 if (string.IsNullOrEmpty(text))
                     return new(false, $"os(write) requires non-empty \"text\". Retry with: {{\"tool\":\"os\",\"op\":\"write\",\"target\":\"{target}\",\"text\":\"full file contents\"}}", StateMayHaveChanged: false);
                 try { _undoStack?.SnapshotFileBeforeWrite(_os.ResolvePath(target)); } catch { }
@@ -2599,6 +2632,10 @@ internal sealed class ComputerUseAgent
 
     private async Task<ToolExecutionResult> ExecuteMcpAsync(ComputerUseAction action, CancellationToken cancellation)
     {
+        if (_actuator.Posture == ExecutionPosture.Tutor)
+            return new(false, "Blocked by Tutor (Read-Only) mode: external MCP tool call.", StateMayHaveChanged: false);
+        if (_actuator.Posture == ExecutionPosture.DryRun)
+            return new(true, $"[DRY RUN] Would call MCP tool: {PrivacyRedactor.RedactSecrets(action.Target ?? action.Query ?? "")}", StateMayHaveChanged: false);
         if (_mcp is null)
             return new(false, "External MCP client is not configured.", StateMayHaveChanged: false);
         var (server, tool) = McpConnectorClient.SplitServerAndTool(action.Target, action.Query);

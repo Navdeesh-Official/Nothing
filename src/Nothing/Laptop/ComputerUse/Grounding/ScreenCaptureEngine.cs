@@ -121,6 +121,14 @@ internal sealed class ScreenCaptureEngine : IDisposable
     private long _lastCaptureTick;
     private System.Threading.Timer? _idleReleaseTimer;
 
+    /// <summary>
+    /// Masks visible sensitive top-level windows (password managers, CredentialUIBroker, consent, lock/auth screens)
+    /// solid black before any frame leaves CaptureScreenRect (OCR, SoM, vision LLM, live stream, MCP).
+    /// </summary>
+    public bool BlackoutSensitiveWindows { get; set; } = true;
+    public int LastBlackoutRectCount { get; private set; }
+    public bool LastCaptureTargetCoveredBySensitiveWindow { get; private set; }
+
     public static bool ExcludeWindowFromCapture(nint hwnd) => SetCaptureExcluded(hwnd, excluded: true);
 
     public static bool SetCaptureExcluded(nint hwnd, bool excluded)
@@ -348,6 +356,7 @@ internal sealed class ScreenCaptureEngine : IDisposable
     {
         if (_disposed || target.IsEmpty || target.Width < 4 || target.Height < 4) return null;
 
+        CapturedFrame? raw = null;
         lock (_lock)
         {
             _lastCaptureTick = Environment.TickCount64;
@@ -357,11 +366,143 @@ internal sealed class ScreenCaptureEngine : IDisposable
                 nint mon = hintHwnd != 0
                     ? MonitorFromWindow(hintHwnd, 2 /* MONITOR_DEFAULTTONEAREST */)
                     : MonitorFromRect(new RECT { Left = target.X, Top = target.Y, Right = target.Right, Bottom = target.Bottom }, 2);
-                CapturedFrame? dxgi = TryCaptureDxgi(mon, target);
-                if (dxgi is not null) return dxgi;
+                raw = TryCaptureDxgi(mon, target);
             }
         }
-        return CaptureBitBlt(target);
+        raw ??= CaptureBitBlt(target);
+        if (raw is null) return null;
+
+        if (!BlackoutSensitiveWindows)
+        {
+            LastBlackoutRectCount = 0;
+            LastCaptureTargetCoveredBySensitiveWindow = false;
+            return raw;
+        }
+
+        ScreenRect[] sensitive = EnumerateVisibleSensitiveWindowRects();
+        if (sensitive.Length == 0)
+        {
+            LastBlackoutRectCount = 0;
+            LastCaptureTargetCoveredBySensitiveWindow = false;
+            return raw;
+        }
+
+        var (masked, count, covered) = ApplySensitiveWindowBlackout(raw, sensitive);
+        LastBlackoutRectCount = count;
+        LastCaptureTargetCoveredBySensitiveWindow = covered;
+        return masked;
+    }
+
+    public CapturedFrame? CaptureBitBltBlackoutFiltered(ScreenRect target)
+    {
+        CapturedFrame? raw = CaptureBitBlt(target);
+        if (raw is null || !BlackoutSensitiveWindows) return raw;
+        ScreenRect[] sensitive = EnumerateVisibleSensitiveWindowRects();
+        if (sensitive.Length == 0) return raw;
+        var (masked, count, covered) = ApplySensitiveWindowBlackout(raw, sensitive);
+        LastBlackoutRectCount = count;
+        LastCaptureTargetCoveredBySensitiveWindow = covered;
+        return masked;
+    }
+
+    /// <summary>
+    /// Paints exact DPI-aware sensitive-window bounding rectangles solid black (opaque BGRA 0,0,0,255)
+    /// against virtual-screen multi-monitor coordinates. Pure helper testable on synthetic frames.
+    /// </summary>
+    internal static (CapturedFrame Frame, int MaskedCount, bool TargetCovered) ApplySensitiveWindowBlackout(
+        CapturedFrame frame, IReadOnlyList<ScreenRect> sensitiveRects)
+    {
+        if (frame.Width <= 0 || frame.Height <= 0 || frame.BgraPixels.Length == 0 || sensitiveRects.Count == 0)
+            return (frame, 0, false);
+
+        int masked = 0;
+        bool targetCovered = false;
+        long frameArea = Math.Max(1L, (long)frame.Width * frame.Height);
+        byte[] buf = frame.BgraPixels;
+        int stride = frame.Stride;
+
+        foreach (ScreenRect s in sensitiveRects)
+        {
+            if (s.IsEmpty) continue;
+            int x0 = Math.Clamp(s.X - frame.ScreenBounds.X, 0, frame.Width);
+            int y0 = Math.Clamp(s.Y - frame.ScreenBounds.Y, 0, frame.Height);
+            int x1 = Math.Clamp(s.Right - frame.ScreenBounds.X, 0, frame.Width);
+            int y1 = Math.Clamp(s.Bottom - frame.ScreenBounds.Y, 0, frame.Height);
+            int rw = x1 - x0;
+            int rh = y1 - y0;
+            if (rw <= 0 || rh <= 0) continue;
+
+            for (int y = y0; y < y1; y++)
+            {
+                int rowStart = y * stride + x0 * 4;
+                int rowEnd = Math.Min(buf.Length, rowStart + rw * 4);
+                for (int i = rowStart; i + 3 < rowEnd; i += 4)
+                {
+                    buf[i] = 0;       // B
+                    buf[i + 1] = 0;   // G
+                    buf[i + 2] = 0;   // R
+                    buf[i + 3] = 255; // A (opaque solid black)
+                }
+            }
+            masked++;
+            if ((long)rw * rh >= frameArea * 85 / 100)
+                targetCovered = true;
+        }
+
+        if (masked == 0)
+            return (frame, 0, false);
+
+        ulong newHash = ComputeDHash(buf, frame.Width, frame.Height, stride);
+        return (frame with { PerceptualHash = newHash }, masked, targetCovered);
+    }
+
+    /// <summary>
+    /// Enumerates visible, non-minimized, non-cloaked top-level windows matching
+    /// PrivacyRedactor.IsSensitiveWindow in DPI-aware physical virtual-screen coordinates.
+    /// Honors WDA_EXCLUDEFROMCAPTURE (skips Nothing's own excluded overlay windows).
+    /// </summary>
+    public static ScreenRect[] EnumerateVisibleSensitiveWindowRects()
+    {
+        var rects = new List<ScreenRect>();
+        try
+        {
+            EnumWindows((hwnd, _) =>
+            {
+                if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
+                if (DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+                    return true;
+                if (GetWindowDisplayAffinitySafe(hwnd, out uint aff) && aff == WDA_EXCLUDEFROMCAPTURE)
+                    return true;
+
+                string proc = UiaGroundingEngine.GetProcessName(hwnd);
+                if (string.Equals(proc, "Nothing", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                string title = UiaGroundingEngine.GetWindowTitle(hwnd);
+                if (!PrivacyRedactor.IsSensitiveWindow(title, proc))
+                    return true;
+
+                ScreenRect bounds = ScreenRect.Empty;
+                if (DwmGetWindowAttributeRect(hwnd, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out RECT dwmRect, Marshal.SizeOf<RECT>()) == 0)
+                {
+                    int w = dwmRect.Right - dwmRect.Left;
+                    int h = dwmRect.Bottom - dwmRect.Top;
+                    if (w >= 16 && h >= 16)
+                        bounds = new ScreenRect(dwmRect.Left, dwmRect.Top, w, h);
+                }
+                if (bounds.IsEmpty && GetWindowRect(hwnd, out RECT wr))
+                {
+                    int w = wr.Right - wr.Left;
+                    int h = wr.Bottom - wr.Top;
+                    if (w >= 16 && h >= 16)
+                        bounds = new ScreenRect(wr.Left, wr.Top, w, h);
+                }
+                if (!bounds.IsEmpty)
+                    rects.Add(bounds);
+                return true;
+            }, 0);
+        }
+        catch { }
+        return rects.ToArray();
     }
 
     private void EnsureIdleTimerLocked()
@@ -837,8 +978,16 @@ internal sealed class ScreenCaptureEngine : IDisposable
         public uint RowPitch, DepthPitch;
     }
 
+    private delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+
     [DllImport("dxgi.dll")] private static extern int CreateDXGIFactory1(ref Guid riid, out nint ppFactory);
     [DllImport("d3d11.dll")] private static extern int D3D11CreateDevice(nint pAdapter, int driverType, nint software, uint flags, nint featureLevels, uint numFeatureLevels, uint sdkVersion, out nint ppDevice, out int pFeatureLevel, out nint ppImmediateContext);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(nint hWnd);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsIconic(nint hWnd);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, uint dwAttribute, out int pvAttribute, int cbAttribute);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] private static extern int DwmGetWindowAttributeRect(nint hwnd, uint dwAttribute, out RECT pvAttribute, int cbAttribute);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowDisplayAffinity(nint hWnd, out uint pdwAffinity);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetClientRect(nint hWnd, out RECT lpRect);

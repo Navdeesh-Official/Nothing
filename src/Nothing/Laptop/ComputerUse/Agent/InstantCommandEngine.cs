@@ -71,12 +71,34 @@ internal static partial class InstantCommandEngine
     [GeneratedRegex(@"\s+and\s+(?:press\s+enter|hit\s+enter|enter|submit)$", RegexOptions.IgnoreCase)]
     private static partial Regex TrailingEnterRegex();
 
+    private static readonly Dictionary<string, InstantCommandSpec> CustomAliases = new(StringComparer.OrdinalIgnoreCase);
+
+    public static void RegisterAlias(string phrase, InstantCommandSpec command)
+    {
+        if (string.IsNullOrWhiteSpace(phrase)) return;
+        lock (CustomAliases) CustomAliases[phrase.Trim().ToLowerInvariant()] = command;
+    }
+
+    public static void ClearCustomAliases()
+    {
+        lock (CustomAliases) CustomAliases.Clear();
+    }
+
     public static bool TryParse(string prompt, string? activeProcess, out InstantCommandSpec? spec)
     {
         spec = null;
         if (string.IsNullOrWhiteSpace(prompt)) return false;
 
         string trimmed = prompt.Trim();
+        string normFast = trimmed.ToLowerInvariant().TrimEnd('.', '!', '?', ',').Trim();
+        lock (CustomAliases)
+        {
+            if (CustomAliases.TryGetValue(normFast, out InstantCommandSpec? aliasSpec))
+            {
+                spec = aliasSpec;
+                return true;
+            }
+        }
         // Keep exact inner casing/punctuation for typing literal paragraphs!
         string cleanedRaw = LeadingPoliteRegex().Replace(trimmed, "").Trim();
         cleanedRaw = cleanedRaw.TrimEnd();
@@ -100,6 +122,10 @@ internal static partial class InstantCommandEngine
 
         string proc = (activeProcess ?? "").Trim().ToLowerInvariant();
         bool isBrowser = CdpBridge.IsBrowserProcess(proc);
+
+        // 1b. Bilingual / Hinglish zero-LLM desktop commands (volume, brightness, open app, snap, tabs, media)
+        if (TryParseBilingualAlias(norm, g, out spec))
+            return true;
 
         // 2. Tabs & browser navigation
         if (TryParseTabOrNav(g, isBrowser, out spec))
@@ -153,6 +179,85 @@ internal static partial class InstantCommandEngine
         if (TryParseFastKey(g, out spec))
             return true;
 
+        return false;
+    }
+
+    private static bool TryParseBilingualAlias(string norm, string g, out InstantCommandSpec? spec)
+    {
+        spec = null;
+        switch (g)
+        {
+            // Volume / Mute (English + Hinglish)
+            case "awaaz badhao" or "awaz badhao" or "volume badhao" or "sound badhao" or "awaaz tej karo" or "awaz tej karo" or "louder":
+                spec = new("hotkey_repeat", "Volume up ×3", "MEDIA", Keys: "volume_up", Count: 3); return true;
+            case "awaaz kam karo" or "awaz kam karo" or "volume kam karo" or "sound kam karo" or "awaaz dheemi karo" or "quieter":
+                spec = new("hotkey_repeat", "Volume down ×3", "MEDIA", Keys: "volume_down", Count: 3); return true;
+            case "awaaz band karo" or "awaz band karo" or "mute karo" or "awaaz chalu karo" or "awaz chalu karo" or "unmute karo":
+                spec = new("hotkey", "Toggled system mute", "MEDIA", Keys: "volume_mute"); return true;
+
+            // Brightness (English + Hinglish via WMI on laptops)
+            case "brightness up" or "increase brightness" or "brightness badhao" or "roshni badhao" or "light badhao" or "screen bright karo":
+                spec = new("brightness", "Brightness +10%", "SYS", Direction: "up", Count: 10); return true;
+            case "brightness down" or "decrease brightness" or "brightness kam karo" or "roshni kam karo" or "light kam karo" or "screen dim karo":
+                spec = new("brightness", "Brightness -10%", "SYS", Direction: "down", Count: 10); return true;
+
+            // Window snap / system (English + Hinglish)
+            case "desktop dikhao" or "desktop pe jao" or "sab minimize karo":
+                spec = new("hotkey", "Toggled desktop", "SYS", Keys: "win+d"); return true;
+            case "screenshot lo" or "screen shot lo" or "snip karo":
+                spec = new("hotkey", "Opened screen snip", "SYS", Keys: "win+shift+s"); return true;
+            case "lock karo" or "screen lock karo" or "pc lock karo":
+                spec = new("hotkey", "Locked screen", "SYS", Keys: "win+l"); return true;
+            case "task manager kholo":
+                spec = new("hotkey", "Opened Task Manager", "SYS", Keys: "ctrl+shift+esc"); return true;
+            case "snap left" or "window left" or "left side karo" or "baye taraf" or "left half karo":
+                spec = new("hotkey", "Snapped window left", "WIN", Keys: "win+left"); return true;
+            case "snap right" or "window right" or "right side karo" or "daye taraf" or "right half karo":
+                spec = new("hotkey", "Snapped window right", "WIN", Keys: "win+right"); return true;
+            case "maximize karo" or "bada karo" or "full window karo":
+                spec = new("hotkey", "Maximized window", "WIN", Keys: "win+up"); return true;
+            case "minimize karo" or "chhota karo":
+                spec = new("hotkey", "Minimized window", "WIN", Keys: "win+down"); return true;
+
+            // Browser tabs & navigation (Hinglish)
+            case "nayi tab" or "naya tab" or "new tab kholo" or "nayi tab kholo":
+                spec = new("hotkey", "New tab", "TAB", Keys: "ctrl+t"); return true;
+            case "tab band karo" or "ye tab band karo":
+                spec = new("hotkey", "Closed tab", "TAB", Keys: "ctrl+w"); return true;
+            case "agli tab" or "next tab kholo":
+                spec = new("hotkey", "Next tab", "TAB", Keys: "ctrl+tab"); return true;
+            case "pichli tab" or "piche wali tab":
+                spec = new("hotkey", "Previous tab", "TAB", Keys: "ctrl+shift+tab"); return true;
+            case "refresh karo" or "reload karo":
+                spec = new("hotkey", "Refreshed page", "NAV", Keys: "f5"); return true;
+            case "wapas jao" or "peeche jao" or "piche jao":
+                spec = new("hotkey", "Went back", "NAV", Keys: "alt+left"); return true;
+            case "neeche scroll karo" or "niche scroll karo" or "neeche karo" or "niche karo":
+                spec = new("scroll", "Scrolled down (6)", "SCROLL", Direction: "down", Count: 6); return true;
+            case "upar scroll karo" or "upar karo":
+                spec = new("scroll", "Scrolled up (6)", "SCROLL", Direction: "up", Count: 6); return true;
+            case "save karo":
+                spec = new("hotkey", "Saved", "KEY", Keys: "ctrl+s"); return true;
+            case "copy karo":
+                spec = new("hotkey", "Copied", "KEY", Keys: "ctrl+c"); return true;
+            case "paste karo":
+                spec = new("hotkey", "Pasted", "KEY", Keys: "ctrl+v"); return true;
+            case "undo karo":
+                spec = new("hotkey", "Undid", "KEY", Keys: "ctrl+z"); return true;
+            case "redo karo":
+                spec = new("hotkey", "Redid", "KEY", Keys: "ctrl+y"); return true;
+        }
+
+        // Hinglish app launch: "<app> kholo" / "<app> open karo"
+        if (g.EndsWith(" kholo", StringComparison.Ordinal) || g.EndsWith(" open karo", StringComparison.Ordinal))
+        {
+            string app = g.EndsWith(" open karo", StringComparison.Ordinal) ? g[..^10].Trim() : g[..^6].Trim();
+            if (OsFastPath.IsKnownLaunchableAlias(app))
+            {
+                spec = new("open_app", $"Opening {app}", "APP", Text: app);
+                return true;
+            }
+        }
         return false;
     }
 
@@ -731,6 +836,37 @@ internal static partial class InstantCommandEngine
                 if (!cr.Succeeded) return (false, null, null);
                 var clickedSpec = spec with { DisplaySummary = $"{(spec.DoubleClick ? "Double-clicked" : spec.Button == "right" ? "Right-clicked" : "Clicked")} \"{el.Name}\"" };
                 return (true, MakeResult(prompt, proc, clickedSpec, sw.Elapsed.TotalMilliseconds), spec.Badge);
+            }
+
+            case "open_app" when !string.IsNullOrWhiteSpace(spec.Text):
+            {
+                if (actuator.Posture != ExecutionPosture.Drive)
+                    return (true, MakeResult(prompt, proc, spec with { DisplaySummary = $"[{actuator.Posture}] Would open {spec.Text}" }, sw.Elapsed.TotalMilliseconds), spec.Badge);
+                var os = new OsFastPath(Path.GetTempPath());
+                ToolExecutionResult lr = await os.LaunchAppAsync(spec.Text, cancellation).ConfigureAwait(false);
+                return lr.Succeeded
+                    ? (true, MakeResult(prompt, proc, spec with { DisplaySummary = lr.Message.TrimEnd('.') }, sw.Elapsed.TotalMilliseconds), spec.Badge)
+                    : (false, null, null);
+            }
+
+            case "brightness" when spec.Direction is not null:
+            {
+                if (actuator.Posture != ExecutionPosture.Drive)
+                    return (true, MakeResult(prompt, proc, spec with { DisplaySummary = $"[{actuator.Posture}] Would adjust brightness {spec.Direction}" }, sw.Elapsed.TotalMilliseconds), spec.Badge);
+                int step = spec.Direction == "up" ? Math.Clamp(spec.Count, 5, 25) : -Math.Clamp(spec.Count, 5, 25);
+                string ps = $"$m=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop;$c=(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop).CurrentBrightness;$n=[Math]::Max(0,[Math]::Min(100,$c+({step})));$m.WmiSetBrightness(1,$n)";
+                try
+                {
+                    var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{ps}\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                    };
+                    using var p = Process.Start(psi);
+                    if (p is not null) await p.WaitForExitAsync(cancellation).ConfigureAwait(false);
+                    return (true, MakeResult(prompt, proc, spec with { DisplaySummary = $"Brightness {(step > 0 ? "increased" : "decreased")}" }, sw.Elapsed.TotalMilliseconds), spec.Badge);
+                }
+                catch { return (false, null, null); }
             }
 
             default:

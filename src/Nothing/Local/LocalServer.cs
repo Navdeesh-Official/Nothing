@@ -25,12 +25,18 @@ internal sealed class LocalServer : IAsyncDisposable
     private readonly LocalModelApi _api;
 #if NOTHING_LAPTOP
     private readonly LocalImageAccess _images;
+    private Nothing.ComputerUse.ComputerUseMcpServer? _cuMcp;
 #endif
     private volatile WebApplication? _host;
     private Access? _apiAccess;
     private Access? _mcpAccess;
+    private Access? _cuMcpAccess;
     public bool Running => _host is not null;
     public string? Error { get; private set; }
+
+#if NOTHING_LAPTOP
+    public void SetComputerUseMcp(Nothing.ComputerUse.ComputerUseMcpServer? server) => _cuMcp = server;
+#endif
 
     public LocalServer(InferenceEngine engine, Func<LocalModelSnapshot> readModels
 #if NOTHING_LAPTOP
@@ -60,8 +66,9 @@ internal sealed class LocalServer : IAsyncDisposable
             SetAccess(ref _apiAccess, settings.ApiEnabled ? settings.ApiKey : null);
 #if NOTHING_LAPTOP
             SetAccess(ref _mcpAccess, settings.McpEnabled ? settings.McpKey : null);
+            SetAccess(ref _cuMcpAccess, settings.CuMcpEnabled && !string.IsNullOrEmpty(settings.CuMcpKey) ? settings.CuMcpKey : null);
 #endif
-            if (_apiAccess is null && _mcpAccess is null) await StopHostAsync().ConfigureAwait(false);
+            if (_apiAccess is null && _mcpAccess is null && _cuMcpAccess is null) await StopHostAsync().ConfigureAwait(false);
             else if (_host is null) await StartHostAsync().ConfigureAwait(false);
         }
         finally { _lifecycle.Release(); }
@@ -92,6 +99,7 @@ internal sealed class LocalServer : IAsyncDisposable
 #if NOTHING_LAPTOP
         _images.Map(app);
         app.MapMcp("/mcp");
+        _cuMcp?.Map(app);
 #endif
         try
         {
@@ -120,7 +128,8 @@ internal sealed class LocalServer : IAsyncDisposable
             return;
         }
 
-        Access? access = context.Request.Path.StartsWithSegments("/mcp") ? Volatile.Read(ref _mcpAccess)
+        Access? access = context.Request.Path.StartsWithSegments("/mcp/computer-use") ? Volatile.Read(ref _cuMcpAccess)
+            : context.Request.Path.StartsWithSegments("/mcp") ? Volatile.Read(ref _mcpAccess)
             : context.Request.Path.StartsWithSegments("/v1") ? Volatile.Read(ref _apiAccess) : null;
         if (access is null)
         {
@@ -203,6 +212,7 @@ internal sealed class LocalServer : IAsyncDisposable
         {
             SetAccess(ref _apiAccess, null);
             SetAccess(ref _mcpAccess, null);
+            SetAccess(ref _cuMcpAccess, null);
             await StopHostAsync().ConfigureAwait(false);
         }
         finally { _lifecycle.Release(); }

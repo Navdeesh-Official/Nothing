@@ -1447,8 +1447,10 @@ internal sealed class LiveCallAudioCapture : IDisposable
     private long _speechStartTick;
     private long _lastVoiceTick;
     private long _lastInterimTick;
+    private long _lastAgentSpeakingTick;
     private int _bargeInHits;
     private int _onsetHits;
+    private const long EchoDecayHangoverMs = 320;
 
     public bool IsMuted { get; set; }
     public bool BargeInEnabled { get; set; } = true;
@@ -1478,6 +1480,7 @@ internal sealed class LiveCallAudioCapture : IDisposable
             _humRunAvg = 0;
             _humRunCount = 0;
             _calibrationFrames = 0;
+            _lastAgentSpeakingTick = 0;
             _bargeInHits = 0;
             _onsetHits = 0;
 
@@ -1597,9 +1600,12 @@ internal sealed class LiveCallAudioCapture : IDisposable
     {
         double rms = ComputeRms(frame);
         bool agentSpeaking = IsAgentSpeaking?.Invoke() == true;
+        if (agentSpeaking)
+            _lastAgentSpeakingTick = now;
+        bool inEchoHangover = !agentSpeaking && _lastAgentSpeakingTick > 0 && (now - _lastAgentSpeakingTick) < EchoDecayHangoverMs;
 
         // Calibrate quiet background noise floor during first 5 frames (~300 ms) — low clamp supports whispers!
-        if (!agentSpeaking && !_inSpeech)
+        if (!agentSpeaking && !inEchoHangover && !_inSpeech)
         {
             if (_calibrationFrames < 5)
             {
@@ -1627,13 +1633,13 @@ internal sealed class LiveCallAudioCapture : IDisposable
             {
                 if (!BargeInEnabled) { _bargeInHits = 0; return; }
                 long sinceBurst = now - (GetLastBurstStartTick?.Invoke() ?? 0);
-                if (sinceBurst < 200) { _bargeInHits = 0; return; }
+                if (sinceBurst < 260) { _bargeInHits = 0; return; }
                 double ttsRms = GetAgentOutputRms?.Invoke() ?? 0;
-                double bargeThreshold = Math.Max(0.058, Math.Max(_noiseFloor * 4.8, ttsRms * 0.48));
+                double bargeThreshold = Math.Max(0.068, Math.Max(_noiseFloor * 5.2, ttsRms * 0.62));
                 if (rms > bargeThreshold)
                 {
                     _bargeInHits++;
-                    if (_bargeInHits >= 3) // ~180 ms sustained voice over TTS
+                    if (_bargeInHits >= 4) // ~240 ms sustained human voice over laptop speaker echo
                     {
                         _bargeInHits = 0;
                         BeginUtterance(now, rms, fireBargeIn: true, asyncDispatch);
@@ -1644,6 +1650,12 @@ internal sealed class LiveCallAudioCapture : IDisposable
                     _bargeInHits = 0;
                 }
                 return;
+            }
+            if (inEchoHangover)
+            {
+                // Ignore tail reverberation from laptop speakers immediately after TTS ends.
+                double postEchoFloor = Math.Max(0.032, _noiseFloor * 4.0);
+                if (rms <= postEchoFloor) { _onsetHits = 0; return; }
             }
 
             // Sensitive soft-voice onset (catches quiet/slow speech while ignoring steady fan hum)

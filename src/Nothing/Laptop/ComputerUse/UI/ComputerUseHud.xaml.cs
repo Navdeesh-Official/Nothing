@@ -55,6 +55,7 @@ public partial class ComputerUseHud : Window
 
     private TaskCompletionSource<ApprovalDecision>? _pendingApproval;
     private MouseSpeed _speed;
+    private ExecutionPosture _posture;
     private bool _fullAccess;
     private bool _continuousVoice;
     private bool _voiceReply;
@@ -83,6 +84,7 @@ public partial class ComputerUseHud : Window
     internal event Action? ReplayLastRunRequested;
     internal event Action<RoutineDefinition>? RunRoutineRequested;
     internal event Action<MouseSpeed>? SpeedChangedRequested;
+    internal event Action<ExecutionPosture>? PostureChangedRequested;
     internal event Action<bool>? FullAccessChangedRequested;
     internal event Action<bool>? ContinuousVoiceChangedRequested;
     internal event Action<bool>? VoiceReplyChangedRequested;
@@ -109,6 +111,7 @@ public partial class ComputerUseHud : Window
     {
         InitializeComponent();
         _speed = settings.MouseSpeed;
+        _posture = settings.Posture;
         _fullAccess = settings.FullAccess;
         _continuousVoice = settings.ContinuousVoice;
         _voiceReply = settings.EnableVoiceReply;
@@ -125,6 +128,7 @@ public partial class ComputerUseHud : Window
     internal void ApplySettings(ComputerUseSettings settings)
     {
         _speed = settings.MouseSpeed;
+        _posture = settings.Posture;
         _fullAccess = settings.FullAccess;
         _continuousVoice = settings.ContinuousVoice;
         _voiceReply = settings.EnableVoiceReply;
@@ -382,6 +386,8 @@ public partial class ComputerUseHud : Window
 
             // Keep dev telemetry neatly in tooltip so the floating orb/capsule stays calm & uncluttered.
             string tipMeta = string.IsNullOrWhiteSpace(update.GroundingBadge) ? "" : update.GroundingBadge;
+            if (_posture != ExecutionPosture.Drive)
+                tipMeta = string.IsNullOrEmpty(tipMeta) ? _posture.ToString().ToUpperInvariant() : $"{_posture.ToString().ToUpperInvariant()} · {tipMeta}";
             if (!string.IsNullOrEmpty(LatencyText.Text))
                 tipMeta = string.IsNullOrEmpty(tipMeta) ? LatencyText.Text : $"{tipMeta} · {LatencyText.Text}";
             string tip = string.IsNullOrEmpty(tipMeta)
@@ -701,6 +707,25 @@ public partial class ComputerUseHud : Window
             FullAccessChangedRequested?.Invoke(_fullAccess);
         };
         menu.Items.Add(askRiskyItem);
+
+        var modeRoot = new MenuItem { Header = $"Mode  ({_posture})" };
+        foreach ((ExecutionPosture val, string lbl) in new[]
+        {
+            (ExecutionPosture.Drive, "Drive (Act)"),
+            (ExecutionPosture.DryRun, "Dry Run (Preview)"),
+            (ExecutionPosture.Tutor, "Tutor (Read-Only)"),
+        })
+        {
+            ExecutionPosture chosen = val;
+            var mi = new MenuItem { Header = lbl, IsCheckable = true, IsChecked = _posture == val };
+            mi.Click += (_, _) =>
+            {
+                _posture = chosen;
+                PostureChangedRequested?.Invoke(chosen);
+            };
+            modeRoot.Items.Add(mi);
+        }
+        menu.Items.Add(modeRoot);
 
         var modelChoices = ListModelSwitchesRequested?.Invoke() ?? [];
         if (modelChoices.Length > 0)

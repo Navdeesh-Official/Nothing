@@ -29,6 +29,18 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        if (e.Args.Any(a => string.Equals(a, "--doctor", StringComparison.OrdinalIgnoreCase)))
+        {
+            AttachDoctorConsole();
+            AppPaths doctorPaths = AppPaths.Discover();
+            var report = Nothing.ComputerUse.NothingDoctor.RunAll(
+                appBaseDir: doctorPaths.Root,
+                dataDir: doctorPaths.Data,
+                blackoutEnabled: true);
+            Console.WriteLine(report.FormatPlainText());
+            Shutdown(report.FailCount == 0 ? 0 : 1);
+            return;
+        }
 #endif
         base.OnStartup(e);
         AppPaths paths = AppPaths.Discover();
@@ -146,4 +158,13 @@ public partial class App : Application
         }
         catch { }
     }
+
+#if NOTHING_LAPTOP
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool AttachConsole(int dwProcessId);
+    private static void AttachDoctorConsole()
+    {
+        try { _ = AttachConsole(-1 /* ATTACH_PARENT_PROCESS */); } catch { }
+    }
+#endif
 }

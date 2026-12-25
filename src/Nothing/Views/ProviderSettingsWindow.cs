@@ -22,6 +22,8 @@ internal sealed class ProviderSettingsWindow : Window
     private readonly PasswordBox _keyBox;
     private readonly TextBlock _keyStatus;
     private readonly Button _clearKeyBtn;
+    private readonly TextBox _keyPoolBox;
+    private readonly TextBox _fallbackModelBox;
     private readonly ComboBox _thinkingCombo;
     private readonly TextBox _contextBox;
     private readonly CheckBox _visionCheck;
@@ -271,7 +273,15 @@ internal sealed class ProviderSettingsWindow : Window
         advanced.Children.Add(Row(Labeled("Endpoint type", _endpointTypeCombo), Labeled("Default thinking level", _thinkingCombo)));
 
         _contextBox = MakeTextBox("Context limit", "NothingProviderContext");
-        advanced.Children.Add(Labeled("Context limit (tokens)", _contextBox));
+        _fallbackModelBox = MakeTextBox("Optional fallback model ID on 429/quota", "NothingProviderFallbackModel");
+        advanced.Children.Add(Row(Labeled("Context limit (tokens)", _contextBox), Labeled("Fallback model (optional)", _fallbackModelBox)));
+
+        _keyPoolBox = MakeTextBox("Extra API keys (one per line, DPAPI-encrypted on Save)", "NothingProviderKeyPool");
+        _keyPoolBox.AcceptsReturn = true;
+        _keyPoolBox.MinHeight = 52;
+        _keyPoolBox.TextWrapping = TextWrapping.NoWrap;
+        _keyPoolBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        advanced.Children.Add(Labeled("Extra key pool (round-robin + 429 cooldown; leave blank to keep existing)", _keyPoolBox));
 
         _visionCheck = MakeCheck("Supports vision / image attachments", "NothingProviderVision");
         _toolsCheck = MakeCheck("Supports tool calling", "NothingProviderTools");
@@ -389,6 +399,8 @@ internal sealed class ProviderSettingsWindow : Window
         _modelBox.Text = p.Model;
         _urlBox.Text = p.EndpointUrl;
         _contextBox.Text = p.ContextLimit.ToString(CultureInfo.InvariantCulture);
+        _fallbackModelBox.Text = p.FallbackModel ?? "";
+        _keyPoolBox.Clear();
         _enabledCheck.IsChecked = p.Enabled;
         _visionCheck.IsChecked = p.SupportsVision;
         _toolsCheck.IsChecked = p.SupportsTools;
@@ -433,6 +445,20 @@ internal sealed class ProviderSettingsWindow : Window
         if (_pendingKeys.TryGetValue(cur.Id, out string? pending))
             nextProtected = string.IsNullOrWhiteSpace(pending) ? null : ProviderSecrets.Protect(pending);
 
+        string[]? nextPool = cur.ProtectedApiKeys;
+        string poolRaw = _keyPoolBox.Text.Trim();
+        if (!string.IsNullOrEmpty(poolRaw))
+        {
+            nextPool = poolRaw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(k => k.Length > 0)
+                .Select(ProviderSecrets.Protect)
+                .Where(k => !string.IsNullOrWhiteSpace(k))
+                .Cast<string>()
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+        }
+        string? fallbackModel = string.IsNullOrWhiteSpace(_fallbackModelBox.Text) ? null : _fallbackModelBox.Text.Trim();
+
         int ctx = int.TryParse(_contextBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)
             ? Math.Clamp(c, 4096, 2_000_000) : cur.ContextLimit;
         ProviderEndpointType ep = (_endpointTypeCombo.SelectedItem as Option<ProviderEndpointType>)?.Value ?? cur.EndpointType;
@@ -451,6 +477,8 @@ internal sealed class ProviderSettingsWindow : Window
             SupportsTools = _toolsCheck.IsChecked == true,
             SendReasoningSummary = _summaryCheck.IsChecked == true,
             ProtectedApiKey = nextProtected,
+            ProtectedApiKeys = nextPool,
+            FallbackModel = fallbackModel,
         };
     }
 
@@ -633,9 +661,16 @@ internal sealed class ProviderSettingsWindow : Window
     private void UpdateKeyStatus(ProviderConfig p)
     {
         string mask = ProviderSecrets.MaskKey(p.ProtectedApiKey);
+        int poolCount = p.ProtectedApiKeys?.Count(k => !string.IsNullOrWhiteSpace(k)) ?? 0;
+        string poolSuffix = poolCount > 0 ? $" + {poolCount} pool key(s)" : "";
         if (mask.Length > 0)
         {
-            _keyStatus.Text = $"Saved key: {mask} (encrypted)";
+            _keyStatus.Text = $"Saved key: {mask}{poolSuffix} (encrypted)";
+            _clearKeyBtn.IsEnabled = true;
+        }
+        else if (poolCount > 0)
+        {
+            _keyStatus.Text = $"{poolCount} pool key(s) saved (encrypted)";
             _clearKeyBtn.IsEnabled = true;
         }
         else if (!p.RequiresApiKey)

@@ -20,9 +20,14 @@ internal sealed class TieredPlanner
     public static string FormatInitialUserMessage(string goal, IEnumerable<string> extraContext, string formattedSkeleton)
     {
         var extras = extraContext.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
+        string safeSkeleton = string.IsNullOrWhiteSpace(formattedSkeleton)
+            ? ""
+            : formattedSkeleton.Contains("<untrusted_data", StringComparison.Ordinal)
+                ? formattedSkeleton
+                : PrivacyRedactor.WrapUntrustedData("screen_map", formattedSkeleton);
         return $"GOAL: {goal}" +
                (extras.Length > 0 ? "\n\n" + string.Join("\n\n", extras) : "") +
-               $"\n\n{formattedSkeleton}";
+               (safeSkeleton.Length > 0 ? $"\n\n{safeSkeleton}" : "");
     }
 
     public static bool IsMultiAppOrchestrationGoal(string goal)

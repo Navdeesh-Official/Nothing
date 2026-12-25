@@ -105,9 +105,13 @@ internal sealed class ComputerUseController : IDisposable
         _cdp = new(_refs);
         _ocr = new(_refs, _capture);
         _os = new(workspacePath);
+        _capture.BlackoutSensitiveWindows = _settings.BlackoutSensitiveWindows;
         _actuator = new(_refs, _uia, _hooks)
         {
             Speed = _settings.MouseSpeed,
+            Posture = _settings.Posture,
+            BackgroundMode = _settings.BackgroundMode,
+            OnDryRunPreview = msg => PublishStatus(new(HudState.Acting, "Dry Run", msg, GroundingBadge: "DRY")),
             OnCursorMove = (x, y, caption) => _overlay.ShowAiCursor(x, y, caption),
             OnCursorPressed = pressed => _overlay.SetAiCursorPressed(pressed),
             OnClickRipple = (x, y) => _overlay.EmitClickRipple(x, y),
@@ -378,6 +382,14 @@ internal sealed class ComputerUseController : IDisposable
         {
             _settings = _settings with { FullAccess = enabled };
             _saveSettings(_settings);
+        };
+        _hud.PostureChangedRequested += posture =>
+        {
+            _settings = _settings with { Posture = posture };
+            _actuator.Posture = posture;
+            _saveSettings(_settings);
+            PublishStatus(new(HudState.Ready, posture == ExecutionPosture.Drive ? "Ready" : posture.ToString(),
+                GroundingBadge: posture == ExecutionPosture.Tutor ? "TUTOR" : posture == ExecutionPosture.DryRun ? "DRY" : "UIA3"));
         };
         _hud.SettingsRequested += () => _openSettings?.Invoke();
         _hud.ClosedByUser += () => StopActive(InterruptReason.GlobalHotkey, "HUD dismissed.");
@@ -707,18 +719,21 @@ internal sealed class ComputerUseController : IDisposable
 
         // 2b. Zero-LLM local instant commands (tabs, zoom, scroll, keys, type, cursor move/click)
         nint fastHwnd = specResult is { Succeeded: true, Hwnd: not 0 } ? specResult.Hwnd : ResolveLiveExternalHwnd(consumeEphemeral: false);
-        try
+        if (_settings.Posture == ExecutionPosture.Drive)
         {
-            var (iOk, iRes, _) = await InstantCommandEngine.TryExecuteAsync(prompt, fastHwnd, _uia, _actuator, ct).ConfigureAwait(false);
-            if (iOk && iRes is not null)
+            try
             {
-                _lastRun = iRes;
-                return iRes.Summary;
+                var (iOk, iRes, _) = await InstantCommandEngine.TryExecuteAsync(prompt, fastHwnd, _uia, _actuator, ct).ConfigureAwait(false);
+                if (iOk && iRes is not null)
+                {
+                    _lastRun = iRes;
+                    return iRes.Summary;
+                }
             }
-        }
-        finally
-        {
-            if (!_isTaskRunning) _overlay.HideAiCursor();
+            finally
+            {
+                if (!_isTaskRunning) _overlay.HideAiCursor();
+            }
         }
 
         // 3. Pure open/switch goal already completed while user was speaking -> instant 0-token response!
@@ -840,10 +855,128 @@ internal sealed class ComputerUseController : IDisposable
                "notion" or "miro" or "2048";
     }
 
+    public ExecutionPosture CurrentPosture => _settings.Posture;
+    public ComputerUseSettings CurrentSettings => _settings;
+
+    /// <summary>
+    /// Unbypassable local human-only confirmation gate for external Computer Use MCP clients.
+    /// Ignores FullAccess, forbids scoped approvals ("Allow for this app"), and disables voice/Tab auto-approve.
+    /// Only a real human click on the HUD Allow Once button approves the action.
+    /// </summary>
+    public async Task<bool> RequestHumanOnlyApprovalAsync(ApprovalRequest req, CancellationToken cancellation)
+    {
+        var enforced = req with { CanScopeApprove = false, Tier2Flagged = true };
+        if (!_hud.IsVisible)
+            _hud.Dispatcher.Invoke(() => _hud.ShowPassiveNearTop(Desktop.ActiveScreen()));
+        ApprovalDecision decision = await _hud.RequestScopedApprovalAsync(enforced, cancellation).ConfigureAwait(false);
+        return decision == ApprovalDecision.AllowOnce;
+    }
+
+    public ComputerUseMcpServer CreateMcpServer() => new(
+        listApps: _ => Task.FromResult(_os.ListWindows().ExtractedData ?? "No visible windows."),
+        getAppState: async (appQuery, maxChars, ct) =>
+        {
+            nint hwnd = !string.IsNullOrWhiteSpace(appQuery)
+                ? OsFastPath.FindWindow(appQuery)
+                : ResolveLiveExternalHwnd(consumeEphemeral: false);
+            if (hwnd == 0) return "No matching window found.";
+            SemanticSnapshot snap = await _agent.GroundAsync(hwnd, _settings, resetRefs: true, cancellation: ct, maxBudgetChars: maxChars).ConfigureAwait(false);
+            return snap.FormattedSkeleton;
+        },
+        captureScreen: (appQuery, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            nint hwnd = !string.IsNullOrWhiteSpace(appQuery)
+                ? OsFastPath.FindWindow(appQuery)
+                : ResolveLiveExternalHwnd(consumeEphemeral: false);
+            if (hwnd == 0) return Task.FromResult<(byte[]?, string?, bool)>((null, "No matching window found.", false));
+            CapturedFrame? frame = _capture.CaptureWindow(hwnd, clientAreaOnly: false);
+            if (_capture.LastCaptureTargetCoveredBySensitiveWindow)
+                return Task.FromResult<(byte[]?, string?, bool)>((null, "Capture paused: sensitive window covers the target window.", true));
+            if (frame is null)
+                return Task.FromResult<(byte[]?, string?, bool)>((null, "Capture failed.", false));
+            byte[] png = frame.CropToPng(null, 1280, out _, padding: 0);
+            string note = _capture.LastBlackoutRectCount > 0
+                ? $"Captured ({_capture.LastBlackoutRectCount} sensitive window region(s) blacked out)."
+                : $"Captured via {frame.Backend} (blackout filter {(_capture.BlackoutSensitiveWindows ? "ON" : "OFF")}).";
+            return Task.FromResult<(byte[]?, string?, bool)>((png, note, false));
+        },
+        annotate: (kind, refId, text, color, _) =>
+        {
+            if (string.Equals(kind, "clear", StringComparison.OrdinalIgnoreCase))
+            {
+                _overlay.ClearAll();
+                return Task.FromResult(new ToolExecutionResult(true, "Cleared annotations.", StateMayHaveChanged: false));
+            }
+            SemanticElement? el = !string.IsNullOrWhiteSpace(refId) ? _refs.Get(refId) : null;
+            if (el is null && !string.IsNullOrWhiteSpace(text))
+            {
+                _labels.Say(text, anchor: "top_right", style: "card", ttlSec: 8, targetHwnd: ResolveLiveExternalHwnd(consumeEphemeral: false));
+                return Task.FromResult(new ToolExecutionResult(true, "Displayed annotation label.", StateMayHaveChanged: false));
+            }
+            if (el is null || el.Bounds.IsEmpty)
+                return Task.FromResult(new ToolExecutionResult(false, $"Unknown or empty element ref '{refId}'.", StateMayHaveChanged: false));
+            AnnotationKind ak = kind.ToLowerInvariant() switch
+            {
+                "highlight_circle" or "circle" => AnnotationKind.HighlightCircle,
+                "point_at" or "point" => AnnotationKind.PointAt,
+                "note" => AnnotationKind.Note,
+                _ => AnnotationKind.HighlightRect,
+            };
+            _overlay.AddOrReplace(new AnnotationItem($"mcp_{Guid.NewGuid():N}"[..10], ak, el.Bounds, text ?? el.Name, el.RefId,
+                AccentColor: color ?? "#3B9EFF", AnchorHwnd: el.Hwnd, AutoFadeMs: 8000));
+            _hud.SetMarksVisible(true);
+            return Task.FromResult(new ToolExecutionResult(true, $"Annotated [{el.RefId}] ({ak}).", StateMayHaveChanged: false));
+        },
+        clickRef: (refId, button, dbl, ct) => _actuator.ClickAsync(refId, null, null, button, dbl, forceHardware: false, ct),
+        typeText: (refId, text, clearFirst, pressEnter, ct) => _actuator.TypeAsync(refId, text, clearFirst, pressEnter, forceHardware: false, ct),
+        pressKey: async (keys, ct) =>
+        {
+            bool ok = await _actuator.SendHotkeyAsync(keys, ct).ConfigureAwait(false);
+            return new ToolExecutionResult(ok, ok ? $"Sent key: {keys}" : $"Invalid or blocked key: {keys}", StateMayHaveChanged: ok);
+        },
+        scroll: (refId, dir, amount, ct) => _actuator.ScrollAsync(refId, dir, amount, ct),
+        undoLast: _ =>
+        {
+            bool ok = _undoStack.UndoLastRun(out string summary);
+            return Task.FromResult(new ToolExecutionResult(ok, summary, StateMayHaveChanged: ok));
+        },
+        requestHumanConfirm: RequestHumanOnlyApprovalAsync,
+        getPosture: () => _settings.Posture,
+        classifyRisk: summary =>
+        {
+            if (summary.Contains("undo_last", StringComparison.OrdinalIgnoreCase))
+                return new RiskAssessment(RiskTier.ConfirmRequired, "mcp_undo", "Undoing the last Computer Use run.", summary);
+            if (summary.Contains("shift+del", StringComparison.OrdinalIgnoreCase) || summary.Contains("alt+f4", StringComparison.OrdinalIgnoreCase))
+                return new RiskAssessment(RiskTier.ConfirmRequired, "permanent_delete", "Destructive keyboard shortcut requested by MCP client.", summary);
+            if (summary.Contains("click_ref", StringComparison.OrdinalIgnoreCase))
+            {
+                int b0 = summary.IndexOf('[');
+                int b1 = summary.IndexOf(']');
+                if (b0 >= 0 && b1 > b0 + 1)
+                {
+                    string rid = summary[(b0 + 1)..b1];
+                    SemanticElement? el = _refs.Get(rid);
+                    if (el is not null)
+                    {
+                        var snap = new SemanticSnapshot(UiaGroundingEngine.GetWindowTitle(el.Hwnd), UiaGroundingEngine.GetProcessName(el.Hwnd),
+                            el.Hwnd, ScreenRect.Empty, 1, DateTimeOffset.UtcNow, [el], false, false, false, null, "", 1, 1, 1, []);
+                        return _safety.EvaluateTier1(new ComputerUseAction("interact", Ref: rid, Op: "click"), snap, el, "MCP external request");
+                    }
+                }
+            }
+            if (summary.Contains("type_text", StringComparison.OrdinalIgnoreCase))
+                return new RiskAssessment(RiskTier.ConfirmRequired, "mcp_type", "External MCP client requested typing text.", summary);
+            return RiskAssessment.Safe(summary);
+        });
+
     public void UpdateSettings(ComputerUseSettings updated)
     {
         _settings = updated;
+        _capture.BlackoutSensitiveWindows = updated.BlackoutSensitiveWindows;
         _actuator.Speed = updated.MouseSpeed;
+        _actuator.Posture = updated.Posture;
+        _actuator.BackgroundMode = updated.BackgroundMode;
         _voice.PreferredDeviceName = updated.AudioDeviceName;
         _labels.DefaultAnchor = updated.EffectivePreferredLabelAnchor;
         _hud.ApplySettings(updated);
@@ -961,8 +1094,12 @@ internal sealed class ComputerUseController : IDisposable
     public async Task HandleSubmitAsync(string prompt)
     {
         if (string.IsNullOrWhiteSpace(prompt)) return;
+        // Allow explicit zero-LLM instant commands (including bilingual/Hinglish aliases) even before English-only gate.
+        nint earlyHwnd = ResolveLiveExternalHwnd(consumeEphemeral: false);
+        string earlyProc = earlyHwnd != 0 ? UiaGroundingEngine.GetProcessName(earlyHwnd) : "";
+        bool isKnownInstant = InstantCommandEngine.TryParse(prompt, earlyProc, out _);
         // English-only gate: silently ignore Hindi, non-Latin scripts, and gibberish with zero reply or LLM call!
-        if (_waitingReplyTcs is null && SpeechTextFormatter.ShouldIgnoreNonEnglishOrGibberish(prompt))
+        if (_waitingReplyTcs is null && !isKnownInstant && SpeechTextFormatter.ShouldIgnoreNonEnglishOrGibberish(prompt))
             return;
         if (_waitingReplyTcs is { } replyTcs)
         {
@@ -989,8 +1126,9 @@ internal sealed class ComputerUseController : IDisposable
         }
 
         // Tier 0 zero-LLM instant commands run immediately (<20 ms) BEFORE model resolution or grounding waits!
+        // Respect Tutor (Read-Only) and Dry Run postures so instant commands never bypass the safety gate.
         string peekProc = peekHwnd != 0 ? UiaGroundingEngine.GetProcessName(peekHwnd) : "";
-        if (InstantCommandEngine.TryParse(prompt, peekProc, out _))
+        if (_settings.Posture == ExecutionPosture.Drive && InstantCommandEngine.TryParse(prompt, peekProc, out _))
         {
             SystemCursorManager.Pin("instant");
             try

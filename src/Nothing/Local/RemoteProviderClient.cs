@@ -10,6 +10,7 @@ namespace Nothing;
 internal sealed class RemoteProviderClient : IDisposable
 {
     public ChatGptSubscriptionAuth? SubscriptionAuth { get; set; }
+    public ApiKeyPool KeyPool { get; } = new();
 
     private readonly HttpClient _http = new(new SocketsHttpHandler
     {
@@ -51,19 +52,92 @@ internal sealed class RemoteProviderClient : IDisposable
         Action received,
         CancellationToken cancellation)
     {
-        EnsureAuthorizedAndValid(provider, apiKey);
-        return provider.EndpointType switch
+        if (provider.EndpointType == ProviderEndpointType.ChatGptSubscription)
         {
-            ProviderEndpointType.OpenAiChatCompletions => await StreamOpenAiAsync(provider, apiKey, modelId, systemPrompt,
-                messages, toolDefinitions, requireTool, maxTokens, temperature, thinking, append, received, cancellation).ConfigureAwait(false),
-            ProviderEndpointType.AnthropicMessages => await StreamAnthropicAsync(provider, apiKey, modelId, systemPrompt,
-                messages, toolDefinitions, maxTokens, thinking, append, received, cancellation).ConfigureAwait(false),
-            ProviderEndpointType.GeminiGenerateContent => await StreamGeminiAsync(provider, apiKey, modelId, systemPrompt,
-                messages, toolDefinitions, maxTokens, thinking, append, received, cancellation).ConfigureAwait(false),
-            ProviderEndpointType.ChatGptSubscription => await StreamCodexResponsesAsync(provider, apiKey, modelId, systemPrompt,
-                messages, toolDefinitions, requireTool, maxTokens, thinking, append, received, cancellation).ConfigureAwait(false),
-            _ => throw new InferenceException($"Unsupported endpoint type: {provider.EndpointType}."),
-        };
+            EnsureAuthorizedAndValid(provider, apiKey);
+            return await StreamCodexResponsesAsync(provider, apiKey, modelId, systemPrompt,
+                messages, toolDefinitions, requireTool, maxTokens, thinking, append, received, cancellation).ConfigureAwait(false);
+        }
+
+        string[] poolKeys = ResolveKeys(provider, apiKey);
+        return await ExecuteWithKeyPoolAsync(
+            provider,
+            poolKeys,
+            modelId,
+            (activeModel, chosenKey, ct) =>
+            {
+                EnsureAuthorizedAndValid(provider, chosenKey);
+                return provider.EndpointType switch
+                {
+                    ProviderEndpointType.OpenAiChatCompletions => StreamOpenAiAsync(provider, chosenKey, activeModel, systemPrompt,
+                        messages, toolDefinitions, requireTool, maxTokens, temperature, thinking, append, received, ct),
+                    ProviderEndpointType.AnthropicMessages => StreamAnthropicAsync(provider, chosenKey, activeModel, systemPrompt,
+                        messages, toolDefinitions, maxTokens, thinking, append, received, ct),
+                    ProviderEndpointType.GeminiGenerateContent => StreamGeminiAsync(provider, chosenKey, activeModel, systemPrompt,
+                        messages, toolDefinitions, maxTokens, thinking, append, received, ct),
+                    _ => throw new InferenceException($"Unsupported endpoint type: {provider.EndpointType}."),
+                };
+            },
+            cancellation).ConfigureAwait(false);
+    }
+
+    private static string[] ResolveKeys(ProviderConfig provider, string suppliedKey)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<string>();
+        if (!string.IsNullOrWhiteSpace(suppliedKey) && seen.Add(suppliedKey.Trim()))
+            list.Add(suppliedKey.Trim());
+        foreach (string k in ProviderSecrets.UnprotectAll(provider))
+            if (seen.Add(k)) list.Add(k);
+        return list.Count > 0 ? list.ToArray() : [""];
+    }
+
+    internal async Task<T> ExecuteWithKeyPoolAsync<T>(
+        ProviderConfig provider,
+        IReadOnlyList<string> keys,
+        string primaryModel,
+        Func<string, string, CancellationToken, Task<T>> invoke,
+        CancellationToken cancellation)
+    {
+        string[] models = !string.IsNullOrWhiteSpace(provider.FallbackModel) &&
+                          !string.Equals(provider.FallbackModel.Trim(), primaryModel.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? [primaryModel, provider.FallbackModel.Trim()]
+            : [primaryModel];
+
+        Exception? lastErr = null;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        foreach (string activeModel in models)
+        {
+            IReadOnlyList<string> ordered = KeyPool.OrderCandidates(provider.Id, keys, now);
+            foreach (string key in ordered)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                try
+                {
+                    T result = await invoke(activeModel, key, cancellation).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(key)) KeyPool.MarkSuccess(provider.Id, key);
+                    return result;
+                }
+                catch (InferenceException ex) when (IsRateLimitOrQuotaError(ex))
+                {
+                    lastErr = ex;
+                    if (!string.IsNullOrEmpty(key))
+                        KeyPool.MarkRateLimited(provider.Id, key, retryAfter: null, DateTimeOffset.UtcNow);
+                }
+            }
+        }
+        throw lastErr ?? new InferenceException($"{provider.Name} failed across all configured API keys.");
+    }
+
+    internal static bool IsRateLimitOrQuotaError(Exception ex)
+    {
+        string msg = ex.Message ?? "";
+        return msg.Contains("(429)", StringComparison.Ordinal) ||
+               msg.Contains("rate limit", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("rate_limit", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("quota exceeded", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("too many requests", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<string> CompleteStructuredAsync(
@@ -115,8 +189,15 @@ internal sealed class RemoteProviderClient : IDisposable
         EnsureAuthorizedAndValid(provider, apiKey);
         if (provider.EndpointType == ProviderEndpointType.OpenAiChatCompletions)
         {
-            return await CompleteOpenAiNonStreamAsync(provider, apiKey, messages, jsonSchema,
-                maxTokens, temperature, thinking, cancellation).ConfigureAwait(false);
+            string[] poolKeys = ResolveKeys(provider, apiKey);
+            return await ExecuteWithKeyPoolAsync(
+                provider,
+                poolKeys,
+                provider.Model,
+                (activeModel, chosenKey, ct) => CompleteOpenAiNonStreamAsync(
+                    provider with { Model = activeModel }, chosenKey, messages, jsonSchema,
+                    maxTokens, temperature, thinking, ct),
+                cancellation).ConfigureAwait(false);
         }
 
         string? sys = messages.FirstOrDefault(m => m.Role == "system").Content as string;

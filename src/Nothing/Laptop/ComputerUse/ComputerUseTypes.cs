@@ -7,6 +7,19 @@ internal enum MouseSpeed { Instant, Fast, Smooth, Slow }
 
 internal enum ModelSpeed { Fastest, Balanced, Smart }
 
+/// <summary>
+/// First-class execution posture governing whether Computer Use only teaches, previews, or acts.
+/// </summary>
+internal enum ExecutionPosture
+{
+    /// <summary>Full guarded execution (default existing behavior).</summary>
+    Drive,
+    /// <summary>Plans and previews every action on-screen without injecting clicks or keystrokes.</summary>
+    DryRun,
+    /// <summary>Observes and draws click-through guides/callouts; hard-blocks actuator mutations.</summary>
+    Tutor,
+}
+
 internal enum HudState
 {
     Hidden,
@@ -163,7 +176,13 @@ internal sealed record ComputerUseSettings(
     string VoiceLanguage = "en",
     string? PreferredLabelAnchor = null,
     string? CloudModel = null,
-    ThinkingLevel CloudThinkingLevel = ThinkingLevel.Off)
+    ThinkingLevel CloudThinkingLevel = ThinkingLevel.Off,
+    ExecutionPosture Posture = ExecutionPosture.Drive,
+    bool BlackoutSensitiveWindows = true,
+    bool BackgroundMode = false,
+    bool RealtimeVoiceEnabled = false,
+    string RealtimeProvider = "gemini",
+    string? RealtimeModel = null)
 {
     public const string CloudMode = "cloud";
     public const string LocalMode = "local";

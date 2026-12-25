@@ -197,6 +197,48 @@ internal sealed partial class SafetyGuard
             "password_field" or
             "permanent_delete";
 
+    /// <summary>
+    /// High-risk tool escalations that can NEVER bypass user confirmation solely because
+    /// untrusted on-screen/DOM/OCR/document text asked for them (OWASP LLM Top 10 posture).
+    /// </summary>
+    public static bool IsEscalationCategory(string? category) =>
+        (category ?? "").Trim().ToLowerInvariant() is
+            "destructive_shell" or
+            "catastrophicshell" or
+            "elevated_shell" or
+            "powershell" or
+            "system_file_write" or
+            "file_write_external" or
+            "system_tool" or
+            "credential_or_banking" or
+            "banking_navigation" or
+            "password_field" or
+            "mcp_tool" or
+            "financial_payment" or
+            "send_or_submit" or
+            "send_message" or
+            "permanent_delete" or
+            "system_change";
+
+    public static bool MustForceConfirmForUntrustedContext(RiskAssessment assessment, bool untrustedInjectionDetected)
+    {
+        if (assessment.Tier == RiskTier.Blocked) return true;
+        if (assessment.Tier != RiskTier.ConfirmRequired) return false;
+        return untrustedInjectionDetected && IsEscalationCategory(assessment.Category);
+    }
+
+    public static string FormatDryRunPreview(ComputerUseAction action, SemanticElement? targetElement, RiskAssessment risk)
+    {
+        string targetDesc = targetElement is not null
+            ? $"[{targetElement.RefId}] {targetElement.Role} \"{PrivacyRedactor.RedactSecrets(targetElement.Name)}\" {targetElement.Bounds.ToCompactString()}"
+            : (!string.IsNullOrWhiteSpace(action.Ref) ? $"[{action.Ref}]" : (!string.IsNullOrWhiteSpace(action.Target) ? PrivacyRedactor.RedactSecrets(action.Target) : "screen"));
+        string textPart = !string.IsNullOrEmpty(action.Text)
+            ? $" | text=\"{(targetElement is { IsPassword: true } or { IsRedacted: true } ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(action.Text))}\""
+            : "";
+        string keysPart = !string.IsNullOrEmpty(action.Keys) ? $" | keys={action.Keys}" : "";
+        return $"[DRY RUN | {risk.Tier}/{risk.Category}] {action.Action}({action.Op ?? "run"}) -> {targetDesc}{textPart}{keysPart}";
+    }
+
     private string ResolveSafe(string raw)
     {
         try { return Path.IsPathFullyQualified(raw) ? Path.GetFullPath(raw) : Path.GetFullPath(raw, _workspacePath); }

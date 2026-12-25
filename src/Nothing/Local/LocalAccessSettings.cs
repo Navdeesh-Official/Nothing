@@ -5,15 +5,23 @@ using System.Text.RegularExpressions;
 
 namespace Nothing;
 
-internal sealed partial record LocalAccessSettings(bool ApiEnabled, bool McpEnabled, string ApiKey, string McpKey)
+internal sealed partial record LocalAccessSettings(
+    bool ApiEnabled,
+    bool McpEnabled,
+    string ApiKey,
+    string McpKey,
+    bool CuMcpEnabled = false,
+    string? CuMcpKey = null)
 {
-    public static LocalAccessSettings Default() => new(true, true, NewKey(), NewKey());
+    public static LocalAccessSettings Default() => new(true, true, NewKey(), NewKey(), false, NewKey());
 
     public static string NewKey() => "nothing-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
     public static bool ValidKey(string key) => key.Length <= 256 && BearerToken().IsMatch(key);
 
-    public override string ToString() => $"Local access (API {ApiEnabled}, MCP {McpEnabled})";
+    public string EffectiveCuMcpKey => !string.IsNullOrEmpty(CuMcpKey) ? CuMcpKey : "";
+
+    public override string ToString() => $"Local access (API {ApiEnabled}, ImageMCP {McpEnabled}, CuMCP {CuMcpEnabled})";
 
     [GeneratedRegex(@"\A[A-Za-z0-9._~+/-]+=*\z")]
     private static partial Regex BearerToken();
@@ -36,8 +44,27 @@ internal sealed class LocalAccessStore(AppPaths paths)
             string mcpKey = Unprotect(saved.ProtectedMcpKey);
             if (!LocalAccessSettings.ValidKey(apiKey) || !LocalAccessSettings.ValidKey(mcpKey) || apiKey == mcpKey)
                 throw new InvalidDataException("Invalid local access keys.");
+            string cuMcpKey;
+            bool migratedCuKey = false;
+            if (saved.ProtectedCuMcpKey is { Length: > 0 })
+            {
+                cuMcpKey = Unprotect(saved.ProtectedCuMcpKey);
+                if (!LocalAccessSettings.ValidKey(cuMcpKey) || cuMcpKey == apiKey || cuMcpKey == mcpKey)
+                    throw new InvalidDataException("Invalid Computer Use MCP key.");
+            }
+            else
+            {
+                do { cuMcpKey = LocalAccessSettings.NewKey(); }
+                while (cuMcpKey == apiKey || cuMcpKey == mcpKey);
+                migratedCuKey = true;
+            }
+            var loaded = new LocalAccessSettings(saved.ApiEnabled, saved.McpEnabled, apiKey, mcpKey, saved.CuMcpEnabled, cuMcpKey);
+            if (migratedCuKey)
+            {
+                try { Save(loaded); } catch { }
+            }
             Notice = null;
-            return new(saved.ApiEnabled, saved.McpEnabled, apiKey, mcpKey);
+            return loaded;
         }
         catch (FileNotFoundException) { }
         catch (DirectoryNotFoundException) { }
@@ -62,8 +89,11 @@ internal sealed class LocalAccessStore(AppPaths paths)
         string staged = Path.Combine(paths.Data, $".local-access-{Guid.NewGuid():N}.tmp");
         try
         {
+            string cuKey = !string.IsNullOrEmpty(settings.CuMcpKey) && LocalAccessSettings.ValidKey(settings.CuMcpKey)
+                ? settings.CuMcpKey : LocalAccessSettings.NewKey();
             var saved = new SavedAccess(settings.ApiEnabled, settings.McpEnabled,
-                Protect(settings.ApiKey), Protect(settings.McpKey));
+                Protect(settings.ApiKey), Protect(settings.McpKey),
+                settings.CuMcpEnabled, Protect(cuKey));
             using (var stream = new FileStream(staged, FileMode.CreateNew, FileAccess.Write))
                 JsonSerializer.Serialize(stream, saved);
             File.Move(staged, SettingsFile, overwrite: true);
@@ -90,5 +120,11 @@ internal sealed class LocalAccessStore(AppPaths paths)
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
-    private sealed record SavedAccess(bool ApiEnabled, bool McpEnabled, byte[] ProtectedApiKey, byte[] ProtectedMcpKey);
+    private sealed record SavedAccess(
+        bool ApiEnabled,
+        bool McpEnabled,
+        byte[] ProtectedApiKey,
+        byte[] ProtectedMcpKey,
+        bool CuMcpEnabled = false,
+        byte[]? ProtectedCuMcpKey = null);
 }

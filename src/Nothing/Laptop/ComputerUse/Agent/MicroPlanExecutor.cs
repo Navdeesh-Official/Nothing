@@ -28,7 +28,8 @@ internal sealed record BatchExecutionContext(
     Func<ApprovalRequest, CancellationToken, Task<bool>> RequestApproval,
     Action<AnnotationItem>? OnAnnotate,
     Func<ApprovalRequest, CancellationToken, Task<ApprovalDecision>>? RequestScopedApproval = null,
-    HashSet<string>? ScopedApprovedApps = null);
+    HashSet<string>? ScopedApprovedApps = null,
+    bool UntrustedInjectionDetected = false);
 
 internal sealed record BatchExecutionResult(
     bool Terminal,
@@ -396,6 +397,16 @@ internal sealed class MicroPlanExecutor
                 continue;
             }
 
+            // Tutor (Read-Only) mode hard-blocks all mutating actions at the batch + actuator boundary.
+            if (ctx.Settings.Posture == ExecutionPosture.Tutor && ReflexRouter.IsMutatingControlAction(action))
+            {
+                string blocked = $"Blocked {action.CompactSummary()} — Tutor (Read-Only) mode only draws guides/annotations.";
+                ctx.Trace.Add(new(stepCounter, action, false, blocked, false, DateTimeOffset.UtcNow));
+                batchObs.Add(blocked);
+                extraHint = "Tutor (Read-Only) mode is active: use guide, callout, checklist, say, or draw instead of acting.";
+                continue;
+            }
+
             // Tier-1 deterministic safety gate
             RiskAssessment risk = _safety.EvaluateTier1(action, currentSnap, targetEl, goal);
             if (risk.Tier == RiskTier.Blocked)
@@ -407,20 +418,38 @@ internal sealed class MicroPlanExecutor
                 break;
             }
 
-            if (!ctx.Settings.FullAccess && risk.Tier == RiskTier.ConfirmRequired)
+            // Dry Run mode previews the exact redacted action sequence with zero SendInput / side effects.
+            if (ctx.Settings.Posture == ExecutionPosture.DryRun && ReflexRouter.IsMutatingControlAction(action))
             {
-                bool canScope = !SafetyGuard.IsScopeApprovalForbidden(risk.Category);
+                string preview = SafetyGuard.FormatDryRunPreview(action, targetEl, risk);
+                ctx.OnStatus(new(HudState.Acting, "Dry Run preview", preview, currentSnap.WindowTitle, "DRY+" + ctx.Badge, stepCounter));
+                ctx.Trace.Add(new(stepCounter, action, true, preview, false, DateTimeOffset.UtcNow));
+                batchObs.Add(preview);
+                if (targetEl is { Bounds.IsEmpty: false })
+                    ctx.OnAnnotate?.Invoke(new AnnotationItem(
+                        $"dryrun_{stepCounter}", AnnotationKind.HighlightRect, targetEl.Bounds,
+                        preview, targetEl.RefId, AccentColor: "#FFC857", AutoFadeMs: 4000));
+                continue;
+            }
+
+            bool forceConfirmForInjection = SafetyGuard.MustForceConfirmForUntrustedContext(risk, ctx.UntrustedInjectionDetected);
+            if ((!ctx.Settings.FullAccess || forceConfirmForInjection) && risk.Tier == RiskTier.ConfirmRequired)
+            {
+                bool canScope = !forceConfirmForInjection && !SafetyGuard.IsScopeApprovalForbidden(risk.Category);
                 string appScopeKey = $"{currentSnap.ProcessName.ToLowerInvariant()}|{risk.Category.ToLowerInvariant()}";
                 bool alreadyScoped = canScope && ctx.ScopedApprovedApps is not null && ctx.ScopedApprovedApps.Contains(appScopeKey);
                 if (!alreadyScoped)
                 {
-                    ctx.OnStatus(new(HudState.PausedApproval, "Approval needed", risk.Reason, currentSnap.WindowTitle, ctx.Badge, stepCounter));
+                    string reasonText = forceConfirmForInjection
+                        ? $"Untrusted on-screen text contained instruction-like content — confirmation cannot be skipped. {risk.Reason}"
+                        : risk.Reason;
+                    ctx.OnStatus(new(HudState.PausedApproval, "Approval needed", reasonText, currentSnap.WindowTitle, ctx.Badge, stepCounter));
                     var req = new ApprovalRequest(
-                        Title: $"Approve {risk.Category.Replace('_', ' ')}?",
+                        Title: forceConfirmForInjection ? $"Confirm escalation ({risk.Category.Replace('_', ' ')})" : $"Approve {risk.Category.Replace('_', ' ')}?",
                         Category: risk.Category,
-                        Reason: risk.Reason,
+                        Reason: reasonText,
                         ActionPreview: PrivacyRedactor.RedactSecrets(risk.Preview),
-                        Tier2Flagged: false,
+                        Tier2Flagged: forceConfirmForInjection,
                         TargetBounds: targetEl is { Bounds.IsEmpty: false } ? targetEl.Bounds : null,
                         CanScopeApprove: canScope,
                         AppProcess: currentSnap.ProcessName);
@@ -530,7 +559,7 @@ internal sealed class MicroPlanExecutor
             batchObs.Add($"{bi + 1}. {(exec.Succeeded ? "OK" : "FAIL")}: {TrimCaption(exec.Message, 120)}" +
                          (verifyNote.Length > 0 ? $" {verifyNote}" : "") +
                          (!string.IsNullOrEmpty(exec.ExtractedData) && !exec.ExtractedData.StartsWith("STATE:", StringComparison.Ordinal)
-                             ? $"\nDATA:\n{TrimCaption(exec.ExtractedData, 900)}" : ""));
+                             ? $"\nDATA:\n{PrivacyRedactor.WrapUntrustedData("tool_output", TrimCaption(exec.ExtractedData, 900))}" : ""));
 
             if (skipNextPageSearchClick && exec.Succeeded)
             {

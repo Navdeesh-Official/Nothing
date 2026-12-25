@@ -380,4 +380,56 @@ internal sealed class BackgroundCdpJobRunner
             }
         }, cancellation);
     }
+
+    /// <summary>
+    /// Lists open Chromium tabs over CDP loopback without stealing focus or moving the user's cursor.
+    /// </summary>
+    public async Task<ToolExecutionResult> ListBackgroundTabsAsync(CancellationToken cancellation = default)
+    {
+        try
+        {
+            var tempRefs = new ElementRefTable();
+            await using var cdp = new CdpBridge(tempRefs);
+            CdpTarget[] targets = await cdp.DiscoverTargetsAsync(cancellation: cancellation).ConfigureAwait(false);
+            if (targets.Length == 0)
+                return new(false, "No Chromium DevTools tabs found on loopback.", StateMayHaveChanged: false);
+            string list = string.Join("\n", targets.Select((t, i) => $"{i + 1}. {PrivacyRedactor.RedactSecrets(t.Title)} — {PrivacyRedactor.RedactSecrets(t.Url)}"));
+            return new(true, $"Found {targets.Length} tab(s) in background.", StateMayHaveChanged: false, ExtractedData: list);
+        }
+        catch (Exception ex)
+        {
+            return new(false, $"Background tab listing failed: {PrivacyRedactor.RedactForLog(ex.Message)}", StateMayHaveChanged: false);
+        }
+    }
+
+    /// <summary>
+    /// Opens a URL silently in a background Chromium tab without focusing Chrome or moving the cursor.
+    /// </summary>
+    public async Task<ToolExecutionResult> OpenBackgroundTabAsync(string url, CancellationToken cancellation = default)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return new(false, "URL required for background tab.", StateMayHaveChanged: false);
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            url = "https://" + url;
+        try
+        {
+            var tempRefs = new ElementRefTable();
+            await using var cdp = new CdpBridge(tempRefs);
+            CdpTarget[] targets = await cdp.DiscoverTargetsAsync(cancellation: cancellation).ConfigureAwait(false);
+            CdpTarget? host = targets.FirstOrDefault();
+            if (host is null)
+                return new(false, "No Chromium DevTools port open on loopback.", StateMayHaveChanged: false);
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            using HttpResponseMessage resp = await http.PutAsync(
+                $"http://127.0.0.1:{host.Port}/json/new?{Uri.EscapeDataString(url)}", null, cancellation).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode
+                ? new(true, $"Opened background tab: {url}", StateMayHaveChanged: false)
+                : new(false, $"CDP returned HTTP {(int)resp.StatusCode}.", StateMayHaveChanged: false);
+        }
+        catch (Exception ex)
+        {
+            return new(false, $"Could not open background tab: {PrivacyRedactor.RedactForLog(ex.Message)}", StateMayHaveChanged: false);
+        }
+    }
 }

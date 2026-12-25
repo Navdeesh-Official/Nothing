@@ -66,7 +66,9 @@ public partial class MainWindow
             openProvidersFallback: () => { deferred = ShowProviderSettings; dialog!.DialogResult = false; },
             skills: _computerUse?.Skills,
             openMemory: () => { deferred = ShowMemorySettings; dialog!.DialogResult = false; },
-            chatGptAuth: _engine.ChatGptAuth);
+            chatGptAuth: _engine.ChatGptAuth,
+            getLocalAccess: () => CurrentLocalAccess,
+            saveCuMcp: SaveComputerUseMcpSettingsAsync);
         if (ShowSettingsDialog(dialog, refocusComposer: deferred is null) == true)
         {
             _state = _state with { ComputerUse = dialog.Settings };

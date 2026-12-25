@@ -34,10 +34,26 @@ internal sealed record ProviderConfig(
     int ContextLimit = 128000,
     ThinkingLevel DefaultThinking = ThinkingLevel.Low,
     bool SendReasoningSummary = false,
-    string? ProtectedApiKey = null)
+    string? ProtectedApiKey = null,
+    string[]? ProtectedApiKeys = null,
+    string? FallbackModel = null)
 {
     [JsonIgnore]
-    public bool HasApiKey => !string.IsNullOrWhiteSpace(ProtectedApiKey);
+    public bool HasApiKey => !string.IsNullOrWhiteSpace(ProtectedApiKey) ||
+        (ProtectedApiKeys is { Length: > 0 } && ProtectedApiKeys.Any(k => !string.IsNullOrWhiteSpace(k)));
+
+    public string[] GetAllProtectedKeys()
+    {
+        var list = new List<string>();
+        if (!string.IsNullOrWhiteSpace(ProtectedApiKey)) list.Add(ProtectedApiKey);
+        if (ProtectedApiKeys is { Length: > 0 })
+        {
+            foreach (string k in ProtectedApiKeys)
+                if (!string.IsNullOrWhiteSpace(k) && !list.Contains(k, StringComparer.Ordinal))
+                    list.Add(k);
+        }
+        return list.ToArray();
+    }
 
     [JsonIgnore]
     public bool RequiresApiKey => EndpointType != ProviderEndpointType.ChatGptSubscription && !ProviderUrls.IsLoopback(EndpointUrl);
@@ -99,6 +115,108 @@ internal static class ProviderSecrets
             return text;
         return text.Replace(secret, "[REDACTED]", StringComparison.Ordinal);
     }
+
+    public static string[] UnprotectAll(ProviderConfig provider)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<string>();
+        foreach (string prot in provider.GetAllProtectedKeys())
+        {
+            string plain = Unprotect(prot);
+            if (!string.IsNullOrWhiteSpace(plain) && seen.Add(plain))
+                result.Add(plain);
+        }
+        return result.ToArray();
+    }
+}
+
+/// <summary>
+/// Thread-safe round-robin API key pool with automatic per-key HTTP 429 / quota cooldown backoff.
+/// Keys are indexed strictly by SHA-256 fingerprint — plaintext key material is never logged or retained in error text.
+/// </summary>
+internal sealed class ApiKeyPool
+{
+    private sealed class KeyState
+    {
+        public DateTimeOffset CooldownUntil = DateTimeOffset.MinValue;
+        public int Consecutive429s;
+    }
+
+    private readonly object _lock = new();
+    private readonly Dictionary<string, int> _cursors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, KeyState> _states = new(StringComparer.Ordinal);
+
+    public IReadOnlyList<string> OrderCandidates(string providerId, IReadOnlyList<string> keys, DateTimeOffset now)
+    {
+        if (keys.Count == 0) return [];
+        if (keys.Count == 1) return keys;
+
+        lock (_lock)
+        {
+            int start = _cursors.TryGetValue(providerId, out int c) ? c % keys.Count : 0;
+            _cursors[providerId] = (start + 1) % keys.Count;
+
+            var healthy = new List<string>(keys.Count);
+            var cooling = new List<(string Key, DateTimeOffset Until)>(keys.Count);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string k = keys[(start + i) % keys.Count];
+                string fp = Fingerprint(providerId, k);
+                if (_states.TryGetValue(fp, out KeyState? st) && st.CooldownUntil > now)
+                    cooling.Add((k, st.CooldownUntil));
+                else
+                    healthy.Add(k);
+            }
+            if (cooling.Count > 0)
+            {
+                cooling.Sort((a, b) => a.Until.CompareTo(b.Until));
+                foreach (var item in cooling) healthy.Add(item.Key);
+            }
+            return healthy;
+        }
+    }
+
+    public TimeSpan MarkRateLimited(string providerId, string key, TimeSpan? retryAfter, DateTimeOffset now)
+    {
+        lock (_lock)
+        {
+            string fp = Fingerprint(providerId, key);
+            if (!_states.TryGetValue(fp, out KeyState? st))
+                _states[fp] = st = new KeyState();
+            st.Consecutive429s = Math.Min(st.Consecutive429s + 1, 6);
+            double backoffSec = Math.Min(300, 15 * Math.Pow(2, st.Consecutive429s - 1));
+            TimeSpan delay = retryAfter is { TotalSeconds: > 0 } ra
+                ? TimeSpan.FromSeconds(Math.Min(300, ra.TotalSeconds))
+                : TimeSpan.FromSeconds(backoffSec);
+            st.CooldownUntil = now + delay;
+            return delay;
+        }
+    }
+
+    public void MarkSuccess(string providerId, string key)
+    {
+        lock (_lock)
+        {
+            string fp = Fingerprint(providerId, key);
+            if (_states.TryGetValue(fp, out KeyState? st))
+            {
+                st.Consecutive429s = 0;
+                st.CooldownUntil = DateTimeOffset.MinValue;
+            }
+        }
+    }
+
+    public bool IsCoolingDown(string providerId, string key, DateTimeOffset now)
+    {
+        lock (_lock)
+        {
+            string fp = Fingerprint(providerId, key);
+            return _states.TryGetValue(fp, out KeyState? st) && st.CooldownUntil > now;
+        }
+    }
+
+    private static string Fingerprint(string providerId, string key) =>
+        $"{providerId}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16]}";
 }
 
 internal static class ProviderUrls

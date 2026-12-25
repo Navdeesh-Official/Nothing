@@ -14,6 +14,8 @@ internal sealed class LocalAccessSettingsWindow : Window
     private readonly PasswordBox _apiKey;
 #if NOTHING_LAPTOP
     private readonly CheckBox _mcpEnabled;
+    private readonly CheckBox _cuMcpEnabled;
+    private string _cuMcpKey;
 #endif
     private bool _saving;
 
@@ -103,6 +105,30 @@ internal sealed class LocalAccessSettingsWindow : Window
         mcpKey.HorizontalAlignment = HorizontalAlignment.Left;
         mcpKey.Margin = new Thickness(0, 7, 0, 0);
         form.Children.Add(mcpKey);
+
+        Separator(form);
+        _cuMcpKey = string.IsNullOrEmpty(current.CuMcpKey) ? LocalAccessSettings.NewKey() : current.CuMcpKey;
+        _cuMcpEnabled = AddService(form, "Enable Computer Use MCP (opt-in, human Confirm gate)", "NothingCuMcpEnabled", current.CuMcpEnabled, running,
+            Nothing.ComputerUse.ComputerUseMcpServer.EndpointAddress, "Copy Computer Use MCP address");
+        var cuBtns = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
+        Button copyCuKey = Copy("Copy CU key", "Copy Computer Use MCP key", () => _cuMcpKey, "Computer Use MCP key copied.");
+        copyCuKey.Margin = new Thickness(0, 0, 6, 4);
+        cuBtns.Children.Add(copyCuKey);
+        Button regenCuKey = Button("Rotate key", "Generate new Computer Use MCP key");
+        regenCuKey.Margin = new Thickness(0, 0, 6, 4);
+        regenCuKey.Click += (_, _) => { _cuMcpKey = LocalAccessSettings.NewKey(); Notice("New Computer Use MCP key generated. Click Save to apply."); };
+        cuBtns.Children.Add(regenCuKey);
+        Button copySnippet = Copy("Copy Claude snippet", "Copy Claude Code MCP config snippet",
+            () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("claude", _cuMcpKey),
+            "Claude Code MCP command copied.");
+        copySnippet.Margin = new Thickness(0, 0, 6, 4);
+        cuBtns.Children.Add(copySnippet);
+        Button copyCursor = Copy("Copy Cursor/Gemini JSON", "Copy Cursor or Gemini CLI MCP config JSON",
+            () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("cursor", _cuMcpKey),
+            "MCP JSON config copied.");
+        copyCursor.Margin = new Thickness(0, 0, 0, 4);
+        cuBtns.Children.Add(copyCursor);
+        form.Children.Add(cuBtns);
 #endif
 
         Separator(form);
@@ -142,6 +168,8 @@ internal sealed class LocalAccessSettingsWindow : Window
                     ApiEnabled = _apiEnabled.IsChecked == true, ApiKey = _apiKey.Password,
 #if NOTHING_LAPTOP
                     McpEnabled = _mcpEnabled.IsChecked == true,
+                    CuMcpEnabled = _cuMcpEnabled.IsChecked == true,
+                    CuMcpKey = _cuMcpKey,
 #endif
                 };
                 string? error = await save(settings);

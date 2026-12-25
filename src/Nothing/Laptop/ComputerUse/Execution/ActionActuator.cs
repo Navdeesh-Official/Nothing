@@ -32,10 +32,34 @@ internal sealed class ActionActuator
     private int _mouseGuardDepth;
 
     public MouseSpeed Speed { get; set; } = MouseSpeed.Fast;
+    public ExecutionPosture Posture { get; set; } = ExecutionPosture.Drive;
+    /// <summary>When true, prefers UIA patterns and avoids hijacking physical cursor/foreground focus.</summary>
+    public bool BackgroundMode { get; set; }
+    public Action<string>? OnDryRunPreview { get; set; }
     public Action<int, int, string?>? OnCursorMove { get; set; }
     public Action<bool>? OnCursorPressed { get; set; }
     public Action<int, int>? OnClickRipple { get; set; }
     public Action<ScreenRect, string?>? OnTargetHighlight { get; set; }
+    public long SyntheticSendCount => Interlocked.Read(ref _syntheticSendCount);
+    private long _syntheticSendCount;
+
+    private bool TryBlockForPosture(string preview, out ToolExecutionResult result)
+    {
+        if (Posture == ExecutionPosture.Tutor)
+        {
+            result = new(false, $"Blocked by Tutor (Read-Only) mode: {preview}", StateMayHaveChanged: false);
+            return true;
+        }
+        if (Posture == ExecutionPosture.DryRun)
+        {
+            string msg = $"[DRY RUN] Would execute: {preview}";
+            OnDryRunPreview?.Invoke(msg);
+            result = new(true, msg, StateMayHaveChanged: false);
+            return true;
+        }
+        result = default!;
+        return false;
+    }
 
     private void PushMouseGuard()
     {
@@ -102,10 +126,25 @@ internal sealed class ActionActuator
     {
         cancellation.ThrowIfCancellationRequested();
         string btn = (button ?? "left").ToLowerInvariant();
+        if (Posture != ExecutionPosture.Drive)
+        {
+            string targetDesc = !string.IsNullOrWhiteSpace(refId) ? $"[{refId}]" : $"({x},{y})";
+            if (TryBlockForPosture($"{(doubleClick ? "double-click" : $"{btn}-click")} {targetDesc}", out var blocked))
+                return blocked;
+        }
+        string btnCheck = btn;
         if (!string.IsNullOrWhiteSpace(refId))
         {
             if (!_refs.TryResolveFresh(refId, out SemanticElement? el, out string? error) || el is null)
                 return new(false, error ?? $"Unknown element '{refId}'.", StateMayHaveChanged: false);
+
+            if (BackgroundMode && !forceHardware && !doubleClick && btnCheck == "left" && el.Uia3Handle is { } bgHandle && el.IsEnabled)
+            {
+                if (!el.Bounds.IsEmpty) OnTargetHighlight?.Invoke(el.Bounds, null);
+                if (_uia.TryInvokePattern(bgHandle, out string? bgDesc))
+                    return new(true, $"Invoked [{el.RefId}] \"{el.Name}\" in background ({bgDesc}).");
+                return new(false, $"Background mode: [{el.RefId}] \"{el.Name}\" has no non-cursor UIA Invoke pattern.", StateMayHaveChanged: false);
+            }
 
             if (!forceHardware && !doubleClick && btn == "left" && el.Uia3Handle is { } handle && el.IsEnabled)
             {
@@ -152,6 +191,7 @@ internal sealed class ActionActuator
 
     public async Task<ToolExecutionResult> ToggleAsync(string? refId, bool forceHardware, CancellationToken cancellation)
     {
+        if (TryBlockForPosture($"toggle [{refId}]", out var blocked)) return blocked;
         if (string.IsNullOrWhiteSpace(refId))
             return new(false, "Provide an element id to toggle.", StateMayHaveChanged: false);
         if (!_refs.TryResolveFresh(refId, out SemanticElement? el, out string? error) || el is null)
@@ -162,6 +202,8 @@ internal sealed class ActionActuator
             if (!el.Bounds.IsEmpty) OnTargetHighlight?.Invoke(el.Bounds, null);
             return new(true, $"Toggled [{el.RefId}] \"{el.Name}\".");
         }
+        if (BackgroundMode && !forceHardware)
+            return new(false, $"Background mode: [{el.RefId}] \"{el.Name}\" has no UIA TogglePattern (cursor move skipped).", StateMayHaveChanged: false);
         return await ClickAsync(refId, null, null, "left", false, true, cancellation).ConfigureAwait(false);
     }
 
@@ -169,6 +211,14 @@ internal sealed class ActionActuator
         bool forceHardware, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
+        if (Posture != ExecutionPosture.Drive)
+        {
+            SemanticElement? peek = !string.IsNullOrWhiteSpace(refId) ? _refs.Get(refId) : null;
+            string safeTxt = peek is { IsPassword: true } or { IsRedacted: true }
+                ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(text ?? "");
+            if (TryBlockForPosture($"type \"{safeTxt}\" into {refId ?? "focused"}{(pressEnter ? " + Enter" : "")}", out var blocked))
+                return blocked;
+        }
         if (text is null) return new(false, "No text provided.", StateMayHaveChanged: false);
 
         if (!string.IsNullOrWhiteSpace(refId))
@@ -179,6 +229,16 @@ internal sealed class ActionActuator
             bool isBrowserAddressBar = CdpBridge.IsBrowserProcess(UiaGroundingEngine.GetProcessName(el.Hwnd)) &&
                 (el.Name.Contains("Address and search bar", StringComparison.OrdinalIgnoreCase) ||
                  el.Name.Equals("Address bar", StringComparison.OrdinalIgnoreCase));
+
+            if (BackgroundMode && !isBrowserAddressBar && !forceHardware && el.Uia3Handle is { } bgTypeHandle && el.IsEnabled && !el.IsReadOnly)
+            {
+                if (_uia.TrySetValue(bgTypeHandle, text, clearFirst))
+                {
+                    if (!el.Bounds.IsEmpty) OnTargetHighlight?.Invoke(el.Bounds, string.IsNullOrWhiteSpace(el.Name) ? "Typing…" : el.Name);
+                    return new(true, $"Filled [{el.RefId}] in background ({text.Length} chars{(pressEnter ? ", skipped Enter to avoid focus steal" : "")}).");
+                }
+                return new(false, $"Background mode: [{el.RefId}] does not support UIA ValuePattern.", StateMayHaveChanged: false);
+            }
 
             if (!isBrowserAddressBar && !forceHardware && el.Uia3Handle is { } handle && el.IsEnabled && !el.IsReadOnly &&
                 _uia.TrySetValue(handle, text, clearFirst))
@@ -244,6 +304,7 @@ internal sealed class ActionActuator
 
     public async Task<ToolExecutionResult> SelectOptionAsync(string? refId, string optionText, CancellationToken cancellation)
     {
+        if (TryBlockForPosture($"select \"{PrivacyRedactor.RedactSecrets(optionText ?? "")}\" in [{refId}]", out var blocked)) return blocked;
         if (string.IsNullOrWhiteSpace(refId) || string.IsNullOrWhiteSpace(optionText))
             return new(false, "Provide a dropdown id and option text.", StateMayHaveChanged: false);
         if (!_refs.TryResolveFresh(refId, out SemanticElement? el, out string? error) || el is null)
@@ -251,6 +312,9 @@ internal sealed class ActionActuator
 
         if (el.Uia3Handle is { } handle && _uia.TrySelectDropdownOption(handle, optionText))
             return new(true, $"Selected \"{optionText}\" in [{el.RefId}].");
+
+        if (BackgroundMode)
+            return new(false, $"Background mode: could not select \"{optionText}\" in [{el.RefId}] via UIA pattern (focus steal skipped).", StateMayHaveChanged: false);
 
         // Fallback: click dropdown, type option prefix, press Enter.
         await ClickAsync(refId, null, null, "left", false, true, cancellation).ConfigureAwait(false);
@@ -272,6 +336,7 @@ internal sealed class ActionActuator
     public async Task<ToolExecutionResult> DragAsync(string? fromRef, int? fromX, int? fromY, string? toRef, int? toX, int? toY,
         CancellationToken cancellation)
     {
+        if (TryBlockForPosture($"drag {fromRef ?? $"({fromX},{fromY})"} -> {toRef ?? $"({toX},{toY})"}", out var blocked)) return blocked;
         (int sx, int sy)? start = ResolvePoint(fromRef, fromX, fromY);
         (int ex, int ey)? end = ResolvePoint(toRef, toX, toY);
         if (start is null || end is null)
@@ -301,6 +366,7 @@ internal sealed class ActionActuator
     public async Task<ToolExecutionResult> ScrollAsync(string? refId, string direction, int amount, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
+        if (TryBlockForPosture($"scroll {refId ?? "window"} {direction} ({amount})", out var blocked)) return blocked;
         string dir = (direction ?? "down").ToLowerInvariant();
         int steps = Math.Clamp(amount, 1, 20);
 
@@ -308,8 +374,14 @@ internal sealed class ActionActuator
         {
             if (el.Uia3Handle is { } handle && _uia.TryScrollPattern(handle, dir, steps))
                 return new(true, $"Scrolled [{el.RefId}] {dir}.");
+            if (BackgroundMode)
+                return new(false, $"Background mode: [{el.RefId}] has no UIA ScrollPattern (cursor move skipped).", StateMayHaveChanged: false);
             if (!el.Bounds.IsEmpty)
                 await MoveCursorAsync(el.Bounds.CenterX, el.Bounds.CenterY, cancellation).ConfigureAwait(false);
+        }
+        else if (BackgroundMode)
+        {
+            return new(false, "Background mode: provide an element ref supporting UIA ScrollPattern.", StateMayHaveChanged: false);
         }
 
         int delta = steps * 120;
@@ -331,6 +403,7 @@ internal sealed class ActionActuator
 
     public async Task HardwareClickAsync(int x, int y, string button, bool doubleClick, CancellationToken cancellation, string? caption = null)
     {
+        if (TryBlockForPosture($"{(doubleClick ? "double-click" : $"{button}-click")} ({x},{y})", out _)) return;
         PushMouseGuard();
         try
         {
@@ -394,6 +467,7 @@ internal sealed class ActionActuator
     public async Task MoveCursorAsync(int targetX, int targetY, CancellationToken cancellation, bool forceSmooth = false, string? caption = null)
     {
         OnCursorMove?.Invoke(targetX, targetY, caption);
+        if (Posture != ExecutionPosture.Drive || BackgroundMode) return;
         GetCursorPos(out POINT cur);
         double dx = targetX - cur.X;
         double dy = targetY - cur.Y;
@@ -483,6 +557,7 @@ internal sealed class ActionActuator
     /// </summary>
     public async Task SmoothPointerDragAsync(int sx, int sy, int ex, int ey, CancellationToken cancellation, string? caption = null)
     {
+        if (TryBlockForPosture($"drag ({sx},{sy}) -> ({ex},{ey})", out _)) return;
         PushMouseGuard();
         _ = timeBeginPeriod(1);
         try
@@ -535,6 +610,7 @@ internal sealed class ActionActuator
 
     public async Task<ToolExecutionResult> DrawCanvasClockAsync(nint hwnd, double cxNorm, double cyNorm, double radiusNorm, DateTime time, CancellationToken cancellation)
     {
+        if (TryBlockForPosture($"draw clock ({cxNorm:0},{cyNorm:0})", out var blocked)) return blocked;
         ScreenRect client = ScreenCaptureEngine.GetCaptureFrameBounds(hwnd);
         if (client.IsEmpty) return new(false, "Target window has no visible client area.", StateMayHaveChanged: false);
         bool raised = FocusOwnerWindow(hwnd);
@@ -566,6 +642,7 @@ internal sealed class ActionActuator
     public async Task DrawStrokePointsAsync(IReadOnlyList<(int X, int Y)> pts, CancellationToken cancellation)
     {
         if (pts.Count < 2) return;
+        if (TryBlockForPosture($"draw stroke ({pts.Count} pts)", out _)) return;
         PushMouseGuard();
         try
         {
@@ -595,6 +672,12 @@ internal sealed class ActionActuator
 
     public bool SendHotkey(string combo)
     {
+        if (Posture != ExecutionPosture.Drive)
+        {
+            if (Posture == ExecutionPosture.DryRun)
+                OnDryRunPreview?.Invoke($"[DRY RUN] Would press hotkey: {combo}");
+            return Posture == ExecutionPosture.DryRun;
+        }
         if (string.IsNullOrWhiteSpace(combo)) return false;
         string[] parts = combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var vks = new List<(ushort Vk, bool Extended)>(parts.Length);
@@ -642,6 +725,12 @@ internal sealed class ActionActuator
 
     public async Task<bool> SendHotkeyAsync(string combo, CancellationToken cancellation = default)
     {
+        if (Posture != ExecutionPosture.Drive)
+        {
+            if (Posture == ExecutionPosture.DryRun)
+                OnDryRunPreview?.Invoke($"[DRY RUN] Would press hotkey: {combo}");
+            return Posture == ExecutionPosture.DryRun;
+        }
         if (string.IsNullOrWhiteSpace(combo)) return false;
         string[] parts = combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var vks = new List<(ushort Vk, bool Extended)>(parts.Length);
@@ -695,6 +784,12 @@ internal sealed class ActionActuator
     /// </summary>
     public void SendUnicodeText(string text, CancellationToken cancellation)
     {
+        if (Posture != ExecutionPosture.Drive)
+        {
+            if (Posture == ExecutionPosture.DryRun)
+                OnDryRunPreview?.Invoke($"[DRY RUN] Would type: \"{PrivacyRedactor.RedactSecrets(text)}\"");
+            return;
+        }
         if (string.IsNullOrEmpty(text)) return;
         int size = Marshal.SizeOf<INPUT>();
         long gapTicks = Stopwatch.Frequency / 1000; // 1 ms
@@ -739,6 +834,12 @@ internal sealed class ActionActuator
     /// </summary>
     public async Task PasteWithClipboardRestoreAsync(string text, CancellationToken cancellation)
     {
+        if (Posture != ExecutionPosture.Drive)
+        {
+            if (Posture == ExecutionPosture.DryRun)
+                OnDryRunPreview?.Invoke($"[DRY RUN] Would paste: \"{PrivacyRedactor.RedactSecrets(text)}\"");
+            return;
+        }
         if (string.IsNullOrEmpty(text)) return;
         WaitForModifiersReleased(150);
 
@@ -844,6 +945,7 @@ internal sealed class ActionActuator
                 },
             },
         };
+        Interlocked.Increment(ref _syntheticSendCount);
         SendInput(1, [input], Marshal.SizeOf<INPUT>());
     }
 
@@ -858,6 +960,7 @@ internal sealed class ActionActuator
                 mi = new MOUSEINPUT { dwFlags = flags, dwExtraInfo = InputInterruptHooks.SyntheticMarker },
             },
         };
+        Interlocked.Increment(ref _syntheticSendCount);
         SendInput(1, [input], Marshal.SizeOf<INPUT>());
     }
 
