@@ -405,6 +405,46 @@ internal sealed class MicroPlanExecutor : IActionExecutor
                 continue;
             }
 
+            // Safety clamp: never press Enter / auto-submit mid-form on non-search fields
+            if (action.PressEnter && action.Action == "interact" && action.Op is "fill" or "type" &&
+                ReflexRouter.IsFormGoal(goal, currentSnap.WindowTitle) &&
+                !(targetEl?.Name ?? "").Contains("search", StringComparison.OrdinalIgnoreCase) &&
+                !(targetEl?.Name ?? "").Contains("address", StringComparison.OrdinalIgnoreCase))
+            {
+                action = action with { PressEnter = false };
+            }
+
+            // Sanitize search wrappers & submit browser address bar with Enter
+            bool skipNextPageSearchClick = false;
+            if (action.Action == "interact" && action.Op is "fill" or "type" && !string.IsNullOrWhiteSpace(action.Text))
+            {
+                if (LoopRecovery.IsBrowserAddressOrSearchBar(targetEl, currentSnap))
+                {
+                    string cleaned = LoopRecovery.SanitizeSearchQuery(action.Text, targetEl, goal);
+                    if (!string.Equals(cleaned, action.Text, StringComparison.Ordinal))
+                        action = action with { Text = cleaned };
+                    if (LoopRecovery.IsBrowserAddressBar(targetEl, currentSnap) &&
+                        !goalLower.Contains("without pressing enter") &&
+                        !goalLower.Contains("don't press enter") &&
+                        !goalLower.Contains("do not submit") &&
+                        !goalLower.Contains("don't submit"))
+                    {
+                        action = action with { PressEnter = true };
+                        if (bi + 1 < batch.Length && LoopRecovery.IsGenericSearchButtonClick(batch[bi + 1], _refs))
+                            skipNextPageSearchClick = true;
+                    }
+                }
+            }
+
+            // Guard against batching multiple web(go) calls overwriting same tab
+            if (bi > 0 && action.Action == "web" && (action.Op is "go" or "navigate") &&
+                batch.Take(bi).Any(prev => prev.Action == "web" && (prev.Op is "go" or "navigate")))
+            {
+                batchObs.Add($"{bi + 1}. SKIPPED extra web(go) \"{TrimCaption(action.Target ?? "", 40)}\" — extract/read the current page first before navigating away.");
+                extraHint = "Navigate one site at a time: call web(op=\"extract\") before the next web(op=\"go\").";
+                break;
+            }
+
             // Tier-1 deterministic safety gate
             RiskAssessment risk = _safety.EvaluateTier1(action, currentSnap, targetEl, goal);
             if (risk.Tier == RiskTier.Blocked)
@@ -453,46 +493,6 @@ internal sealed class MicroPlanExecutor : IActionExecutor
                     if (decision == ApprovalDecision.AllowForAppThisTask && canScope)
                         ctx.ScopedApprovedApps?.Add(appScopeKey);
                 }
-            }
-
-            // Safety clamp: never press Enter / auto-submit mid-form on non-search fields
-            if (action.PressEnter && action.Action == "interact" && action.Op is "fill" or "type" &&
-                ReflexRouter.IsFormGoal(goal, currentSnap.WindowTitle) &&
-                !(targetEl?.Name ?? "").Contains("search", StringComparison.OrdinalIgnoreCase) &&
-                !(targetEl?.Name ?? "").Contains("address", StringComparison.OrdinalIgnoreCase))
-            {
-                action = action with { PressEnter = false };
-            }
-
-            // Sanitize search wrappers & submit browser address bar with Enter
-            bool skipNextPageSearchClick = false;
-            if (action.Action == "interact" && action.Op is "fill" or "type" && !string.IsNullOrWhiteSpace(action.Text))
-            {
-                if (LoopRecovery.IsBrowserAddressOrSearchBar(targetEl, currentSnap))
-                {
-                    string cleaned = LoopRecovery.SanitizeSearchQuery(action.Text, targetEl, goal);
-                    if (!string.Equals(cleaned, action.Text, StringComparison.Ordinal))
-                        action = action with { Text = cleaned };
-                    if (LoopRecovery.IsBrowserAddressBar(targetEl, currentSnap) &&
-                        !goalLower.Contains("without pressing enter") &&
-                        !goalLower.Contains("don't press enter") &&
-                        !goalLower.Contains("do not submit") &&
-                        !goalLower.Contains("don't submit"))
-                    {
-                        action = action with { PressEnter = true };
-                        if (bi + 1 < batch.Length && LoopRecovery.IsGenericSearchButtonClick(batch[bi + 1], _refs))
-                            skipNextPageSearchClick = true;
-                    }
-                }
-            }
-
-            // Guard against batching multiple web(go) calls overwriting same tab
-            if (bi > 0 && action.Action == "web" && (action.Op is "go" or "navigate") &&
-                batch.Take(bi).Any(prev => prev.Action == "web" && (prev.Op is "go" or "navigate")))
-            {
-                batchObs.Add($"{bi + 1}. SKIPPED extra web(go) \"{TrimCaption(action.Target ?? "", 40)}\" — extract/read the current page first before navigating away.");
-                extraHint = "Navigate one site at a time: call web(op=\"extract\") before the next web(op=\"go\").";
-                break;
             }
 
             ctx.OnStatus(new(HudState.Acting, FriendlyCaption(action, targetEl), null, currentSnap.WindowTitle, ctx.Badge,

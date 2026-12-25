@@ -194,7 +194,7 @@ internal sealed class ActionActuator
                     await Task.Delay(25, cancellation).ConfigureAwait(false);
                     FocusOwnerWindow(el.Hwnd);
                     _uia.TryFocus(handle);
-                    SendHotkey("enter");
+                    await SendHotkeyAsync("enter", cancellation).ConfigureAwait(false);
                 }
                 return new(true, $"Filled [{el.RefId}] ({text.Length} chars{(pressEnter ? " + Enter" : "")}).");
             }
@@ -494,12 +494,14 @@ internal sealed class ActionActuator
     {
         PushMouseGuard();
         _ = timeBeginPeriod(1);
+        bool dragging = false;
         try
         {
             await MoveCursorAsync(sx, sy, cancellation, forceSmooth: false, caption: caption ?? "Picking up…").ConfigureAwait(false);
             await Task.Delay(30, cancellation).ConfigureAwait(false);
             OnCursorPressed?.Invoke(true);
             SendMouseButton(MOUSEEVENTF_LEFTDOWN);
+            dragging = true;
             await Task.Delay(48, cancellation).ConfigureAwait(false);
 
             double dx = ex - sx;
@@ -522,13 +524,14 @@ internal sealed class ActionActuator
             SendMouseMove(ex, ey);
             await Task.Delay(48, cancellation).ConfigureAwait(false);
             SendMouseButton(MOUSEEVENTF_LEFTUP);
+            dragging = false;
             OnCursorPressed?.Invoke(false);
             OnClickRipple?.Invoke(ex, ey);
             await Task.Delay(28, cancellation).ConfigureAwait(false);
         }
         finally
         {
-            SendMouseButton(MOUSEEVENTF_LEFTUP);
+            if (dragging) SendMouseButton(MOUSEEVENTF_LEFTUP);
             OnCursorPressed?.Invoke(false);
             _ = timeEndPeriod(1);
             PopMouseGuard();
@@ -706,8 +709,8 @@ internal sealed class ActionActuator
         {
             try
             {
-                var original = Clipboard.GetDataObject();
                 uint before = GetClipboardSequenceNumber();
+                var original = Clipboard.GetDataObject();
                 var copy = new DataObject();
                 string[] formats = original?.GetFormats(false) ?? [];
                 foreach (string format in formats)

@@ -17,6 +17,7 @@ internal enum HudState
     Speaking,
     Guiding,
     WaitingForReply,
+    PausedByUser,
     PausedApproval,
     Interrupted,
     Done,

@@ -646,7 +646,7 @@ internal static partial class InstantCommandEngine
             return (false, null, null);
 
         // Let the planned path resolve the target and present any required approval.
-        if (spec.Kind == "click_element" ||
+        if (spec.Kind == "click_element" || spec.PressEnter ||
             spec.Keys?.ToLowerInvariant().Split('+').Any(key => key.Trim() is "enter" or "return" or "del" or "delete") == true ||
             PrivacyRedactor.IsBankingOrCredentialContext(UiaGroundingEngine.GetWindowTitle(activeHwnd), proc))
             return (false, null, null);

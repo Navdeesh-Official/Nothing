@@ -234,6 +234,16 @@ internal sealed class ScreenCaptureEngine : IDisposable
         try
         {
             using Bitmap full = frame.ToBitmap();
+            using (Graphics mask = Graphics.FromImage(full))
+            {
+                foreach (var element in elements.Where(e => e.IsPassword || e.IsRedacted))
+                {
+                    var bounds = element.Bounds;
+                    if (bounds.IsEmpty) return null;
+                    mask.FillRectangle(Brushes.Black, bounds.X - frame.ScreenBounds.X - 2,
+                        bounds.Y - frame.ScreenBounds.Y - 2, bounds.Width + 4, bounds.Height + 4);
+                }
+            }
             double scale = Math.Min(1.0, (double)maxDimension / Math.Max(full.Width, full.Height));
             int outW = Math.Max(1, (int)Math.Round(full.Width * scale));
             int outH = Math.Max(1, (int)Math.Round(full.Height * scale));

@@ -142,12 +142,19 @@ Extract anywhere on Windows 10/11 (x64) and run **`Nothing.exe`**. No model weig
 git clone https://github.com/Navdeesh-Official/Nothing.git
 cd Nothing
 
-# Run the regression suite (86 tests)
+# Run the regression suite
 dotnet run --project tests/Nothing.ComputerUse.Tests/Nothing.ComputerUse.Tests.csproj -c Release
+
+# Include live WPF and local Edge fixtures on an unlocked Windows desktop
+dotnet run --project tests/Nothing.ComputerUse.Tests -c Release -- --desktop --browser --scorecard scorecard.md
 
 # Publish self-contained Windows x64 desktop build
 dotnet publish src/Nothing/Nothing.csproj -c Release -r win-x64 --self-contained true -o out/win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
+
+In Computer Use settings, enable **Guide only** for highlighted steps that you carry out yourself. During an autonomous task, use Pause or double-tap Esc to interrupt input. Resume asks the agent to inspect the current screen and replan. Stop discards the pending resume request.
+
+New profiles start with Full Access off. High-impact actions such as sending a message or deleting a file require individual confirmation. Windows must accept display affinity for external capture exclusion. See the [benchmark results and hardware guidance](docs/ARCHITECTURE.md#computer-use-execution) and [privacy notes](docs/PRIVACY_AND_SAFETY.md).
 
 ### Option C — Full Desktop Install (with Engines & Start Menu Shortcut)
 

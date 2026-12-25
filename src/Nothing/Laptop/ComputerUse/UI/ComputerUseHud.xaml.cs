@@ -74,6 +74,8 @@ public partial class ComputerUseHud : Window
     internal event Action<string>? SubmitRequested;
     internal event Action<string>? SteerRequested;
     internal event Action? StopRequested;
+    internal event Action? PauseRequested;
+    internal event Action? ResumeRequested;
     internal event Action? MicToggleRequested;
     internal event Action? LiveCallToggleRequested;
     internal event Action? LiveCallMuteRequested;
@@ -232,6 +234,7 @@ public partial class ComputerUseHud : Window
                 ResultCard.Visibility = Visibility.Collapsed;
                 RunButton.Visibility = Visibility.Collapsed;
                 OptionsButton.Visibility = Visibility.Collapsed;
+                PauseResumeButton.Visibility = Visibility.Collapsed;
                 StopButton.Visibility = Visibility.Collapsed;
                 MicButton.Visibility = Visibility.Collapsed;
                 CallButton.Visibility = Visibility.Collapsed;
@@ -387,7 +390,16 @@ public partial class ComputerUseHud : Window
                 SkydiveOrbDock.ToolTip = tip;
             }
 
-            bool running = update.State is HudState.Listening or HudState.Thinking or HudState.Acting or HudState.Guiding or HudState.WaitingForReply or HudState.PausedApproval;
+            bool paused = update.State == HudState.PausedByUser;
+            bool planning = update.State is HudState.Thinking or HudState.Acting;
+            GroundingPill.Visibility = planning && !string.IsNullOrWhiteSpace(update.GroundingBadge)
+                ? Visibility.Visible : Visibility.Collapsed;
+            LatencyPill.Visibility = planning && update.LastStepMs is > 0 ? Visibility.Visible : Visibility.Collapsed;
+            PauseResumeButton.Visibility = paused || planning ? Visibility.Visible : Visibility.Collapsed;
+            PauseResumeButton.Content = paused ? "" : "";
+            PauseResumeButton.ToolTip = paused ? "Resume from the current screen" : "Pause";
+            System.Windows.Automation.AutomationProperties.SetName(PauseResumeButton, paused ? "Resume" : "Pause");
+            bool running = update.State is HudState.PausedByUser or HudState.Listening or HudState.Thinking or HudState.Acting or HudState.Guiding or HudState.WaitingForReply or HudState.PausedApproval;
             bool listening = update.State == HudState.Listening;
             bool waitingReply = update.State == HudState.WaitingForReply;
             bool guiding = update.State == HudState.Guiding;
@@ -396,8 +408,6 @@ public partial class ComputerUseHud : Window
             {
                 ShowSkydiveOrb(active: running);
                 WaveformPanel.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
-                GroundingPill.Visibility = Visibility.Collapsed;
-                LatencyPill.Visibility = Visibility.Collapsed;
                 SteerStrip.Visibility = update.State is HudState.Guiding or HudState.WaitingForReply or HudState.Thinking
                     ? Visibility.Visible : Visibility.Collapsed;
                 SteerPlaceholder.Text = waitingReply
@@ -586,7 +596,7 @@ public partial class ComputerUseHud : Window
 
     private bool IsAnyModeActive() =>
         _isLiveCall || _lastState is HudState.Listening or HudState.Thinking or HudState.Acting or
-            HudState.Speaking or HudState.Guiding or HudState.WaitingForReply or HudState.PausedApproval;
+            HudState.Speaking or HudState.Guiding or HudState.WaitingForReply or HudState.PausedApproval or HudState.PausedByUser;
 
     private void ShowSkydiveOrb(bool active)
     {
@@ -602,7 +612,6 @@ public partial class ComputerUseHud : Window
         SkydivePill.Visibility = active && showPill ? Visibility.Visible : Visibility.Collapsed;
         CapsuleBorder.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
         CommandCenter.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
-        LiveCenter.Visibility = Visibility.Collapsed;
         if (active && !showPill)
         {
             ApplyOrbTheme(LiveCallPhase.Idle, muted: false, level: 0);
@@ -910,6 +919,12 @@ public partial class ComputerUseHud : Window
     private void CapsuleContextMenu(object sender, MouseButtonEventArgs e) => OpenOptionsMenu(CapsuleBorder);
     private void OptionsMenuClick(object sender, RoutedEventArgs e) => OpenOptionsMenu(OptionsButton);
     private void RunClick(object sender, RoutedEventArgs e) => SubmitCurrent();
+    private void PauseResumeClick(object sender, RoutedEventArgs e)
+    {
+        if (_lastState == HudState.PausedByUser) ResumeRequested?.Invoke();
+        else PauseRequested?.Invoke();
+    }
+
     private void StopClick(object sender, RoutedEventArgs e) => StopRequested?.Invoke();
     private void MicClick(object sender, RoutedEventArgs e) => MicToggleRequested?.Invoke();
     private void CallClick(object sender, RoutedEventArgs e) => LiveCallToggleRequested?.Invoke();

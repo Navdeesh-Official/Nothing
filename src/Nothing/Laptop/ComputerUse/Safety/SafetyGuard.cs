@@ -22,6 +22,10 @@ internal sealed partial class SafetyGuard : ISafetyPolicy
     /// </summary>
     public RiskAssessment EvaluateTier1(ComputerUseAction action, SemanticSnapshot? snapshot, SemanticElement? targetElement, string userGoal)
     {
+        if (targetElement is { IsPassword: true } or { IsRedacted: true } &&
+            action.Action is "type" or "keys" or "interact" or "find_act" or "web")
+            return new(RiskTier.ConfirmRequired, "password_field",
+                "Interaction with a sensitive field.", $"{action.Action} [{targetElement.RefId}] {PrivacyRedactor.Mask}", true);
         RiskAssessment risk = Classify(action, snapshot, targetElement, userGoal);
         return risk with
         {
@@ -47,9 +51,8 @@ internal sealed partial class SafetyGuard : ISafetyPolicy
         // 1. OS / PowerShell / Filesystem fast-path checks
         if (action.Action is "run_os_tool" or "os")
         {
-            string tool = (action.OsTool ?? action.Op ?? "").ToLowerInvariant();
-            string arg = action.Arg ?? action.Target ?? "";
-            string arg2 = action.Arg2 ?? action.Text ?? "";
+            string tool = (action.Op ?? action.OsTool ?? "shell").ToLowerInvariant();
+            string arg = action.Target ?? action.Arg ?? "";
             if (tool is "list_windows" or "windows" or "list_dir" or "ls" or "find_files" or "wait" or "read_file" or "read" or "extract_document" or "get_clipboard")
                 return RiskAssessment.Safe(preview);
 
@@ -84,6 +87,8 @@ internal sealed partial class SafetyGuard : ISafetyPolicy
                 return RiskAssessment.Safe($"Write {Path.GetFileName(full)}");
             }
 
+            if (tool == "close_window" && !userGoal.Contains("close", StringComparison.OrdinalIgnoreCase))
+                return new(RiskTier.ConfirmRequired, "close_window", "Closing a window can discard edits.", arg);
             if (tool is "delete" or "delete_file" or "remove" or "remove_directory")
                 return new(RiskTier.ConfirmRequired, "permanent_delete", "Delete a file or directory.", arg, true);
 
@@ -92,6 +97,9 @@ internal sealed partial class SafetyGuard : ISafetyPolicy
 
             return RiskAssessment.Safe(preview);
         }
+
+        if (action.Action is "app" or "os" && action.Op == "close" && !userGoal.Contains("close", StringComparison.OrdinalIgnoreCase))
+            return new(RiskTier.ConfirmRequired, "close_window", "Closing a window can discard edits.", preview);
 
         // 2. Password manager / banking / credential context check
         bool sensitiveContext = PrivacyRedactor.IsBankingOrCredentialContext(winTitle, procName, url);
@@ -118,7 +126,7 @@ internal sealed partial class SafetyGuard : ISafetyPolicy
         }
 
         // 4. Target element semantic risk checks (click / interact / find_act / web / browser_act)
-        if (action.Action is "click" or "interact" or "find_act" or "browser_act" or "web")
+        if (action.Action is "click" or "click_at" or "interact" or "find_act" or "browser_act" or "web")
         {
             string webOp = (action.BrowserOp ?? action.Op ?? "").ToLowerInvariant();
             if (action.Action is "browser_act" or "web" && webOp is "extract_text" or "extract" or "forms" or "scroll" or "back" or "forward" or "new_tab" or "close_tab" or "reload" or "switch_tab" or "wait_for_selector" or "navigate" or "go")

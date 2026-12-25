@@ -173,6 +173,17 @@
                                    Foreground="#F6F6F6" VerticalAlignment="Center" MaxWidth="205"
                                    TextTrimming="CharacterEllipsis" />
 
+                        <StackPanel x:Name="LiveCenter" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="GroundingPill" Visibility="Collapsed" Margin="6,0,0,0">
+                                <TextBlock x:Name="GroundingText" FontSize="10" Foreground="#D8D8D8" />
+                            </Border>
+                            <Border x:Name="LatencyPill" Visibility="Collapsed" Margin="5,0,0,0">
+                                <TextBlock x:Name="LatencyText" FontSize="10" Foreground="#BBBBBB" />
+                            </Border>
+                        </StackPanel>
+                        <Button x:Name="PauseResumeButton" Style="{StaticResource OrbIconButton}" Visibility="Collapsed"
+                                Click="PauseResumeClick" Margin="5,0,0,0" />
+
                         <TextBlock x:Name="CallTimerText" Text="0:00" FontSize="9.5"
                                    Foreground="#939393" FontFamily="{StaticResource MonoFont}"
                                    VerticalAlignment="Center" Margin="7,0,0,0" Visibility="Collapsed" />
@@ -274,12 +285,6 @@
                                 Margin="2,0,0,0" ToolTip="Clear prompt" Click="ClearInputClick"
                                 AutomationProperties.Name="Clear prompt" />
                     </Grid>
-
-                    <!-- Hidden dev telemetry containers preserved for tooltip/test compatibility -->
-                    <DockPanel x:Name="LiveCenter" Grid.Column="1" Visibility="Collapsed">
-                        <Border x:Name="LatencyPill" Visibility="Collapsed"><TextBlock x:Name="LatencyText" Text="" /></Border>
-                        <Border x:Name="GroundingPill" Visibility="Collapsed"><TextBlock x:Name="GroundingText" Text="UIA3" /></Border>
-                    </DockPanel>
 
                     <!-- Right Controls -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">

@@ -52,6 +52,7 @@ internal sealed class ComputerUseController : IDisposable
     private TaskCompletionSource<string?>? _waitingReplyTcs;
     private TaskCompletionSource<bool>? _inlineConfirmTcs;
     private long _activeRunSeq;
+    private string? _resumePrompt;
     private long _cuTaskRunId;
     private volatile bool _isTaskRunning;
     private AgentRunResult? _lastRun;
@@ -335,6 +336,12 @@ internal sealed class ComputerUseController : IDisposable
             // routes right into the unified loop so the model can answer, label, guide, or act seamlessly!
             _ = HandleSubmitAsync(text);
         };
+        _hud.PauseRequested += () => _hooks.TriggerManualInterrupt(InterruptReason.ManualClick, "Paused from HUD.");
+        _hud.ResumeRequested += () =>
+        {
+            string? resume = Interlocked.Exchange(ref _resumePrompt, null);
+            if (resume is not null) _ = HandleSubmitAsync(resume);
+        };
         _hud.StopRequested += () => StopActive(InterruptReason.StopButton, "Stopped from HUD.");
         _hud.MicToggleRequested += () => _ = ToggleVoiceInSessionAsync();
         _hud.LiveCallToggleRequested += ToggleLiveCall;
@@ -402,7 +409,7 @@ internal sealed class ComputerUseController : IDisposable
             _labels.ClearTransient();
             ActionActuator.ReleaseAllModifiers();
             LogInterrupt($"HOOK:{evt.Reason}", evt.Detail, evt.LatencyMs);
-            if (_hud.IsVisible)
+            if (_hud.IsVisible && Volatile.Read(ref _resumePrompt) is null)
                 PublishStatus(new(HudState.Interrupted, $"Stopped ({evt.LatencyMs} ms)", evt.Detail));
         };
     }
@@ -979,7 +986,7 @@ internal sealed class ComputerUseController : IDisposable
     public async Task HandleSubmitAsync(string prompt)
     {
         if (string.IsNullOrWhiteSpace(prompt)) return;
-        // English-only gate: silently ignore Hindi, non-Latin scripts, and gibberish with zero reply or LLM call!
+        Interlocked.Exchange(ref _resumePrompt, null);
         if (_waitingReplyTcs is null && SpeechTextFormatter.ShouldIgnoreNonEnglishOrGibberish(prompt))
             return;
         if (_waitingReplyTcs is { } replyTcs)
@@ -1148,6 +1155,19 @@ internal sealed class ComputerUseController : IDisposable
             if (Volatile.Read(ref _activeRunSeq) == runSeq)
                 _isTaskRunning = false;
             SystemCursorManager.Unpin("task");
+            lock (_ctsLock)
+            {
+                if (ReferenceEquals(_activeCts, cts) && cts.IsCancellationRequested &&
+                    _hooks.LastInterrupt?.Reason is InterruptReason.MouseTakeover or InterruptReason.ManualClick or InterruptReason.DoubleEscape)
+                {
+                    string progress = string.Join(" | ", _agent.LastTrace.TakeLast(5)
+                        .Select(step => PrivacyRedactor.RedactForLog(step.Observation)));
+                    _resumePrompt = $"Resume from the current desktop. Inspect first. Ask if the last effect is uncertain. " +
+                        $"Never repeat a completed action. Goal: {prompt}. Recent observations: {progress}";
+                    _isTaskRunning = false;
+                    PublishStatus(new(HudState.PausedByUser, "Paused by you"));
+                }
+            }
             EndActiveRun(cts);
         }
 
@@ -1388,6 +1408,7 @@ internal sealed class ComputerUseController : IDisposable
 
     public void CancelPending()
     {
+        Interlocked.Exchange(ref _resumePrompt, null);
         Interlocked.Increment(ref _activeRunSeq);
         _isTaskRunning = false;
         _realtime.Stop(dismissScoreboard: false);

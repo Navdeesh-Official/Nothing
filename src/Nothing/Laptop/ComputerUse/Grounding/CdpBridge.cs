@@ -51,7 +51,7 @@ internal sealed class CdpBridge : IAsyncDisposable
         return batches.SelectMany(b => b).ToArray();
     }
 
-    private static async Task<CdpTarget[]> ProbePortAsync(int port, CancellationToken cancellation)
+    internal static async Task<CdpTarget[]> ProbePortAsync(int port, CancellationToken cancellation)
     {
         try
         {
@@ -253,18 +253,21 @@ internal sealed class CdpBridge : IAsyncDisposable
               const q = {{qLit}};
               const v = {{vLit}};
               const inputs = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]),textarea,[contenteditable=true]')];
-              const el = !q ? document.activeElement
-                : inputs.find(e => [e.placeholder, e.getAttribute('aria-label'), e.name, e.id].some(s => (s||'').toLowerCase().includes(q)))
-                || inputs[0];
-              if (!el) return false;
+              const matches = inputs.filter(e => q
+                ? [e.placeholder, e.getAttribute('aria-label'), e.name, e.id].some(s => (s||'').toLowerCase().includes(q))
+                : e === document.activeElement);
+              if (matches.length !== 1) return false;
+              const el = matches[0];
+              if (el.type === 'password' || el.readOnly || el.matches(':disabled') || !el.checkVisibility()) return false;
               el.scrollIntoView({block:'center'});
               el.focus();
+              if (document.activeElement !== el) return false;
               const next = {{(clearFirst ? "v" : "(el.value || el.innerText || '') + v")}};
               const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
               if (setter) setter.call(el, next); else if ('value' in el) el.value = next; else el.innerText = next;
               el.dispatchEvent(new Event('input', {bubbles:true}));
               el.dispatchEvent(new Event('change', {bubbles:true}));
-              return true;
+              return el.isConnected && document.activeElement === el && (el.value ?? el.innerText) === next;
             })()
             """;
         using JsonDocument? res = await SendCommandAsync("Runtime.evaluate", new { expression = js, returnByValue = true }, cancellation).ConfigureAwait(false);
@@ -273,11 +276,32 @@ internal sealed class CdpBridge : IAsyncDisposable
         if (!ok) return new(false, $"Could not find web input matching \"{targetHint}\".");
         if (submit)
         {
-            await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
-            await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
+            if (!await PressEnterAsync(cancellation).ConfigureAwait(false))
+                return new(false, "Enter was not confirmed.");
         }
         string valStr = value ?? "";
         return new(true, $"Filled web input \"{targetHint}\" ({valStr.Length} chars{(submit ? " + Enter" : "")}).");
+    }
+
+    private async Task<bool> PressEnterAsync(CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        bool pressed;
+        bool released;
+        try
+        {
+            using var down = await SendCommandAsync("Input.dispatchKeyEvent",
+                new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
+            pressed = down is not null;
+        }
+        finally
+        {
+            using var timeout = new CancellationTokenSource(1000);
+            using var up = await SendCommandAsync("Input.dispatchKeyEvent",
+                new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, timeout.Token).ConfigureAwait(false);
+            released = up is not null;
+        }
+        return pressed && released;
     }
 
     public async Task<ToolExecutionResult> NavigateAsync(string url, CancellationToken cancellation = default)
@@ -409,9 +433,8 @@ internal sealed class CdpBridge : IAsyncDisposable
                 return new(false, "Web interaction failed verification. Refresh the page map.");
             if (enter)
             {
-                using var down = await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
-                using var up = await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, CancellationToken.None).ConfigureAwait(false);
-                if (down is null || up is null) return new(false, "Enter was not confirmed.");
+                if (!await PressEnterAsync(cancellation).ConfigureAwait(false))
+                    return new(false, "Enter was not confirmed.");
             }
             return new(true, $"Applied web action to [{element.RefId}].");
         }

@@ -349,6 +349,7 @@ internal sealed class InputInterruptHooks : IDisposable
         _guardMouse = false;
         _guardEscape = false;
         CancellationTokenSource? cts = Interlocked.Exchange(ref _activeRunCts, null);
+        _lastInterrupt = new InterruptEvent(reason, 0, detail, guardSeq);
         try { _ = cts?.CancelAsync(); } catch (ObjectDisposedException) { }
         try { ActionActuator.ReleaseAllModifiers(); } catch { }
         long elapsedMs = (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;

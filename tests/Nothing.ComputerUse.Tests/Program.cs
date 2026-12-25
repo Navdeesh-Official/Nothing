@@ -12,12 +12,16 @@ using WpfTextBox = System.Windows.Controls.TextBox;
 
 int passed = 0;
 int failed = 0;
+var measurements = new List<(string Name, bool Success, double Ms)>();
 
 void Run(string name, Action test)
 {
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    bool success = false;
     try
     {
         test();
+        success = true;
         passed++;
         Console.WriteLine($"[PASS] {name}");
     }
@@ -26,13 +30,17 @@ void Run(string name, Action test)
         failed++;
         Console.WriteLine($"[FAIL] {name}: {ex.Message}");
     }
+    finally { measurements.Add((name, success, timer.Elapsed.TotalMilliseconds)); }
 }
 
 async Task RunAsync(string name, Func<Task> test)
 {
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    bool success = false;
     try
     {
         await test();
+        success = true;
         passed++;
         Console.WriteLine($"[PASS] {name}");
     }
@@ -41,6 +49,7 @@ async Task RunAsync(string name, Func<Task> test)
         failed++;
         Console.WriteLine($"[FAIL] {name}: {ex.Message}");
     }
+    finally { measurements.Add((name, success, timer.Elapsed.TotalMilliseconds)); }
 }
 
 void Assert(bool cond, string msg)
@@ -1821,10 +1830,19 @@ Run("Hud.CleanMinimalCapsule", () =>
             var capsule = (Border)hud.FindName("CapsuleBorder")!;
             hud.UpdateStatus(new HudStatusUpdate(HudState.Acting, "Clicking button", "Chrome", "Chrome", "VIS+T2+UIA3", 2, null, 412));
             hud.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
-            Assert(groundingPill.Visibility == Visibility.Collapsed && latencyPill.Visibility == Visibility.Collapsed,
-                "Dev pills must stay hidden from the live strip");
+            Assert(groundingPill.Visibility == Visibility.Visible && latencyPill.Visibility == Visibility.Visible,
+                "Active task must display tier and latency");
             Assert(capsule.ToolTip?.ToString()?.Contains("VIS+T2+UIA3") == true,
                 "Badge telemetry should remain accessible in capsule tooltip");
+            hud.UpdateStatus(new HudStatusUpdate(HudState.PausedByUser, "Paused by you"));
+            hud.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+            var resume = (System.Windows.Controls.Button)hud.FindName("PauseResumeButton")!;
+            Assert(resume.Visibility == Visibility.Visible &&
+                ((Border)hud.FindName("SkydivePill")!).Visibility == Visibility.Visible, "Pause must expose Resume");
+            bool resumed = false;
+            hud.ResumeRequested += () => resumed = true;
+            resume.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(resumed, "Resume must reach the controller");
             hud.Close();
         }
         catch (Exception ex) { err = ex.ToString(); }
@@ -4053,6 +4071,70 @@ Run("Ui.ThemeTemplatesEditableComboExpanderMenuItem", () =>
     sta.Start();
     Assert(sta.Join(10000) && err is null, err ?? "UI template STA test timed out");
 });
+
+Run("Upgrade.CompoundForm", () =>
+{
+    var actions = ComputerUseSchema.ParseActionBatch("""{"steps":[{"tool":"batch_fill_form","fields":[{"id":"1","text":"A"},{"id":"2","text":"B"}]}]}""");
+    Assert(actions.Length == 2 && actions.All(a => a.Op == "fill" && !a.PressEnter && a.ClearFirst), "Form must expand without submission");
+    Assert(actions[1].Ref == "2" && actions[1].Text == "B", "Preserve field order");
+});
+Run("Upgrade.InvalidForm", () =>
+{
+    foreach (var fields in new[] { "[]", "[null]", """[{"id":"1","text":"A"},{"id":"1","text":"B"}]""" })
+        Assert(ComputerUseSchema.ParseActionBatch("{\"steps\":[{\"tool\":\"batch_fill_form\",\"fields\":" + fields + "}]}").Length == 0, "Reject invalid form");
+});
+Run("Upgrade.ScrollLimit", () =>
+    Assert(ComputerUseSchema.ParseAction("""{"tool":"scroll_until","query":"Footer","amount":999}""")?.Amount == 10, "Bound scrolling"));
+Run("Upgrade.AmbiguousTabs", () =>
+{
+    var page = new CdpTarget("a", "Example", "", "page", "", 0, "Chrome");
+    Assert(CdpBridge.MatchPage([page, page with { Id = "b" }], "Example - Chrome") is null, "Reject duplicate title");
+    Assert(CdpBridge.MatchPage([page], "Unrelated") is null, "Reject different page");
+    Assert(CdpBridge.MatchPage([page], "Example - Chrome") == page, "Match active title");
+});
+Run("Upgrade.ApprovalScope", () =>
+{
+    var guard = new SafetyGuard(Path.GetTempPath());
+    foreach (var action in new ComputerUseAction[] {
+        new("keys", Keys: "shift+delete"), new("interact", Op: "click", Query: "Send email"),
+        new("os", Op: "shell", Target: "Get-Date"), new("interact", Query: "Pay now") })
+    {
+        var risk = guard.EvaluateTier1(action, null, null, "");
+        Assert(risk.NeedsApproval(true) && risk.NeedsApproval(false), $"Approval missing for {action.Action}");
+    }
+});
+Run("Upgrade.WorkspaceBoundary", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "bench");
+    var guard = new SafetyGuard(root);
+    var risk = guard.EvaluateTier1(new("os", Op: "write", Arg: root + "-other\example.txt"), null, null, "");
+    Assert(risk.NeedsApproval(true), "Sibling prefix escaped workspace");
+});
+Run("Upgrade.SecretRoutine", () =>
+    Assert(!RoutineStore.CanReplay(new("interact", Text: "password=FixtureOnly42"), null), "Do not persist secret assignments"));
+
+Run("Upgrade.FileWorkflow", () =>
+{
+    var sandbox = Directory.CreateTempSubdirectory();
+    try
+    {
+        var os = new OsFastPath(sandbox.FullName);
+        Assert(os.WriteFile("note.txt", "café").Succeeded, "Write failed");
+        Assert(os.ListDir(null).ExtractedData?.Contains("note.txt") == true, "File absent");
+        Assert(os.ReadFile("note.txt").ExtractedData == "café", "Unicode readback failed");
+        var guard = new SafetyGuard(sandbox.FullName);
+        var risk = guard.EvaluateTier1(new("keys", Keys: "shift+delete"), null, null, "");
+        Assert(risk.NeedsApproval(true) && File.Exists(Path.Combine(sandbox.FullName, "note.txt")), "Delete must require approval");
+    }
+    finally { sandbox.Delete(true); }
+});
+if (args.Contains("--desktop"))
+    Run("Upgrade.DesktopSetup", () => DesktopBenchmarks.Run(Run));
+if (args.Contains("--browser"))
+    await RunAsync("Upgrade.BrowserSetup", () => BrowserBenchmarks.RunAsync(RunAsync));
+int reportIndex = Array.IndexOf(args, "--scorecard");
+if (reportIndex >= 0)
+    DesktopBenchmarks.WriteReport(args[reportIndex + 1], measurements);
 
 Console.WriteLine($"\nTOTAL: {passed} passed, {failed} failed.");
 Environment.Exit(failed == 0 ? 0 : 1);

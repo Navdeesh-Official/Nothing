@@ -428,7 +428,7 @@ internal sealed class ComputerUseAgent
         if (vocaelaGrounder is not null && !NeedsUnifiedPlanner(goalLower) &&
             (VocaelaAdapter.IsDirectLowLevelCommand(goal) || VocaelaAdapter.IsVocaelaModel(model)))
         {
-            return await RunVocaelaDirectAsync(vocaelaGrounder, cpuOnly, activeHwnd, goal, onStatus, cancellation)
+            return await RunVocaelaDirectAsync(vocaelaGrounder, cpuOnly, activeHwnd, goal, onStatus, requestApproval, cancellation)
                 .ConfigureAwait(false);
         }
 
@@ -1932,8 +1932,9 @@ internal sealed class ComputerUseAgent
                 "switch_tab" => "ctrl+tab",
                 _ => "f5",
             };
-            _actuator.SendHotkey(combo);
-            await Task.Delay(180, cancellation).ConfigureAwait(false);
+            if (!await _actuator.SendHotkeyAsync(combo, cancellation).ConfigureAwait(false))
+                return new(false, "Browser shortcut failed.");
+            await _uia.WaitForSettleAsync(30, 55, 350, cancellation).ConfigureAwait(false);
             return new(true, $"Browser action: {op} ({combo}).");
         }
 
@@ -2750,8 +2751,13 @@ internal sealed class ComputerUseAgent
         SmartHarness.ResolveElementSmart(_refs, _uia, action.Ref, action.Query, action.Zone, action.Op);
 
     private async Task<AgentRunResult> RunVocaelaDirectAsync(ModelSlot vocaelaModel, bool cpuOnly, nint hwnd,
-        string goal, Action<HudStatusUpdate> onStatus, CancellationToken cancellation)
+        string goal, Action<HudStatusUpdate> onStatus,
+        Func<ApprovalRequest, CancellationToken, Task<bool>> requestApproval, CancellationToken cancellation)
     {
+        var snapshot = _uia.CaptureSnapshot(hwnd);
+        if (snapshot.Elements.Any(e => e.IsPassword || e.IsRedacted) ||
+            PrivacyRedactor.IsSensitiveWindow(snapshot.WindowTitle, snapshot.ProcessName))
+            return new(false, "Complete the sensitive step manually.", [], Goal: goal);
         string title = hwnd != 0 ? UiaGroundingEngine.GetWindowTitle(hwnd) : "";
         string proc = hwnd != 0 ? UiaGroundingEngine.GetProcessName(hwnd) : "";
         onStatus(new(HudState.Thinking, "Grounding with Vocaela-500M…", title, title, "VOC"));
@@ -2761,7 +2767,7 @@ internal sealed class ComputerUseAgent
             return new(false, "Could not capture the target window for Vocaela-500M.", [], TargetProcess: proc, Goal: goal);
 
         string raw = await _engine.CompleteVocaelaActionAsync(
-            vocaelaModel, VocaelaAdapter.SystemPrompt, goal, png, cpuOnly, cancellation).ConfigureAwait(false);
+            vocaelaModel, VocaelaAdapter.SystemPrompt, PrivacyRedactor.RedactSecrets(goal), png, cpuOnly, cancellation).ConfigureAwait(false);
         ComputerUseAction[] actions = VocaelaAdapter.ParseActions(raw, cropRect);
         if (actions.Length == 0)
             return new(false, $"Vocaela-500M could not locate \"{goal}\".", [], TargetProcess: proc, Goal: goal);
@@ -2772,8 +2778,18 @@ internal sealed class ComputerUseAgent
         {
             if (act.Action == "done") { lastMsg = act.Summary ?? lastMsg; break; }
             if (act.Action == "ask") return new(false, act.Reason ?? "Need clarification.", _lastTrace.ToArray(), TargetProcess: proc, Goal: goal);
-            onStatus(new(HudState.Acting, MicroPlanExecutor.FriendlyCaption(act, null), null, title, "VOC"));
-            ToolExecutionResult exec = await ExecuteActionAsync(act, null, true, null, cancellation).ConfigureAwait(false);
+            var target = snapshot.Elements.FirstOrDefault(e => act.X is int x && act.Y is int y &&
+                e.IsInteractive && e.Bounds.Contains(x, y));
+            var risk = _safety.EvaluateTier1(act, snapshot, target, goal);
+            if (risk.Tier == RiskTier.Blocked)
+                return new(false, risk.Reason, _lastTrace.ToArray(), Goal: goal);
+            if (risk.NeedsApproval(false) &&
+                !await requestApproval(new("Approve visual action?", risk.Category, risk.Reason,
+                    risk.Preview, false, CanScopeApprove: false), cancellation).ConfigureAwait(false))
+                return new(false, "Visual action denied.", _lastTrace.ToArray(), Goal: goal);
+            cancellation.ThrowIfCancellationRequested();
+            onStatus(new(HudState.Acting, MicroPlanExecutor.FriendlyCaption(act, target), null, title, "VOC"));
+            ToolExecutionResult exec = await ExecuteActionAsync(act, snapshot, true, null, cancellation).ConfigureAwait(false);
             lastMsg = exec.Message;
             _lastTrace.Add(new(step++, act, exec.Succeeded, exec.Message, exec.StateMayHaveChanged, DateTimeOffset.UtcNow));
             if (!exec.Succeeded) return new(false, exec.Message, _lastTrace.ToArray(), TargetProcess: proc, Goal: goal);
