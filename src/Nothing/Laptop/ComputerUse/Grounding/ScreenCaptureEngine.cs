@@ -390,6 +390,9 @@ internal sealed class ScreenCaptureEngine : IDisposable
                 return null;
         }
 
+        // BitBlt can capture the full virtual desktop when a crop crosses outputs.
+        if (!_outputBounds.Contains(target.X, target.Y) ||
+            !_outputBounds.Contains(target.Right - 1, target.Bottom - 1)) return null;
         int cx0 = Math.Clamp(target.X - _outputBounds.X, 0, Math.Max(0, _outputBounds.Width - 1));
         int cy0 = Math.Clamp(target.Y - _outputBounds.Y, 0, Math.Max(0, _outputBounds.Height - 1));
         int cx1 = Math.Clamp(target.Right - _outputBounds.X, cx0 + 1, _outputBounds.Width);

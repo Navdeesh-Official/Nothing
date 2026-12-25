@@ -107,6 +107,7 @@ internal sealed class ActionActuator
             if (!_refs.TryResolveFresh(refId, out SemanticElement? el, out string? error) || el is null)
                 return new(false, error ?? $"Unknown element '{refId}'.", StateMayHaveChanged: false);
 
+            if (!el.IsEnabled) return new(false, "Target is disabled.");
             if (!forceHardware && !doubleClick && btn == "left" && el.Uia3Handle is { } handle && el.IsEnabled)
             {
                 if (!el.Bounds.IsEmpty)
@@ -137,7 +138,7 @@ internal sealed class ActionActuator
             bool raised = FocusOwnerWindow(el.Hwnd);
             if (raised) await Task.Delay(45, cancellation).ConfigureAwait(false);
             await HardwareClickAsync(el.Bounds.CenterX, el.Bounds.CenterY, btn, doubleClick, cancellation,
-                string.IsNullOrWhiteSpace(el.Name) ? null : $"Click {el.Name}").ConfigureAwait(false);
+                string.IsNullOrWhiteSpace(el.Name) ? null : $"Click {el.Name}", el).ConfigureAwait(false);
             return new(true, $"Clicked [{el.RefId}] \"{el.Name}\".", UsedHardwareFallback: true);
         }
 
@@ -329,7 +330,7 @@ internal sealed class ActionActuator
         return new(true, $"Scrolled {dir} ({steps} ticks).");
     }
 
-    public async Task HardwareClickAsync(int x, int y, string button, bool doubleClick, CancellationToken cancellation, string? caption = null)
+    public async Task HardwareClickAsync(int x, int y, string button, bool doubleClick, CancellationToken cancellation, string? caption = null, SemanticElement? expected = null)
     {
         PushMouseGuard();
         try
@@ -345,6 +346,14 @@ internal sealed class ActionActuator
             for (int i = 0; i < count; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
+                nint hit = WindowFromPoint(new POINT { X = x, Y = y });
+                if (hit == 0 || !GetCursorPos(out var cursor) || Math.Abs(cursor.X - x) > 2 || Math.Abs(cursor.Y - y) > 2)
+                    throw new InvalidOperationException("Cursor is outside the requested target.");
+                if (expected is not null &&
+                    (!_refs.TryResolveFresh(expected.RefId, out var live, out _) || live is null ||
+                     !live.IsEnabled || live.RuntimeKey != expected.RuntimeKey || !live.Bounds.Contains(x, y) ||
+                     GetAncestor(hit, 2) != GetAncestor(expected.Hwnd, 2)))
+                    throw new InvalidOperationException("Target moved or is covered. Refresh the screen map.");
                 OnClickRipple?.Invoke(x, y);
                 OnCursorPressed?.Invoke(true);
                 SendMouseButton(down);
@@ -1053,6 +1062,7 @@ internal sealed class ActionActuator
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int nIndex);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out POINT lpPoint);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(POINT point);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint hwnd, uint gaFlags);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);

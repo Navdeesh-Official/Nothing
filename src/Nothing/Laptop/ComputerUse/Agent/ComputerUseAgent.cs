@@ -1455,6 +1455,12 @@ internal sealed class ComputerUseAgent
             if (repaired is not null) resolvedRef = repaired.RefId;
         }
         SemanticElement? resolvedEl = resolvedRef is not null ? _refs.Get(resolvedRef) : null;
+        if (resolvedEl is { Source: ElementSource.Cdp, CdpBackendNodeId: > 0 })
+        {
+            if (op == "click") return await _cdp.ClickRefAsync(resolvedEl.RefId, cancellation).ConfigureAwait(false);
+            if (op is "fill" or "type")
+                return await _cdp.FillRefAsync(resolvedEl.RefId, action.Text ?? "", action.ClearFirst, action.PressEnter, cancellation).ConfigureAwait(false);
+        }
         string elProc = resolvedEl is { Hwnd: not 0 } ? UiaGroundingEngine.GetProcessName(resolvedEl.Hwnd) : "";
         bool adaptiveHw = forceHardware || (_skills?.GetAppProfile(elProc)?.ShouldPreferHardwareClick == true);
 

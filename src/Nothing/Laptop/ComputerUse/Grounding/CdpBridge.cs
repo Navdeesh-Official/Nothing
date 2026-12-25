@@ -31,7 +31,17 @@ internal sealed class CdpBridge : IAsyncDisposable
     }
 
     public static bool IsBrowserProcess(string processName) =>
-        processName.ToLowerInvariant() is "chrome" or "msedge" or "brave" or "arc" or "chromium" or "vivaldi" or "opera" or "electron";
+        processName.ToLowerInvariant() is "chrome" or "msedge" or "brave" or "arc" or "chromium" or "vivaldi" or "opera" or "electron" or "msedgewebview2";
+
+    internal static CdpTarget? MatchPage(IEnumerable<CdpTarget> targets, string? windowTitle)
+    {
+        var pages = targets.Where(t => t.Type == "page" &&
+            (string.IsNullOrWhiteSpace(windowTitle) || (!string.IsNullOrWhiteSpace(t.Title) &&
+             (windowTitle.Equals(t.Title, StringComparison.OrdinalIgnoreCase) ||
+              windowTitle.StartsWith(t.Title + " - ", StringComparison.OrdinalIgnoreCase) ||
+              windowTitle.StartsWith(t.Title + " — ", StringComparison.OrdinalIgnoreCase))))).Take(2).ToArray();
+        return pages.Length == 1 ? pages[0] : null;
+    }
 
     public async Task<CdpTarget[]> DiscoverTargetsAsync(int[]? extraPorts = null, CancellationToken cancellation = default)
     {
@@ -84,13 +94,17 @@ internal sealed class CdpBridge : IAsyncDisposable
             await DisconnectAsync().ConfigureAwait(false);
             return false;
         }
-        CdpTarget chosen = targets.FirstOrDefault(t =>
-                !string.IsNullOrWhiteSpace(titleHint) && t.Title.Contains(titleHint, StringComparison.OrdinalIgnoreCase))
-            ?? targets.FirstOrDefault(t => t.Type == "page")
-            ?? targets[0];
+        if (MatchPage(targets, titleHint) is not { } chosen)
+        {
+            await DisconnectAsync().ConfigureAwait(false);
+            return false;
+        }
 
         if (IsConnected && _connectedTarget?.WebSocketDebuggerUrl == chosen.WebSocketDebuggerUrl)
+        {
+            _connectedTarget = chosen;
             return true;
+        }
 
         return await ConnectTargetAsync(chosen, cancellation).ConfigureAwait(false);
     }
@@ -125,13 +139,27 @@ internal sealed class CdpBridge : IAsyncDisposable
     public async Task<SemanticElement[]> CaptureWebElementsAsync(nint browserHwnd, int maxElements = 60, CancellationToken cancellation = default)
     {
         if (!IsConnected) return [];
-        ScreenRect winRect = UiaGroundingEngine.GetWindowBounds(browserHwnd);
-        double dpi = UiaGroundingEngine.GetDpiScale(browserHwnd);
         string currentUrl = _connectedTarget?.Url ?? "";
         string currentTitle = _connectedTarget?.Title ?? "";
         bool sensitiveTab = PrivacyRedactor.IsSensitiveWindow(currentTitle, "", currentUrl);
 
-        // Fetch AX tree + live viewport geometry for interactive elements in one fast round-trip.
+        // Read viewport metrics once for this snapshot, including browser zoom.
+        using var metrics = await SendCommandAsync("Runtime.evaluate", new
+        {
+            expression = "[document.hasFocus(),devicePixelRatio,innerWidth,innerHeight]",
+            returnByValue = true
+        }, cancellation).ConfigureAwait(false);
+        if (metrics is null || !metrics.RootElement.TryGetProperty("result", out var result) ||
+            !result.TryGetProperty("value", out var viewport) || viewport.ValueKind != JsonValueKind.Array ||
+            viewport.GetArrayLength() != 4 || viewport[0].ValueKind != JsonValueKind.True)
+        {
+            await DisconnectAsync().ConfigureAwait(false);
+            return [];
+        }
+        double dpi = viewport[1].GetDouble();
+        var client = ScreenCaptureEngine.GetClientScreenBounds(browserHwnd);
+        int height = (int)Math.Round(viewport[3].GetDouble() * dpi);
+        ScreenRect winRect = new(client.X, client.Bottom - height, (int)Math.Round(viewport[2].GetDouble() * dpi), height);
         using JsonDocument? axDoc = await SendCommandAsync("Accessibility.getFullAXTree", new { depth = 8 }, cancellation).ConfigureAwait(false);
         var results = new List<SemanticElement>(maxElements);
         if (axDoc is not null && axDoc.RootElement.TryGetProperty("nodes", out JsonElement nodes) && nodes.ValueKind == JsonValueKind.Array)
@@ -155,7 +183,7 @@ internal sealed class CdpBridge : IAsyncDisposable
                 string safeName = isPassword ? PrivacyRedactor.Mask : PrivacyRedactor.RedactSecrets(name);
                 string? safeVal = PrivacyRedactor.RedactElementValue(val, isPassword, sensitiveTab || isPassword);
 
-                string stableKey = $"cdp:{_connectedTarget?.Port}:{backendId ?? results.Count}:{role}:{safeName}";
+                string stableKey = $"cdp:{_connectedTarget?.Id}:{backendId ?? results.Count}:{role}:{safeName}";
                 string refId = _refs.AssignRef(ElementSource.Cdp, stableKey);
                 ScreenRect bounds = ScreenRect.Empty;
                 if (backendId is > 0 && IsInteractiveWebRole(role) && results.Count < 35)
@@ -326,53 +354,73 @@ internal sealed class CdpBridge : IAsyncDisposable
         return new(!string.IsNullOrWhiteSpace(text), "Extracted form fields via CDP.", StateMayHaveChanged: false, ExtractedData: PrivacyRedactor.RedactSecrets(text));
     }
 
-    public async Task<ToolExecutionResult> ClickRefAsync(string refId, CancellationToken cancellation = default)
+    public Task<ToolExecutionResult> ClickRefAsync(string refId, CancellationToken cancellation = default) =>
+        InvokeNodeAsync(refId, null, false, false, cancellation);
+
+    public Task<ToolExecutionResult> FillRefAsync(string refId, string text, bool clearFirst = true,
+        bool pressEnter = false, CancellationToken cancellation = default) =>
+        InvokeNodeAsync(refId, text, clearFirst, pressEnter, cancellation);
+
+    private async Task<ToolExecutionResult> InvokeNodeAsync(string refId, string? text, bool clear, bool enter, CancellationToken cancellation)
     {
-        if (!IsConnected) return new(false, "CDP is not connected.");
-        SemanticElement? el = _refs.Get(refId);
-        if (el is null || el.CdpBackendNodeId is not { } backendId)
-            return new(false, $"Web element [{refId}] not found.");
+        var element = _refs.Get(refId);
+        if (_connectedTarget is not { } target || element?.CdpBackendNodeId is not { } backendId ||
+            element.RuntimeKey?.StartsWith($"cdp:{target.Id}:", StringComparison.Ordinal) != true ||
+            !element.IsEnabled || element.IsPassword)
+            return new(false, "Web target unavailable. Refresh the current page map.");
 
         string? objectId = await ResolveObjectIdAsync(backendId, cancellation).ConfigureAwait(false);
-        if (objectId is null) return new(false, $"Could not resolve DOM node for [{refId}].");
-
-        await SendCommandAsync("Runtime.callFunctionOn", new
+        if (objectId is null) return new(false, "Web element expired.");
+        const string act = """
+            function(value, clear) {
+              if (!this.isConnected || !this.ownerDocument.hasFocus() || this.disabled || this.type === 'password') return false;
+              this.scrollIntoView({block:'nearest'});
+              const r = this.getBoundingClientRect();
+              if (!r.width || !r.height) return false;
+              const hit = this.getRootNode().elementFromPoint(r.left+r.width/2, r.top+r.height/2);
+              if (!hit || !this.contains(hit)) return false;
+              if (value == null) {
+                if (typeof this.click !== 'function') return false;
+                this.click();
+                return true;
+              }
+              if (this.readOnly || (!this.matches('input,textarea,select') && !this.isContentEditable)) return false;
+              this.focus();
+              const key = this.isContentEditable ? 'innerText' : 'value';
+              const expected = clear ? value : this[key] + value;
+              const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), key)?.set;
+              if (setter) setter.call(this, expected);
+              else this[key] = expected;
+              this.dispatchEvent(new Event('input',{bubbles:true}));
+              this.dispatchEvent(new Event('change',{bubbles:true}));
+              return this[key] === expected && this.matches(':focus');
+            }
+            """;
+        try
         {
-            objectId,
-            functionDeclaration = "function(){ this.scrollIntoView({block:'center'}); if (typeof this.focus==='function') this.focus(); if (typeof this.click==='function') this.click(); return true; }",
-            returnByValue = true,
-        }, cancellation).ConfigureAwait(false);
-        return new(true, $"Clicked web element [{el.RefId}] {el.Role} \"{el.Name}\".");
-    }
-
-    public async Task<ToolExecutionResult> FillRefAsync(string refId, string text, bool clearFirst = true,
-        bool pressEnter = false, CancellationToken cancellation = default)
-    {
-        if (!IsConnected) return new(false, "CDP is not connected.");
-        SemanticElement? el = _refs.Get(refId);
-        if (el is null || el.CdpBackendNodeId is not { } backendId)
-            return new(false, $"Web element [{refId}] not found.");
-
-        string? objectId = await ResolveObjectIdAsync(backendId, cancellation).ConfigureAwait(false);
-        if (objectId is null) return new(false, $"Could not resolve DOM node for [{refId}].");
-
-        string js = clearFirst
-            ? "function(v){ this.scrollIntoView({block:'center'}); this.focus(); const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this),'value')?.set; if(setter) setter.call(this, v); else if ('value' in this) this.value = v; else this.innerText = v; this.dispatchEvent(new Event('input',{bubbles:true})); this.dispatchEvent(new Event('change',{bubbles:true})); return true; }"
-            : "function(v){ this.scrollIntoView({block:'center'}); this.focus(); if ('value' in this) this.value += v; else this.innerText += v; this.dispatchEvent(new Event('input',{bubbles:true})); this.dispatchEvent(new Event('change',{bubbles:true})); return true; }";
-        await SendCommandAsync("Runtime.callFunctionOn", new
-        {
-            objectId,
-            functionDeclaration = js,
-            arguments = new[] { new { value = text } },
-            returnByValue = true,
-        }, cancellation).ConfigureAwait(false);
-
-        if (pressEnter)
-        {
-            await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
-            await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
+            using var response = await SendCommandAsync("Runtime.callFunctionOn", new
+            {
+                objectId, functionDeclaration = act,
+                arguments = new object[] { new { value = JsonSerializer.SerializeToElement(text) }, new { value = clear } },
+                returnByValue = true
+            }, cancellation).ConfigureAwait(false);
+            if (response is null || !response.RootElement.TryGetProperty("result", out var result) ||
+                !ComputerUseJson.GetBool(result, "value"))
+                return new(false, "Web interaction failed verification. Refresh the page map.");
+            if (enter)
+            {
+                using var down = await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, cancellation).ConfigureAwait(false);
+                using var up = await SendCommandAsync("Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, CancellationToken.None).ConfigureAwait(false);
+                if (down is null || up is null) return new(false, "Enter was not confirmed.");
+            }
+            return new(true, $"Applied web action to [{element.RefId}].");
         }
-        return new(true, $"Filled web element [{el.RefId}] ({text.Length} chars){(pressEnter ? " and pressed Enter" : "")}.");
+        finally
+        {
+            using var timeout = new CancellationTokenSource(500);
+            try { using var release = await SendCommandAsync("Runtime.releaseObject", new { objectId }, timeout.Token).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is OperationCanceledException or WebSocketException) { }
+        }
     }
 
     public async Task<ToolExecutionResult> ExtractTextAsync(int maxChars = 12000, CancellationToken cancellation = default)
@@ -505,14 +553,7 @@ internal sealed class CdpBridge : IAsyncDisposable
             int w = Math.Max(0, (int)Math.Round(x2 - x0));
             int h = Math.Max(0, (int)Math.Round(y2 - y0));
             if (w == 0 || h == 0) return ScreenRect.Empty;
-            // Query real browser chrome height instead of hardcoded 88px offset.
-            double chromeDip = 88;
-            using (JsonDocument? ch = await SendCommandAsync("Runtime.evaluate", new { expression = "Math.max(0, window.outerHeight - window.innerHeight)", returnByValue = true }, cancellation).ConfigureAwait(false))
-            {
-                if (ch is not null && ch.RootElement.TryGetProperty("result", out JsonElement rr) && rr.TryGetProperty("value", out JsonElement vv) && vv.TryGetDouble(out double d))
-                    chromeDip = d;
-            }
-            return new ScreenRect(winRect.X + (int)Math.Round(x0), winRect.Y + (int)Math.Round(chromeDip * dpi + y0), w, h);
+            return new ScreenRect(winRect.X + (int)Math.Round(x0), winRect.Y + (int)Math.Round(y0), w, h);
         }
         catch { return ScreenRect.Empty; }
     }
@@ -606,11 +647,15 @@ internal sealed class CdpBridge : IAsyncDisposable
     {
         ClientWebSocket? ws = Interlocked.Exchange(ref _ws, null);
         _connectedTarget = null;
+        _refs.ReplaceSource(ElementSource.Cdp, []);
         if (ws is null) return;
         try
         {
             if (ws.State == WebSocketState.Open)
-                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Done", CancellationToken.None).ConfigureAwait(false);
+            {
+                using var timeout = new CancellationTokenSource(500);
+                await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Done", timeout.Token).ConfigureAwait(false);
+            }
         }
         catch { }
         finally { ws.Dispose(); }

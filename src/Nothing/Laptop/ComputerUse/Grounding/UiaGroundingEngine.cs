@@ -202,8 +202,14 @@ internal sealed class UiaGroundingEngine : IDisposable
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
+            long deadline = Environment.TickCount64 + timeoutMs;
             _mtaQueue.Add(() =>
             {
+                if (Environment.TickCount64 >= deadline)
+                {
+                    tcs.TrySetResult(defaultValue);
+                    return;
+                }
                 try { tcs.TrySetResult(func()); }
                 catch (Exception ex) { tcs.TrySetException(ex); }
             });
