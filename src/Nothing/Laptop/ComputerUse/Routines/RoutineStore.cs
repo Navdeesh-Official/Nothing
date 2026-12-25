@@ -42,12 +42,23 @@ internal sealed partial class RoutineStore : IWorkflowMemory
 
     public RoutineDefinition? FindByNameOrAlias(string query)
     {
-        string q = query.Trim();
-        return ListAll().FirstOrDefault(r =>
-            r.Name.Equals(q, StringComparison.OrdinalIgnoreCase) ||
-            r.VoiceAliases.Any(a => a.Equals(q, StringComparison.OrdinalIgnoreCase)) ||
-            q.Contains(r.Name, StringComparison.OrdinalIgnoreCase));
+        string phrase = query.Trim();
+        if (phrase.Length == 0) return null;
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { phrase };
+        string spoken = phrase.TrimEnd('.', '!').TrimEnd();
+        candidates.Add(spoken);
+        Match command = RoutineCommand().Match(spoken);
+        if (command.Success) candidates.Add(command.Groups[1].Value);
+
+        // A shared alias or overlapping command must never select a routine by recency.
+        bool Matches(string? value) => !string.IsNullOrWhiteSpace(value) && candidates.Contains(value.Trim());
+        var matches = ListAll().Where(r => Matches(r.Name) || r.VoiceAliases?.Any(Matches) == true)
+            .Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
     }
+
+    [GeneratedRegex(@"\A(?:please\s+)?(?:run|start|execute|play)\s+(.+)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RoutineCommand();
 
     internal static bool CanReplay(ComputerUseAction action, SemanticElement? element)
     {

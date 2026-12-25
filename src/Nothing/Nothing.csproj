@@ -11,7 +11,7 @@
     <ApplicationIcon>Nothing.ico</ApplicationIcon>
     <AssemblyTitle>Nothing</AssemblyTitle>
     <Product>Nothing</Product>
-    <Version>2.1.0</Version>
+    <Version>2.1.1</Version>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- Full Windows desktop application (Computer Use, Live Voice, local LLM, ChatGPT OAuth, Image generation, MCP). -->
     <DefineConstants>$(DefineConstants);NOTHING_LAPTOP</DefineConstants>
