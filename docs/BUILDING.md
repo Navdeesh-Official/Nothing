@@ -13,7 +13,11 @@
 
 ## Portable Windows x64 releases
 
-With the full build prerequisites installed, run `python tools/release.py v2.1.0` from the repository root. The tag must match the project version. The script stages a clean app, writes slim and full ZIPs into `dist/v2.1.0`, verifies archive integrity and generates SHA256SUMS.txt. Both packages omit user data and model weights.
+With the full build prerequisites installed, run `python tools/release.py v2.3.0` from the repository root. The tag must match the project version (`<Version>` in `src/Nothing/Nothing.csproj`). The script stages a clean app, writes slim and full ZIPs into `dist/v2.3.0`, verifies archive integrity and generates `SHA256SUMS.txt`. Both packages omit user data and model weights.
+
+## Health Diagnostics (`--doctor`)
+
+Run `.\Nothing.exe --doctor` on any installed build (or click **Run Health Check** under **Settings → Computer Use → Advanced**) to inspect OS/DPI, DXGI/BitBlt warm and cold latency, sensitive-window blackout, UIA3, Chrome/Edge CDP, OCR packs, microphone/STT, TTS voices, `llama-server`/Vulkan, ChatGPT OAuth presence, and loopback port `17870`.
 
 ## Quick Build & Run Tests
 
@@ -82,6 +86,9 @@ Nothing/
 └── .github/                     # Issue templates & PR template
 ```
 
-## Enabling GitHub Actions CI
+## Automated GitHub Actions CI & Pages
 
-A ready-to-use Windows build & test workflow is included at [`docs/ci-build-and-test.yml`](ci-build-and-test.yml). Copy it to `.github/workflows/build-and-test.yml` to enable automated CI on every push and pull request.
+This repository ships two GitHub Actions workflows:
+
+- `.github/workflows/build-and-test.yml` — Restores, runs `Nothing.ComputerUse.Tests`, and publishes the Windows x64 desktop build on pushes and PRs to `main`.
+- `.github/workflows/pages.yml` — Deploys the interactive product website (`site/`) to GitHub Pages.

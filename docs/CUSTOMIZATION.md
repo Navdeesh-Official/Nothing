@@ -7,7 +7,10 @@ Nothing is built to adapt to **your** Windows PC, your preferred models, and you
 Open **Settings → Computer Use → General → AI engine**:
 
 - **Cloud · ChatGPT:** Connect directly with your own ChatGPT subscription (OAuth 2.0 PKCE). Pick **any model** available to your account (or type a custom slug) and set its **Default thinking** level (`Off`, `Low`, `Medium`, `High`, `XHigh`). See [CHATGPT_SUBSCRIPTION.md](CHATGPT_SUBSCRIPTION.md).
-- **Local · On-device:** Runs 100% offline via `llama-server.exe`. Nothing inspects your PC's live GPU VRAM (Vulkan), total/available RAM, and CPU threads via `SystemHardwareInfo` to automatically pick the best model that fits comfortably with headroom for Windows and your apps.
+- **Local · On-device (`Smart` / `Fast` profiles):** Runs 100% offline via `llama-server.exe`. Nothing inspects your PC's live GPU VRAM (Vulkan), total/available RAM, and CPU threads via `SystemHardwareInfo`.
+  - **Smart:** Highest accuracy with built-in vision (`Qwen3.5-4B`, automatically layer-splitting across dedicated + integrated GPUs when VRAM is tight).
+  - **Fast:** Prioritizes speed (`Qwen3.8-4B-Distill` + optional `Vocaela-500M` visual sidecar, falling back to `MiniCPM5-2B` / `Qwen3.8-2B`).
+  - Computer Use–only grounding models (`Vocaela-500M`, `Mage-VL-Cowork`) are hidden from Chat pickers and hotkeys.
   - Force CPU inference anytime via **Settings → Quick preferences → Use CPU only for local models**.
 
 ### Custom Cloud & Local API Providers
