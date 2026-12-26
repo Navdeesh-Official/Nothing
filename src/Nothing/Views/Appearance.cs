@@ -52,6 +52,7 @@ public sealed class Palette : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public bool Light => _appearance.Light;
+    internal bool OriginalArtwork => (_appearance.Accent ?? "White") == "White" || !Appearance.Accents.ContainsKey(_appearance.Accent!);
 
     public Color this[string key]
     {
@@ -68,6 +69,5 @@ public sealed class Palette : INotifyPropertyChanged
     {
         _appearance = appearance;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Light)));
     }
 }

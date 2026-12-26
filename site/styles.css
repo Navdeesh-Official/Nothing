@@ -1135,22 +1135,19 @@ dialog::backdrop {
   pointer-events: none;
 }
 #aura {
-  width: min(116vw, 182svh);
-  height: auto;
-  aspect-ratio: 16/9;
-  opacity: 0.9;
+  width: calc(100% + 60px);
+  height: calc(100% + 60px);
+  opacity: 0.55;
 }
 #infinity {
   width: min(126vw, 196svh);
   height: auto;
   aspect-ratio: 16/9;
 }
-.front #infinity {
-  z-index: 2;
-}
 #player {
   grid-area: 1/1;
   position: relative;
+  z-index: 1;
   width: fit-content;
   border-radius: 26px;
 }
@@ -1184,6 +1181,7 @@ dialog:not(.film) #infinity {
   height: 54px;
   justify-content: space-between;
   font-weight: 560;
+  text-shadow: 0 1px 14px #000c;
 }
 #close {
   font-size: 30px;
@@ -1385,9 +1383,6 @@ dialog:not(.film) #infinity {
   }
   #volume {
     display: none;
-  }
-  #aura {
-    width: 170vw;
   }
   #infinity {
     width: 165vw;

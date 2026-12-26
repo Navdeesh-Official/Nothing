@@ -36,7 +36,7 @@ function draw(source) {
   try {
     light.globalAlpha = 0.3;
     light.filter = "blur(3px)";
-    light.drawImage(source, 6, 4, aura.width - 12, aura.height - 8);
+    light.drawImage(source, -5, -3, aura.width + 10, aura.height + 6);
   } catch { /* The first frame has not arrived. */ }
 }
 
@@ -71,7 +71,6 @@ function paintRibbon(time) {
 }
 let painted = 0;
 let sampled = 0;
-let opened = 0;
 // 1 is full effect. Each second with dropped frames halves the effect rate, down to a still ribbon.
 let ease = 1;
 let checked = 0;
@@ -89,17 +88,13 @@ function tick(time) {
   if (!dialog.open) return;
   frame = requestAnimationFrame(tick);
   if (video.hidden || document.hidden) return;
-  opened ||= time;
   protect(time);
   if (time - sampled > 160 * Math.min(ease, 4) && video.readyState > 1) {
     sampled = time;
     if (!document.fullscreenElement) draw(video);
     paint();
   }
-  // The ribbon runs in front while the film opens and after it ends, then clears out of the way.
-  const front = time - opened < 2300 || video.ended;
-  dialog.classList.toggle("front", front);
-  if (animated && !document.fullscreenElement && ease < 16 && time - painted > (front ? 30 : 60) * ease) {
+  if (animated && !document.fullscreenElement && ease < 16 && time - painted > 50 * ease) {
     painted = time;
     paintRibbon(time);
   }
@@ -110,9 +105,8 @@ new MutationObserver(() => {
   light.clearRect(0, 0, aura.width, aura.height);
   if (video.hidden) {
     light.globalAlpha = 1;
-    photo.decode().then(() => { light.globalAlpha = 1; light.filter = "blur(3px)"; light.drawImage(photo, 6, 4, aura.width - 12, aura.height - 8); }).catch(() => {});
+    photo.decode().then(() => { light.globalAlpha = 1; light.filter = "blur(3px)"; light.drawImage(photo, -5, -3, aura.width + 10, aura.height + 6); }).catch(() => {});
   }
-  opened = 0;
   sync();
   wake();
   if (!animated) paintRibbon(0);
