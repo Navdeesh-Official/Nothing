@@ -14,7 +14,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" /><RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <Grid x:Name="TitleBar" Height="47" Margin="13,0,8,0" Background="Transparent"
+            <Grid x:Name="TitleBar" Height="56" Margin="13,0,8,0" Background="Transparent"
                   MouseLeftButtonDown="TitleDrag">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -83,7 +83,7 @@
                                         Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}"
                                         Click="NewChatClick" ToolTip="New chat (Ctrl+N)" AutomationProperties.Name="New chat"
                                         AutomationProperties.AutomationId="NothingNew" />
-                                <TextBlock Text="Chats" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="HISTORY" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource Muted}" FontSize="12" />
                             </DockPanel>
                             <ListBox x:Name="History" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0"
                                      SelectionChanged="SwitchChat" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -178,20 +178,28 @@
                                     </ItemsPanelTemplate>
                                 </local:ChatTranscript.ItemsPanel>
                             </local:ChatTranscript>
-                            <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0"
-                                        MaxWidth="420">
-                                <Border Width="48" Height="48" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
-                                        BorderThickness="1" CornerRadius="11" HorizontalAlignment="Center" Margin="0,0,0,14">
-                                    <Canvas Width="25" Height="25">
-                                        <Path Data="{StaticResource Aperture}" Stroke="{StaticResource Accent}" StrokeThickness="1.55"
-                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                        <Ellipse Width="3.8" Height="3.8" Canvas.Left="10.2" Canvas.Top="10.2" Fill="{StaticResource Accent}" />
-                                    </Canvas>
-                                </Border>
-                                <TextBlock Text="Ask anything." FontFamily="{StaticResource DisplayFont}" FontSize="32"
-                                           HorizontalAlignment="Center" TextAlignment="Center" />
-                                <TextBlock Text="Write, code, or ask about a screenshot." Style="{StaticResource MutedText}"
-                                           TextAlignment="Center" TextWrapping="Wrap" FontSize="13" Margin="0,7,0,15" />
+                            <Grid x:Name="EmptyPanel" ClipToBounds="True">
+                                <Image Source="/Nothing;component/Views/Current.jpg" Stretch="UniformToFill" Opacity=".76">
+                                    <Image.OpacityMask>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Offset="0" Color="Transparent" />
+                                            <GradientStop Offset=".38" Color="Black" />
+                                            <GradientStop Offset=".75" Color="#44000000" />
+                                            <GradientStop Offset="1" Color="Transparent" />
+                                        </LinearGradientBrush>
+                                    </Image.OpacityMask>
+                                </Image>
+                                <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,24">
+                                    <TextBlock Text="What are we working on?" FontFamily="{StaticResource DisplayFont}"
+                                               FontSize="32" TextAlignment="Center" Margin="0,0,0,18" TextWrapping="Wrap" />
+                                    <WrapPanel HorizontalAlignment="Center">
+                                        <Button Style="{StaticResource ActionButton}" Background="{StaticResource Panel}"
+                                                BorderBrush="{StaticResource Line}" Click="AttachClick" Margin="0,0,8,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE723;" Style="{StaticResource Glyph}" Foreground="{StaticResource Accent}" Margin="0,0,7,0" />
+                                                <TextBlock Text="Add files" />
+                                            </StackPanel>
+                                        </Button>
                                 <Button x:Name="EmptyCapture" Style="{StaticResource ActionButton}" Background="{StaticResource Panel}"
                                         BorderBrush="{StaticResource Line}" HorizontalAlignment="Center" Click="CaptureClick"
                                         AutomationProperties.Name="Capture the desktop">
@@ -202,7 +210,16 @@
                                         <TextBlock x:Name="CaptureKey" Text="Ctrl+Shift+S" Style="{StaticResource KeyText}" Margin="10,0,1,0" />
                                     </StackPanel>
                                 </Button>
-                            </StackPanel>
+                                        <Button Style="{StaticResource ActionButton}" Background="{StaticResource Panel}"
+                                                BorderBrush="{StaticResource Line}" Click="ComputerClick" Margin="8,0,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE770;" Style="{StaticResource Glyph}" Foreground="{StaticResource Accent}" Margin="0,0,7,0" />
+                                                <TextBlock Text="Computer Use" />
+                                            </StackPanel>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Grid>
                         </Grid>
 
                         <Border x:Name="Banner" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource Raised}"
@@ -211,7 +228,7 @@
                                        TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         </Border>
                         <ContentControl x:Name="FullComposer" Grid.Row="3" HorizontalContentAlignment="Stretch"
-                                        Margin="15,8,15,13" />
+                                        Margin="22,8,22,20" />
                     </Grid>
                 </Grid>
             </Grid>

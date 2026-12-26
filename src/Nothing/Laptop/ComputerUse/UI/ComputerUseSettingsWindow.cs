@@ -145,7 +145,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         DockPanel.SetDock(minBtn, Dock.Right);
         titleRow.Children.Add(minBtn);
-        titleRow.Children.Add(new TextBlock { Text = Title, FontWeight = FontWeights.SemiBold, FontSize = 22 });
+        titleRow.Children.Add(new TextBlock { Text = Title, FontWeight = FontWeights.SemiBold, FontSize = 26 });
         titleRow.MouseLeftButtonDown += (_, args) =>
         {
             if (args.ButtonState == MouseButtonState.Pressed)
@@ -156,7 +156,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         header.Children.Add(titleRow);
         header.Children.Add(new TextBlock
         {
-            Text = "Switch between Cloud (your ChatGPT subscription) and Local on-device mode, then tune voice and safety.",
+            Text = "Choose where tasks run and when Nothing asks for approval.",
             Style = Theme("MutedText"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 3, 0, 0),
@@ -225,10 +225,10 @@ internal sealed class ComputerUseSettingsWindow : Window
 
         var modeTrack = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x13, 0x13, 0x17)),
+            Background = Brush("Panel"),
             BorderBrush = Brush("Line"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(14),
             Padding = new Thickness(3),
             Child = modeGrid,
         };
@@ -357,7 +357,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             _chatGptAuth?.Current.CachedModels);
         SelectOption(_cloudThinkingCombo, current.CloudThinkingLevel);
 
-        _localSmartBtn = MakeSegmentButton("Smart · Best accuracy", "Use Smart local mode (Qwen3.5-4B with built-in vision)", "NothingCuLocalSmart");
+        _localSmartBtn = MakeSegmentButton("Smart · Best accuracy", "Use Smart local mode", "NothingCuLocalSmart");
         _localFastBtn = MakeSegmentButton("Fast · Speed + Vocaela", "Use Fast local mode (Qwen3.8-4B on GPU with Vocaela-500M helper)", "NothingCuLocalFast");
         _localSmartBtn.Click += (_, _) => { _localProfile = ComputerUseSettings.LocalSmartProfile; UpdateModelStatus(); };
         _localFastBtn.Click += (_, _) => { _localProfile = ComputerUseSettings.LocalFastProfile; UpdateModelStatus(); };
@@ -373,10 +373,10 @@ internal sealed class ComputerUseSettingsWindow : Window
         _localControlsPanel = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
         _localControlsPanel.Children.Add(new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x13, 0x13, 0x17)),
+            Background = Brush("Panel"),
             BorderBrush = Brush("Line"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(14),
             Padding = new Thickness(3),
             Child = localProfileGrid,
         });
@@ -460,10 +460,10 @@ internal sealed class ComputerUseSettingsWindow : Window
         secGrid.Children.Add(_secTurboBtn);
         var secTrack = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x13, 0x13, 0x17)),
+            Background = Brush("Panel"),
             BorderBrush = Brush("Line"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(14),
             Padding = new Thickness(3),
             Child = secGrid,
         };
@@ -728,7 +728,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             Background = Brush("Panel"),
             BorderBrush = Brush("Line"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(14),
             Padding = new Thickness(12, 8, 12, 8),
             Margin = new Thickness(0, 0, 0, 10),
             Child = new Expander
@@ -1033,9 +1033,9 @@ internal sealed class ComputerUseSettingsWindow : Window
     private void UpdateModelStatus()
     {
         bool isLocal = string.Equals(_executionMode, ComputerUseSettings.LocalMode, StringComparison.OrdinalIgnoreCase);
-        var activeBg = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF7));
-        var activeFg = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0D));
-        var idleFg = new SolidColorBrush(Color.FromRgb(0x98, 0x98, 0xA4));
+        var activeBg = Brush("Accent");
+        var activeFg = Brush("AccentInk");
+        var idleFg = Brush("Muted");
 
         _cloudModeBtn.Background = !isLocal ? activeBg : Brushes.Transparent;
         _cloudModeBtn.Foreground = !isLocal ? activeFg : idleFg;
@@ -1058,13 +1058,12 @@ internal sealed class ComputerUseSettingsWindow : Window
 
             ModelSlot? activeLocal = isFast ? fastPick : smartPick;
             string hw = SystemHardwareInfo.Detect().FormatShortSummary();
-            string localDesc = activeLocal is not null
-                ? isFast
-                    ? $"{activeLocal.DisplayName}{(hasVocaela ? " + Vocaela-500M visual clicker" : "")} — faster dedicated-GPU execution."
-                    : $"{activeLocal.DisplayName} (built-in vision) — highest local accuracy across UI, vision, and games."
-                : $"No local model found in the Models folder yet ({hw}).";
-            _hint.Text = $"{localDesc} ({hw})";
-            _endpointStatus.Text = "100% on-device · offline · zero cloud calls";
+            string capability = activeLocal?.Vision == true ? "Vision" : "Text and accessibility controls";
+            if (isFast && hasVocaela) capability += " + Vocaela";
+            _hint.Text = activeLocal is null
+                ? $"Add a local model to the Models folder. ({hw})"
+                : $"{activeLocal.DisplayName} · {capability} · {hw}";
+            _endpointStatus.Text = "Local inference";
             _testEndpointBtn.Visibility = Visibility.Collapsed;
             _signOutChatGptBtn.Visibility = Visibility.Collapsed;
             _localControlsPanel.Visibility = Visibility.Visible;
@@ -1188,9 +1187,9 @@ internal sealed class ComputerUseSettingsWindow : Window
 
     private void UpdateSecurityLevelUi()
     {
-        var activeBg = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF7));
-        var activeFg = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0D));
-        var idleFg = new SolidColorBrush(Color.FromRgb(0x98, 0x98, 0xA4));
+        var activeBg = Brush("Accent");
+        var activeFg = Brush("AccentInk");
+        var idleFg = Brush("Muted");
 
         _secSmartBtn.Background = _securityLevel == SecurityLevel.Smart ? activeBg : Brushes.Transparent;
         _secSmartBtn.Foreground = _securityLevel == SecurityLevel.Smart ? activeFg : idleFg;
@@ -1352,7 +1351,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             Background = Brush("Panel"),
             BorderBrush = Brush("Line"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(14),
             Padding = new Thickness(13, 11, 13, 11),
             Margin = new Thickness(0, 0, 0, 9),
             Child = stack,

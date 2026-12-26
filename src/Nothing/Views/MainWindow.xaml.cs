@@ -36,8 +36,8 @@ public partial class MainWindow : Window
     private bool _capturing;
     private bool _activatedOnce;
     private bool _alertOpen;
-    private double _chatWidth = 865;
-    private double _chatHeight = 596;
+    private double _chatWidth = 1024;
+    private double _chatHeight = 692;
     private Window? _notification;
     private Window? _imagePreview;
     private int _imagePreviewRequest;
@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         _store = new(paths);
         _memory = new(paths.Data);
         _state = _store.Load();
+        (_state.Appearance ?? new Appearance()).Apply();
         _shortcuts = Shortcuts.Load(_state.Shortcuts);
         if (Shortcuts.Conflict(_shortcuts) is not null) _shortcuts = Shortcuts.Load();
         _engine = new(paths, _store, _computeGate);
@@ -71,10 +72,7 @@ public partial class MainWindow : Window
         _composer.Submitted += Submit;
         _composer.Stopped += Stop;
         _composer.CaptureRequested += () => _ = CaptureAsync();
-        _composer.FileRequested += () =>
-        {
-            if (_attachmentTask is not { IsCompleted: false }) _attachmentTask = AddFilesAsync();
-        };
+        _composer.FileRequested += RequestFiles;
         _composer.ModelRequested += ShowModels;
         _composer.EditCanceled += CancelEdit;
         _composer.PhotoOpened += photo => PreviewPhoto(photo.Photo, Desktop.Preview(photo.Bytes));
@@ -172,13 +170,13 @@ public partial class MainWindow : Window
         _compact = compact;
         var work = Desktop.WorkspaceSize(screen);
         SizeToContent = SizeToContent.Manual;
-        Width = Math.Min(compact ? 590 : _chatWidth, Math.Max(280, work.Width - 26));
+        Width = Math.Min(compact ? 680 : _chatWidth, Math.Max(280, work.Width - 26));
         Height = Math.Min(compact ? 145 : _chatHeight, Math.Max(280, work.Height - 26));
         QuickView.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
         FullView.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         ResizeHandle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         RefreshSidebar();
-        Sidebar.Width = Width < 720 ? 154 : 202;
+        Sidebar.Width = Width < 720 ? 166 : 218;
         Topmost = compact;
         Shell.Background = Brush(compact ? "QuickGlass" : "Frame");
         Shell.BorderBrush = Brush(compact ? "QuickLine" : "Line");
@@ -214,12 +212,21 @@ public partial class MainWindow : Window
         else Reveal(true);
     }
 
+    private void AttachClick(object sender, RoutedEventArgs e) => RequestFiles();
+    private void ComputerClick(object sender, RoutedEventArgs e) => ToggleComputerUseHud();
+
+    private void RequestFiles()
+    {
+        if (_attachmentTask is not { IsCompleted: false }) _attachmentTask = AddFilesAsync();
+    }
+
     private void WindowKeyDown(object sender, KeyEventArgs e)
     {
         if (_quitting) return;
         Shortcut keys = Shortcut.Pressed(e);
         ShortcutOption? match = Shortcuts.Options.FirstOrDefault(option => option.Action switch
         {
+            _ when option.Scope != ShortcutScope.Main => false,
             ShortcutAction.Overlay => false,
 #if NOTHING_LAPTOP
             ShortcutAction.ComputerUse or ShortcutAction.LiveCall => false,
@@ -245,6 +252,26 @@ public partial class MainWindow : Window
             case ShortcutAction.Stop: Stop(); break;
             case ShortcutAction.Quit: _ = QuitAsync(); break;
 #if NOTHING_LAPTOP
+            case ShortcutAction.Settings: ShowAppSettings(); break;
+            case ShortcutAction.Shortcuts: ShowShortcutSettings(); break;
+            case ShortcutAction.Workspace: TryOpenWorkspace(); break;
+            case ShortcutAction.Attach: RequestFiles(); break;
+            case ShortcutAction.Rename: StartRename(); break;
+            case ShortcutAction.Models: ShowModels(); break;
+            case ShortcutAction.Reload: ReloadCatalog(warm: true); break;
+            case ShortcutAction.Folder: OpenModelsFolder(); break;
+            case ShortcutAction.Providers: ShowProviderSettings(); break;
+            case ShortcutAction.Memory: ShowMemorySettings(); break;
+            case ShortcutAction.LocalApi: ShowLocalAccessSettings(); break;
+            case ShortcutAction.Updates: ShowUpdateSettings(); break;
+            case ShortcutAction.Automation: ShowComputerUseSettings(); break;
+            case ShortcutAction.ImageSettings: ShowImageSettings(); break;
+            case ShortcutAction.ImageMode: ToggleTool(_imageModeButton); break;
+            case ShortcutAction.Reasoning: ToggleTool(_composer.ThinkingButton); break;
+            case ShortcutAction.ChatDictation: _ = DictateAsync(); break;
+            case ShortcutAction.Search: ToggleTool(_tools[ToolAccess.WebSearch]); break;
+            case ShortcutAction.Artifacts: ToggleTool(_tools[ToolAccess.Artifacts]); break;
+            case ShortcutAction.Shell: ToggleTool(_tools[ToolAccess.PowerShell]); break;
             case ShortcutAction.FocusTools: FocusTools(); break;
 #endif
             case ShortcutAction.Send: Submit(); break;
@@ -263,6 +290,7 @@ public partial class MainWindow : Window
 
     private void RefreshShortcutHints()
     {
+        Shortcuts.Current = _shortcuts;
         ModeKey.Text = ShortcutText(ShortcutAction.View);
         ModeButton.ToolTip = $"Switch view ({ModeKey.Text})";
         NewChatButton.ToolTip = $"New chat ({ShortcutText(ShortcutAction.NewChat)})";
@@ -640,7 +668,12 @@ public partial class MainWindow : Window
             ir,
             setIr,
             memorySummary,
-            updatesSummary);
+            updatesSummary, _state.Appearance ?? new Appearance(), appearance =>
+            {
+                appearance.Apply();
+                _state = _state with { Appearance = appearance };
+                _store.Save(_state);
+            });
 
         AppSettingsSection picked = AppSettingsSection.None;
         if (ShowSettingsDialog(dialog, refocusComposer: false) == true)
@@ -1004,7 +1037,7 @@ public partial class MainWindow : Window
         var work = Desktop.WorkspaceSize(Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle));
         Width = _chatWidth = Math.Clamp(Width + e.HorizontalChange, Math.Min(580, work.Width), work.Width);
         Height = _chatHeight = Math.Clamp(Height + e.VerticalChange, Math.Min(400, work.Height), work.Height);
-        Sidebar.Width = Width < 720 ? 154 : 202;
+        Sidebar.Width = Width < 720 ? 166 : 218;
     }
 
     private static void Menu(ContextMenu menu, string label, string gesture, Action action)

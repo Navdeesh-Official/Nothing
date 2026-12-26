@@ -129,10 +129,10 @@ internal sealed class ActionReplayWindow : Window
 
     private void OnReplayKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Left) { StepBy(-1); e.Handled = true; }
-        else if (e.Key == Key.Right) { StepBy(+1); e.Handled = true; }
-        else if (e.Key == Key.Space) { TogglePlay(); e.Handled = true; }
-        else if (e.Key == Key.Escape) { Close(); e.Handled = true; }
+        if (Shortcuts.Pressed(ShortcutAction.Previous, e)) { StepBy(-1); e.Handled = true; }
+        else if (Shortcuts.Pressed(ShortcutAction.Next, e)) { StepBy(+1); e.Handled = true; }
+        else if (Shortcuts.Pressed(ShortcutAction.Play, e)) { TogglePlay(); e.Handled = true; }
+        else if (Shortcuts.Pressed(ShortcutAction.Dismiss, e)) { Close(); e.Handled = true; }
     }
 
     private void StepBy(int delta)

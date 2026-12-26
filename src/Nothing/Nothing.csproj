@@ -28,6 +28,7 @@
     <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
     <EmbeddedResource Include="Laptop/BlankDeck.pptx" LogicalName="Nothing.BlankDeck.pptx" />
     <Resource Include="Nothing.ico" />
+    <Resource Include="Views/Current.jpg" />
     <InternalsVisibleTo Include="Nothing.ComputerUse.Tests" />
   </ItemGroup>
 </Project>

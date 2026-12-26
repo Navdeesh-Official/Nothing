@@ -7,11 +7,11 @@
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <video:video>
-      <video:thumbnail_loc>https://navdeesh-official.github.io/Nothing/media/launch-poster.jpg</video:thumbnail_loc>
-      <video:title>Nothing v2.3.0 — Windows Desktop AI Assistant Launch Film</video:title>
-      <video:description>46-second 1080p film featuring the desktop overlay, document chat, editable slides, local image generation, voice, local and cloud settings, and a complete 1× task board run on a GTX 1650.</video:description>
-      <video:content_loc>https://navdeesh-official.github.io/Nothing/media/nothing-launch.mp4</video:content_loc>
-      <video:duration>46</video:duration>
+      <video:thumbnail_loc>https://navdeesh-official.github.io/Nothing/media/studio.jpg</video:thumbnail_loc>
+      <video:title>Nothing: open-source desktop AI for Windows</video:title>
+      <video:description>A one-minute film of Nothing, the open-source desktop AI for Windows: local chat, documents, Computer Use, Live Call, themes and custom shortcuts.</video:description>
+      <video:content_loc>https://navdeesh-official.github.io/Nothing/media/studio.mp4</video:content_loc>
+      <video:duration>60</video:duration>
     </video:video>
   </url>
 </urlset>

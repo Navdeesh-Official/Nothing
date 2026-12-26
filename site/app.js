@@ -1,362 +1,222 @@
-const select = (selector) => document.querySelector(selector);
-const header = select("header");
-const menu = select("#menu");
-const overview = select("#overview");
-const chapters = [...document.querySelectorAll(".tour article")];
-const motion = select("#motion");
-const preference = matchMedia("(prefers-reduced-motion: reduce)");
-let reduced = preference.matches;
-let animations;
-let current = 0;
-
-menu.onclick = () =>
-  menu.setAttribute(
-    "aria-expanded",
-    menu.getAttribute("aria-expanded") !== "true",
-  );
-header.addEventListener("click", (event) => {
-  if (event.target.closest("a")) menu.setAttribute("aria-expanded", false);
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") menu.setAttribute("aria-expanded", false);
-});
-
-// Keep native scroll restoration instant when measuring the sticky scene.
-document.querySelectorAll('a[href^="#"]').forEach((link) => {
-  link.onclick = (event) => {
-    if (
-      reduced ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return;
-    event.preventDefault();
-    if (location.hash !== link.hash) history.pushState(null, "", link.hash);
-    select(link.hash).scrollIntoView({ behavior: "smooth" });
+const find = (selector) => document.querySelector(selector);
+const all = (selector) => [...document.querySelectorAll(selector)];
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const tour = find("#tour");
+const articles = all("article");
+const panels = all(".depth img");
+const steps = articles.map((article, index) => {
+  const button = document.createElement("button");
+  button.ariaLabel = article.querySelector("small").textContent;
+  button.onclick = () => {
+    const distance = tour.offsetHeight - find(".stage").offsetHeight;
+    window.scrollTo({
+      top: tour.offsetTop + (distance * (index + 0.5)) / articles.length,
+      behavior: reduced.matches ? "instant" : "smooth",
+    });
   };
+  find(".steps").append(button);
+  return button;
 });
 
-function updateHeader() {
-  header.classList.toggle("scrolled", window.scrollY > 30);
-}
-window.addEventListener("scroll", updateHeader, { passive: true });
-updateHeader();
-
-function tourDistance() {
-  return overview.offsetHeight - select(".stage").offsetHeight;
-}
-
-function goToChapter(number) {
-  if (reduced || number > chapters.length) {
-    select(reduced ? ".tour" : "#features").scrollIntoView({
-      behavior: reduced ? "instant" : "smooth",
-    });
-    return;
-  }
-  window.scrollTo({
-    top: (tourDistance() * number) / (chapters.length + 0.25),
-    behavior: "smooth",
-  });
-}
-
-const steps = chapters.map((article, index) => {
-  const step = document.createElement("button");
-  step.ariaLabel = article.querySelector("h2").textContent;
-  step.onclick = () => goToChapter(index + 1);
-  select("#steps").append(step);
-  return step;
-});
-select("#next").onclick = () => goToChapter(current + 1);
-
-function setChapter(number) {
-  current = number;
-  select("#next span").textContent = number
-    ? number === chapters.length
-      ? "Features"
-      : "Next"
-    : "Scroll to explore";
-  chapters.forEach((article, index) => {
-    const active = number === index + 1;
-    article.inert = !active;
-    article.querySelector("button").classList.toggle("active", active);
-    steps[index].setAttribute("aria-current", active);
-  });
-  select(".intro").inert = number !== 0;
-}
-
-function buildTour() {
-  const timeline = gsap.timeline({
-    defaults: { ease: "power2.inOut" },
-    scrollTrigger: {
-      trigger: overview,
-      start: 0,
-      end: tourDistance,
-      scrub: 0.45,
-    },
-    onUpdate() {
-      const nearest = Math.round(this.time());
-      if (nearest !== current) setChapter(nearest);
-    },
-  });
-  timeline
-    .to(".intro", { yPercent: -35, autoAlpha: 0, duration: 0.55 }, 0)
-    .to(".land", { scale: 1.35, autoAlpha: 0.12, duration: 1 }, 0)
-    .to(
-      ".tile",
-      { rotationY: -95, rotationX: 16, z: 580, autoAlpha: 0, duration: 0.82 },
-      0,
-    )
-    .to("#next", { color: "white", duration: 0.35 }, 0.36)
-    .to("#steps", { autoAlpha: 1, duration: 0.25 }, 0.6);
-
-  // Move through a stack of windows. The next two planes sit behind the focused one.
-  chapters.forEach((article, index) => {
-    const copy = article.firstElementChild;
-    const windowPlane = article.lastElementChild;
-    const arrival = index + 1;
-    article.style.zIndex = chapters.length - index;
-    const side = index % 2 ? -1 : 1;
-    gsap.set(windowPlane, {
-      xPercent: -50,
-      yPercent: -50,
-      x: 0,
-      y: 0,
-      rotationY: side * 50,
-      z: -1350,
-      autoAlpha: 0,
-    });
-    timeline
-      .to(
-        windowPlane,
-        {
-          autoAlpha: 0.62,
-          rotationY: side * 38,
-          yPercent: -88,
-          xPercent: -32,
-          z: -550,
-          duration: Math.min(arrival, 2) - 0.68,
-        },
-        Math.max(0, arrival - 2),
-      )
-      .to(
-        windowPlane,
-        {
-          autoAlpha: 1,
-          xPercent: -50,
-          yPercent: -50,
-          z: 0,
-          rotationY: 0,
-          duration: 0.68,
-        },
-        arrival - 0.68,
-      )
-      .fromTo(
-        copy,
-        { autoAlpha: 0, y: 45 },
-        { autoAlpha: 1, y: 0, duration: 0.48 },
-        arrival - 0.68,
-      );
-    if (arrival < chapters.length) {
-      timeline
-        .to(copy, { autoAlpha: 0, y: -45, duration: 0.37 }, arrival + 0.08)
-        .to(
-          windowPlane,
-          {
-            autoAlpha: 0,
-            z: 700,
-            xPercent: side * 48 - 50,
-            yPercent: 10,
-            rotationY: side * -48,
-            duration: 0.72,
-          },
-          arrival + 0.08,
-        );
-    }
-  });
-  timeline.to({}, { duration: 0.25 }, chapters.length);
-}
-
-function configureMotion() {
-  const visibleChapter = current;
-  const belowTour = overview.getBoundingClientRect().bottom <= 0;
-  const previousHeight = overview.offsetHeight;
-  animations?.revert();
-  animations = null;
-  document.body.classList.toggle("still", reduced);
-  motion.ariaLabel = reduced ? "Enable motion" : "Pause motion";
-  motion
-    .querySelector("path")
-    .setAttribute("d", reduced ? "M6 3v18l15-9z" : "M6 4h4v16H6zm8 0h4v16h-4z");
-  setChapter(0);
-  if (reduced) {
-    chapters.forEach((article) => (article.inert = false));
-    if (visibleChapter && !belowTour) {
-      chapters[visibleChapter - 1].scrollIntoView({
-        block: "center",
-        behavior: "instant",
-      });
-    }
-    if (belowTour)
-      window.scrollBy({
-        top: overview.offsetHeight - previousHeight,
-        behavior: "instant",
-      });
-    return;
-  }
-  if (belowTour)
-    window.scrollBy({
-      top: overview.offsetHeight - previousHeight,
-      behavior: "instant",
-    });
-  animations = gsap.context(() => {
-    buildTour();
-    gsap.utils.toArray(".reveal").forEach((element) => {
-      gsap.from(element, {
-        scrollTrigger: { trigger: element, start: "top 94%", once: true },
-        opacity: 0,
-        y: 45,
-        duration: 0.9,
-        ease: "power3.out",
-      });
-    });
-  });
-}
-motion.onclick = () => {
-  reduced = !reduced;
-  configureMotion();
-};
-preference.onchange = (event) => {
-  reduced = event.matches;
-  configureMotion();
-};
-overview.onpointermove = (event) => {
-  if (current || reduced || event.pointerType !== "mouse") return;
-  gsap.to(".visual img", {
-    rotationY: (event.clientX / innerWidth - 0.5) * 24,
-    rotationX: (0.5 - event.clientY / innerHeight) * 20,
-    duration: 1.1,
+gsap.registerPlugin(ScrollTrigger);
+gsap.matchMedia().add("(prefers-reduced-motion: no-preference)", () => {
+  gsap.from(".intro > *", {
+    y: 24,
+    opacity: 0,
+    duration: 0.85,
+    stagger: 0.1,
     ease: "power3.out",
   });
-};
+  gsap.to(".silk", {
+    scale: 1.24,
+    yPercent: 12,
+    scrollTrigger: {
+      trigger: "#overview",
+      start: "top top",
+      end: "bottom top",
+      scrub: true,
+    },
+  });
+  gsap.to(".float", {
+    rotationX: 48,
+    yPercent: -90,
+    scale: 1.3,
+    opacity: 0,
+    scrollTrigger: {
+      trigger: "#overview",
+      start: "top top",
+      end: "65% top",
+      scrub: true,
+    },
+  });
+  for (const heading of all(".section h2")) {
+    gsap.from(heading, {
+      y: 42,
+      opacity: 0,
+      duration: 0.8,
+      scrollTrigger: { trigger: heading, start: "top 92%" },
+    });
+  }
+});
 
-const viewer = select("dialog");
-const film = select("dialog video");
-const still = select("#still");
-const player = select("#demos video");
-const { clips, hardware } = window.NOTHING_DEMOS;
-const demoButtons = [];
-
-function play(video, clip) {
-  video.poster = clip.poster;
-  video.src = clip.src;
-  video.ariaLabel = clip.title;
-  video.play().catch(() => {
-    // Native controls remain available if autoplay is blocked.
+function renderTour(progress) {
+  const position = progress * articles.length;
+  const current = Math.min(articles.length - 1, Math.floor(position));
+  articles.forEach((article, index) => {
+    const distance = index + 0.5 - position;
+    const active = index === current;
+    const tilt = reduced.matches ? 0 : Math.max(-1, Math.min(1, distance));
+    const opacity = reduced.matches
+      ? Number(active)
+      : gsap.utils.clamp(0, 1, (0.62 - Math.abs(distance)) * 4.5);
+    gsap.set(panels[index], {
+      autoAlpha: opacity,
+      rotationY: -tilt * 44,
+      rotationX: tilt * 13,
+      z: -Math.abs(tilt) * 380,
+      xPercent: tilt * 22,
+      yPercent: -50 + tilt * 16,
+    });
+    gsap.set(article, { autoAlpha: Number(active), yPercent: -50, y: tilt * 60 });
+    steps[index].ariaCurrent = String(active);
   });
 }
+const trigger = ScrollTrigger.create({
+  trigger: tour,
+  start: "top top",
+  end: "bottom bottom",
+  onUpdate: (self) => renderTour(self.progress),
+  onRefresh: (self) => renderTour(self.progress),
+});
+reduced.addEventListener("change", () => renderTour(trigger.progress));
 
-function openViewer(images, autoplay = false) {
-  player.pause();
-  still.replaceChildren(...images);
-  film.hidden = images.length > 0;
-  viewer.showModal();
-  if (!film.hidden) {
-    film.muted = autoplay;
-    play(film, clips[0]);
-  }
+const preview = find("#preview");
+let still = "conversation";
+for (const detail of all("details[data-image]")) {
+  detail.name = "features";
+  detail.ontoggle = () => {
+    if (detail.open) {
+      still = detail.dataset.image;
+      preview.firstElementChild.src = "media/" + still + ".png";
+      preview.firstElementChild.alt =
+        detail.querySelector("summary").textContent;
+      if (!reduced.matches)
+        preview.animate(
+          [
+            { opacity: 0.35, transform: "translateY(15px)" },
+            { opacity: 1, transform: "none" },
+          ],
+          350,
+        );
+    }
+    ScrollTrigger.refresh();
+  };
 }
 
-select(".film").onclick = () => openViewer([]);
-chapters.forEach((article) => {
-  article.querySelector("button").onclick = () => {
-    const plane = article.querySelector(".plane");
-    const images = plane.dataset.originals.split(" ").map((source) => {
-      const image = new Image();
-      image.src = source;
-      image.alt = plane.querySelector("img").alt;
-      return image;
-    });
-    openViewer(images);
-  };
-});
-select("#close").onclick = () => viewer.close();
-viewer.onclick = (event) => {
-  if (event.target === viewer) viewer.close();
+const { clips, vm, hardware } = window.NOTHING_DEMOS;
+const dialog = find("dialog");
+const video = find("video");
+const photo = find("dialog img");
+function show(title, isVideo) {
+  find("#caption").textContent = title;
+  video.hidden = !isVideo;
+  photo.hidden = isVideo;
+  dialog.showModal();
+}
+function play(id) {
+  const clip = clips.find((item) => item.id === id);
+  if (!clip) return;
+  video.poster = clip.poster;
+  video.src = clip.src;
+  show(clip.title, true);
+  video.play().catch(() => {
+    /* Native controls remain available when autoplay is blocked. */
+  });
+}
+function enlarge(name) {
+  photo.src = "media/" + name + ".png";
+  photo.alt =
+    name === "keys" ? "Keyboard shortcuts" : preview.firstElementChild.alt;
+  show(photo.alt, false);
+}
+find("#close").onclick = () => dialog.close();
+dialog.onclick = (e) => {
+  if (e.target === dialog) dialog.close();
 };
-viewer.onclose = () => {
-  film.pause();
-  film.removeAttribute("src");
-  film.load();
+dialog.onclose = () => {
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  const url = new URL(location);
+  url.searchParams.delete("play");
+  history.replaceState(null, "", url);
 };
+preview.onclick = () => enlarge(still);
+all("[data-still]").forEach(
+  (button) => (button.onclick = () => enlarge(button.dataset.still)),
+);
+all("[data-play]").forEach(
+  (button) => (button.onclick = () => play(button.dataset.play)),
+);
 
-function chooseDemo(index, autoplay) {
-  demoButtons.forEach((button, i) =>
-    button.setAttribute("aria-pressed", i === index),
+const switches = all(".switch button");
+const poster = find("#poster");
+function playlist(laptop) {
+  switches.forEach(
+    (button, i) => (button.ariaPressed = String(i === Number(laptop))),
   );
-  const clip = clips[index];
-  if (autoplay) play(player, clip);
-  else {
-    player.src = clip.src;
-    player.poster = clip.poster;
-    player.ariaLabel = clip.title;
+  find("#machine").textContent = laptop
+    ? "HP Victus · GTX 1650 with 4 GB VRAM · Local Fast with Qwen and Vocaela"
+    : "Windows Server 2022 · 8 Xeon vCPUs · Saved routines replay locally without model planning.";
+  const specs = find("dl");
+  specs.replaceChildren();
+  for (const [key, value] of Object.entries(laptop ? hardware : vm)) {
+    const label = document.createElement("dt");
+    const description = document.createElement("dd");
+    label.textContent = key;
+    description.textContent = value;
+    specs.append(label, description);
   }
+  const list = find("#playlist");
+  list.replaceChildren();
+  const titles = [
+    "Create a guest pass",
+    "Update a task board",
+    "Write in Notepad",
+    "Start a rehearsal",
+  ];
+  const ids = laptop
+    ? ["cu-onboarding", "cu-tasks", "cu-notepad", "cu-workspace"]
+    : ["form", "tasks", "note", "focus"];
+  ids.forEach((id, i) => {
+    const clip = clips.find((item) => item.id === id);
+    const item = document.createElement("button");
+    item.textContent = laptop
+      ? [
+          "Fill a web form",
+          "Triage tasks",
+          "Write in Notepad",
+          "Set a focus timer",
+        ][i]
+      : titles[i];
+    function select() {
+      all("#playlist button").forEach(
+        (button) => (button.ariaCurrent = String(button === item)),
+      );
+      poster.firstElementChild.src = clip.poster;
+      poster.ariaLabel = "Play " + item.textContent;
+      poster.onclick = () => play(id);
+    }
+    list.append(item);
+    item.onfocus = item.onmouseenter = select;
+    item.onclick = () => {
+      select();
+      play(id);
+    };
+    if (i === 0) select();
+  });
 }
-
-const titles = [
-  "Launch film",
-  "Fill a web form",
-  "Update a task board",
-  "Write in Notepad",
-  "Set a focus timer",
-];
-clips.forEach((clip, index) => {
-  const button = document.createElement("button");
-  const time = document.createElement("span");
-  time.textContent = clip.runtime;
-  const preview = new Image();
-  preview.alt = "";
-  preview.src = clip.poster;
-  preview.loading = "lazy";
-  button.append(preview, titles[index], time);
-  button.onclick = () => (index ? chooseDemo(index, true) : openViewer([]));
-  demoButtons.push(button);
-  select("#playlist").append(button);
-});
-
-const labels = [
-  "Laptop",
-  "Processor",
-  "Graphics",
-  "Memory",
-  "Storage",
-  "Display",
-  "Windows",
-  "Local model",
-];
-Object.values(hardware).forEach((value, index) => {
-  const label = document.createElement("dt");
-  const data = document.createElement("dd");
-  label.textContent = labels[index];
-  data.textContent = value;
-  select("dl").append(label, data);
-});
-
-const examples = [...document.querySelectorAll("figure")];
-document.querySelectorAll(".choices details").forEach((choice, index) => {
-  choice.ontoggle = () => {
-    if (!choice.open) return;
-    examples.forEach((example, i) => (example.hidden = i !== index));
-  };
-  choice.querySelector("summary").onclick = (event) => {
-    if (choice.open) event.preventDefault();
-  };
-});
-
+switches.forEach((button, i) => (button.onclick = () => playlist(i === 1)));
 const requested = new URLSearchParams(location.search).get("play");
-const clipIndex = clips.findIndex((clip) => clip.id === requested);
-chooseDemo(Math.max(clipIndex, 1), clipIndex > 0);
-if (clipIndex === 0) openViewer([], true);
-gsap.registerPlugin(ScrollTrigger);
-configureMotion();
+playlist(requested?.startsWith("cu-") ?? false);
+if (requested) play(requested);

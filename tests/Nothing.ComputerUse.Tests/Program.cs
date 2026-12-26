@@ -52,6 +52,18 @@ async Task RunAsync(string name, Func<Task> test)
     finally { measurements.Add((name, success, timer.Elapsed.TotalMilliseconds)); }
 }
 
+// Bound brushes belong to the current STA and cannot be shared across dispatchers.
+static WpfApp InitializeTheme()
+{
+    var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+    app.Resources.MergedDictionaries.Clear();
+    app.Resources.MergedDictionaries.Add(new ResourceDictionary
+    {
+        Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml")
+    });
+    return app;
+}
+
 void Assert(bool cond, string msg)
 {
     if (!cond) throw new InvalidOperationException(msg);
@@ -282,9 +294,7 @@ Run("Test4.ControllerStopActiveClearsWalkthrough", () =>
 
         var sta = new Thread(() =>
         {
-            var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            if (app.Resources.MergedDictionaries.Count == 0)
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml") });
+            var app = InitializeTheme();
             var ctrl = new ComputerUseController(
                 paths, tempDir, engine, ComputerUseSettings.Default,
                 () => null, () => false, () => InferSsdReasoning.Off, _ => { });
@@ -324,9 +334,7 @@ Run("Test2And4.HudSelectionClearAndDetail", () =>
     {
         try
         {
-            var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            if (app.Resources.MergedDictionaries.Count == 0)
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml") });
+            var app = InitializeTheme();
             var hud = new ComputerUseHud(ComputerUseSettings.Default);
             var inputBox = (WpfTextBox)hud.FindName("InputBox")!;
             var clearBtn = (System.Windows.Controls.Button)hud.FindName("ClearInputButton")!;
@@ -339,7 +347,7 @@ Run("Test2And4.HudSelectionClearAndDetail", () =>
 
             Assert(modeBadge is null && modeBtn is null, "ModeBadgeText and ModeMenuButton must be removed");
             Assert(optionsBtn is not null, "OptionsButton icon must exist");
-            Assert(placeholder.Text == "Ask, guide, or do anything on screen…", $"Unexpected placeholder: '{placeholder.Text}'");
+            Assert(placeholder.Text == "What should I do on screen?", $"Unexpected placeholder: '{placeholder.Text}'");
 
             Assert(inputBox.IsInactiveSelectionHighlightEnabled, "IsInactiveSelectionHighlightEnabled must be true");
             Assert(inputBox.SelectionOpacity >= 0.45, "SelectionOpacity must be clearly visible");
@@ -665,6 +673,17 @@ await RunAsync("Unified.GuideToolExecutionAndControls", async () =>
         // SafetyGuard marks guide as Safe
         var risk = safety.EvaluateTier1(new("guide", Op: "walkthrough", Ref: "1"), null, null, "guide me");
         Assert(risk.Tier == RiskTier.Safe, $"Guide should be Safe, got {risk.Tier}");
+
+        var overlays = new RoutineStore(tempDir).BuildFromTrace("Focus", "", null,
+        [
+            new(1, new("widget", Op: "timer", DurationSec: 300), true, "ok", false, DateTimeOffset.UtcNow),
+            new(2, new("checklist", Items: ["Review {{project}}"], Anchor: "side_right"), true, "ok", false, DateTimeOffset.UtcNow),
+        ], refs);
+        Assert(overlays.Steps.Length == 2 && overlays.Steps[0].DurationSec == 300, "Preserve timers and checklists");
+        Assert(RoutineStore.ExtractVariables(overlays).Single() == "project", "Checklist variables");
+        Assert(RoutineStore.ApplyVariables(overlays, new Dictionary<string, string> { ["project"] = "print" })
+            .Steps[1].Items?.Single() == "Review print", "Fill checklist variables");
+        Assert(!RoutineStore.CanReplay(new("checklist", Items: ["password=FixtureOnly42"]), null), "Protect checklist fields");
 
         // RoutineStore skips guide/say while keeping interact
         var rs = new RoutineStore(tempDir);
@@ -1584,9 +1603,7 @@ Run("Settings.SimplifiedTabbedUiAndHub", () =>
     {
         try
         {
-            var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            if (app.Resources.MergedDictionaries.Count == 0)
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml") });
+            var app = InitializeTheme();
 
             var owner = new Window { Width = 100, Height = 100, ShowInTaskbar = false, WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent };
             owner.Show();
@@ -1871,9 +1888,7 @@ Run("Hud.CleanMinimalCapsule", () =>
     {
         try
         {
-            var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            if (app.Resources.MergedDictionaries.Count == 0)
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml") });
+            var app = InitializeTheme();
             var hud = new ComputerUseHud(ComputerUseSettings.Default);
             var groundingPill = (Border)hud.FindName("GroundingPill")!;
             var latencyPill = (Border)hud.FindName("LatencyPill")!;
@@ -2334,9 +2349,7 @@ Run("LiveCall.HudCallMorphAndControls", () =>
     {
         try
         {
-            var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            if (app.Resources.MergedDictionaries.Count == 0)
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml") });
+            var app = InitializeTheme();
             var hud = new ComputerUseHud(ComputerUseSettings.Default);
             var callBtn = (System.Windows.Controls.Button)hud.FindName("CallButton")!;
             var muteBtn = (System.Windows.Controls.Button)hud.FindName("MuteCallButton")!;
@@ -2442,9 +2455,7 @@ Run("SkydiveOrb.ActiveTaskAndLiveCallMorph", () =>
     {
         try
         {
-            var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            if (app.Resources.MergedDictionaries.Count == 0)
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml") });
+            var app = InitializeTheme();
             var hud = new ComputerUseHud(ComputerUseSettings.Default);
             var orbDock = (FrameworkElement)hud.FindName("SkydiveOrbDock")!;
             var capsule = (Border)hud.FindName("CapsuleBorder")!;
@@ -2595,9 +2606,7 @@ Run("SkydiveOrb.DarkThemeAndCodexCursor", () =>
     {
         try
         {
-            var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            if (app.Resources.MergedDictionaries.Count == 0)
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml") });
+            var app = InitializeTheme();
             var hud = new ComputerUseHud(ComputerUseSettings.Default);
             var pill = (Border)hud.FindName("SkydivePill")!;
             var statusLbl = (TextBlock)hud.FindName("StatusLabel")!;
@@ -3946,9 +3955,7 @@ Run("Hud.DoubleClickToggleHidesReadyWhenIdle", () =>
     {
         try
         {
-            var app = WpfApp.Current ?? new WpfApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            if (app.Resources.MergedDictionaries.Count == 0)
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml") });
+            var app = InitializeTheme();
             var hud = new ComputerUseHud(ComputerUseSettings.Default);
             var orbDock = (FrameworkElement)hud.FindName("SkydiveOrbDock")!;
             var pill = (Border)hud.FindName("SkydivePill")!;
@@ -4196,10 +4203,7 @@ Run("Ui.ThemeTemplatesEditableComboExpanderMenuItem", () =>
     {
         try
         {
-            var dict = new ResourceDictionary
-            {
-                Source = new Uri("pack://application:,,,/Nothing;component/Views/Theme.xaml"),
-            };
+            var dict = InitializeTheme().Resources.MergedDictionaries.Single();
             double Lum(System.Windows.Media.Brush? b)
             {
                 if (b is not System.Windows.Media.SolidColorBrush s) return 0;
