@@ -35,45 +35,59 @@ function measureTour() {
   size.tour = tour.offsetHeight;
   size.depth = depth.offsetWidth;
   size.panels = panels.map((panel) => panel.offsetHeight || 1);
+  size.widths = panels.map((panel) => panel.offsetWidth);
 }
 
+const seam = document.createElement("div");
+seam.className = "seam";
+seam.append(document.createElement("i"));
+panels.at(-1).before(seam);
+
 // position 0..4 runs through the chapters; below 0 the first one is still arriving.
-// The panels are faces of one card. It rests in the middle, slows to a stop at the side and
-// turns over there, so the next image comes up in exactly the place the last one left.
+// The panels share one pose, so they move as a single screen: it rests in the middle, drifts to
+// the side and back. While it is out there, a line of light crosses it and leaves the next image.
 function renderTour(position) {
   const last = articles.length - 1;
   const current = gsap.utils.clamp(0, last, Math.floor(position));
+  const boundary = gsap.utils.clamp(1, last, Math.round(position));
+  const swept = animated ? ease((position - boundary + 0.2) / 0.4) : Number(position >= boundary);
+  const lead = boundary % 2 ? 1 : -1;
+
+  let offset = current + 0.5 - position;
+  if (current === 0 && offset > 0) offset *= 0.3;
+  if (current === last && offset < 0) offset *= 0.5;
+  const exit = current % 2 ? 1 : -1;
+  const side = offset > 0 ? -exit : exit;
+  const away = ease(Math.abs(offset) * 2);
+  const pose = animated
+    ? { x: side * away * size.depth * 0.11, z: -130 * away, rotationY: -side * away * 8 }
+    : { x: 0, z: 0, rotationY: 0 };
+  const line = lead * (swept - 0.5) * size.depth * 1.08;
+
   articles.forEach((article, index) => {
     const active = index === current;
-    let distance = index + 0.5 - position;
-    if (index === 0 && distance > 0) distance *= 0.3;
-    if (index === last && distance < 0) distance *= 0.5;
-    const turn = Math.min(2, Math.abs(distance) * 2);
-    const fold = turn > 1 ? 2 - turn : turn;
-    const away = ease(fold);
-    const exit = index % 2 ? 1 : -1;
-    const side = distance > 0 ? -exit : exit;
-    const angle = 90 * fold ** 1.7;
-    const beside = size.panels[index + (distance > 0 ? -1 : 1)] ?? size.panels[index];
-    gsap.set(panels[index], {
-      autoAlpha: animated ? Number(turn < 2) : Number(active),
-      rotationY: animated ? -side * (turn > 1 ? 180 - angle : angle) : 0,
-      rotationX: animated ? 7 * Math.sin(Math.PI * turn) : 0,
-      rotationZ: animated ? side * away * 4 : 0,
-      z: animated ? away * 150 : 0,
-      x: animated ? side * away * size.depth * 0.3 : 0,
-      yPercent: -50,
-      scale: animated ? 1 + (Math.sqrt(beside / size.panels[index]) - 1) * away : 1,
-    });
+    const leaving = index === boundary - 1;
+    const shown = (leaving && swept < 1) || (index === boundary && swept > 0);
+    const half = size.widths[index] / 2;
+    // The image being left keeps the part ahead of the light, the next one the part behind it.
+    const cut = shown && swept > 0 && swept < 1 ? half + (leaving === lead > 0 ? line : -line) : -200;
+    const inset = leaving === lead > 0 ? `-200px -200px -200px ${cut}px` : `-200px ${cut}px -200px -200px`;
+    gsap.set(panels[index], { ...pose, autoAlpha: Number(shown), yPercent: -50, clipPath: `inset(${inset})` });
+
+    const distance = index + 0.5 - position;
+    const turn = Math.abs(distance) * (index === 0 && distance > 0 ? 0.6 : index === last && distance < 0 ? 1 : 2);
     gsap.set(article, {
-      autoAlpha: animated ? ease((0.58 - turn) / 0.3) : Number(active),
+      autoAlpha: animated ? ease((0.62 - turn) / 0.3) : Number(active),
       yPercent: -50,
-      y: animated ? Math.sign(distance) * ease(turn) * 70 : 0,
+      y: animated ? Math.sign(distance) * ease(turn) * 44 : 0,
     });
     article.style.pointerEvents = active ? "auto" : "none";
     steps[index].ariaCurrent = String(active);
     steps[index].style.setProperty("--fill", gsap.utils.clamp(0, 1, position - index));
   });
+  const height = size.panels[boundary - 1] + (size.panels[boundary] - size.panels[boundary - 1]) * swept;
+  gsap.set(seam, { ...pose, z: pose.z + 4, height, yPercent: -50, autoAlpha: animated ? Math.sin(Math.PI * swept) ** 0.7 : 0 });
+  gsap.set(seam.firstChild, { x: line });
 }
 function updateTour() {
   const top = tour.getBoundingClientRect().top;
