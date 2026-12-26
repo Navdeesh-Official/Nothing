@@ -9,7 +9,7 @@ function glide(top) {
 }
 const tour = find("#tour");
 const articles = all("article");
-const panels = all(".depth img");
+const panels = all(".depth > *");
 const steps = articles.map((article, index) => {
   const button = document.createElement("button");
   button.ariaLabel = article.querySelector("small").textContent;
@@ -76,13 +76,15 @@ ScrollTrigger.create({
 updateTour();
 
 const preview = find("#preview");
-let still = "conversation";
+let still = preview.firstElementChild;
 for (const detail of all("details[data-image]")) {
   detail.name = "features";
   detail.ontoggle = () => {
     if (detail.open) {
-      still = detail.dataset.image;
-      preview.firstElementChild.src = "media/" + still + ".png";
+      still.dataset.shot = detail.dataset.image;
+      if (detail.dataset.flip === undefined) delete still.dataset.flip;
+      else still.dataset.flip = "";
+      still.src = shot(still.dataset.shot, flipped(still));
       preview.firstElementChild.alt =
         detail.querySelector("summary").textContent;
       if (animated)
@@ -120,11 +122,10 @@ function play(id) {
     /* Native controls remain available when autoplay is blocked. */
   });
 }
-function enlarge(name) {
-  photo.src = "media/" + name + ".png";
-  photo.alt =
-    name === "keys" ? "Keyboard shortcuts" : preview.firstElementChild.alt;
-  show(photo.alt, false);
+function enlarge(name, flip, title) {
+  photo.src = shot(name, flip);
+  photo.alt = title;
+  show(title, false);
 }
 find("#close").onclick = () => dialog.close();
 dialog.onclick = (e) => {
@@ -139,9 +140,9 @@ dialog.onclose = () => {
   url.searchParams.delete("play");
   history.replaceState(null, "", url);
 };
-preview.onclick = () => enlarge(still);
+preview.onclick = () => enlarge(still.dataset.shot, flipped(still), still.alt);
 all("[data-still]").forEach(
-  (button) => (button.onclick = () => enlarge(button.dataset.still)),
+  (button) => (button.onclick = () => enlarge(button.dataset.still, false, "Keyboard shortcuts")),
 );
 all("[data-play]").forEach(
   (button) => (button.onclick = () => play(button.dataset.play)),

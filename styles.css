@@ -223,12 +223,24 @@ h1 {
   top: 53%;
   transform-style: preserve-3d;
 }
-.depth img {
+.depth > * {
   position: absolute;
   top: 0;
   backface-visibility: hidden;
 }
-.depth img:last-child {
+.layered {
+  width: 100%;
+  transform-style: preserve-3d;
+}
+.depth .layered .lifted {
+  position: absolute;
+  width: 35%;
+  left: 32.5%;
+  top: 0.8%;
+  border: 0;
+  transform: translateZ(24px);
+}
+.depth > :last-child {
   width: 59%;
   left: 20%;
 }
@@ -242,7 +254,7 @@ article {
   position: absolute;
 }
 article:not(:first-child),
-.depth img:not(:first-child) {
+.depth > :not(:first-child) {
   visibility: hidden;
 }
 small {
@@ -745,59 +757,130 @@ small {
   align-items: center;
 }
 #keyname {
-  font-size: clamp(42px, 7.6vw, 138px);
+  font-size: clamp(38px, min(6.4vw, 11svh), 116px);
+}
+.opened {
+  height: 32svh;
+  width: 100%;
+  margin: 3svh 0 4svh;
+  display: grid;
+  place-items: center;
+  perspective: 1200px;
+}
+.opened > * {
+  max-width: min(88vw, 660px);
+  max-height: 32svh;
+  border-radius: 14px;
+  filter: drop-shadow(0 30px 50px #000b);
+}
+.voice {
+  width: min(80vw, 600px);
+  fill: white;
+}
+.voice rect {
+  transform-origin: 50% 50%;
+  transform-box: fill-box;
+  transform: scaleY(calc(var(--h) * 0.6));
+  fill: color-mix(in srgb, var(--accent) 60%, white);
+}
+.motion .voice rect {
+  animation: speak 1.1s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i) * var(--i) * -0.37s);
+}
+@keyframes speak {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(var(--h));
+  }
 }
 .combo {
   --pulse: 1;
   position: relative;
   display: flex;
   justify-content: center;
-  gap: clamp(10px, 1.6vw, 26px);
-  margin: 7svh 0 8svh;
-  perspective: 1000px;
-  transform-style: preserve-3d;
+  align-items: center;
+  gap: clamp(8px, 1.1vw, 18px);
+  margin-bottom: 4svh;
+  perspective: 900px;
 }
 .combo:before {
   content: "";
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 900px;
-  height: 500px;
+  width: 1100px;
+  height: 460px;
   translate: -50% -50%;
   pointer-events: none;
   z-index: -1;
   background: radial-gradient(closest-side, var(--accent), transparent);
-  opacity: calc((1 - var(--pulse)) * 0.55);
-  scale: calc(0.35 + var(--pulse));
+  opacity: calc((1 - var(--pulse)) * 0.6);
+  scale: calc(0.25 + var(--pulse));
+}
+.combo em {
+  font-style: normal;
+  color: #ffffff80;
+  font-size: 22px;
 }
 .cap {
+  position: relative;
   display: block;
-  height: clamp(76px, 9vw, 148px);
-  min-width: clamp(76px, 9vw, 148px);
-  padding-bottom: 14px;
-  border-radius: 24px;
-  background: linear-gradient(#17171f, #08080c);
+  height: clamp(66px, 11svh, 112px);
+  min-width: clamp(66px, 11svh, 112px);
+  border-radius: 22px;
+  background: #050509;
   box-shadow:
-    0 40px 70px #000c,
-    0 0 0 1px #ffffff1c;
+    inset 0 0 0 1px #ffffff1f,
+    0 26px 50px #000c;
 }
 .cap.wide {
-  min-width: clamp(170px, 27vw, 430px);
+  min-width: clamp(160px, 21vw, 320px);
+}
+/* Light under the key, seen only while it is down. */
+.cap b {
+  position: absolute;
+  inset: 6px;
+  border-radius: 20px;
+  opacity: 0;
+  background: var(--accent);
+  box-shadow:
+    0 0 34px 6px var(--accent),
+    0 0 110px 20px color-mix(in srgb, var(--accent) 60%, transparent);
+  transition: opacity 0.5s;
 }
 .cap i {
-  height: 100%;
+  position: absolute;
+  inset: 0 3px 13px;
   display: grid;
   place-items: center;
-  border-radius: 22px;
+  border-radius: 19px;
   font-style: normal;
   font-weight: 540;
-  font-size: clamp(20px, 2.1vw, 34px);
-  padding: 0 18px;
-  background: linear-gradient(165deg, #44444f, #1a1a22 62%);
+  font-size: clamp(18px, 2.7svh, 28px);
+  background: linear-gradient(170deg, #4b4b58, #23232d 55%, #191920);
   box-shadow:
     inset 0 1px 0 #ffffff80,
-    inset 0 -10px 20px #0006;
+    inset 0 -1px 0 #00000080,
+    0 13px 0 -1px #101016;
+  transition:
+    transform 0.32s cubic-bezier(0.2, 1.6, 0.4, 1),
+    box-shadow 0.32s,
+    color 0.3s;
+}
+.cap.down i {
+  transform: translateY(10px);
+  color: color-mix(in srgb, var(--accent) 55%, white);
+  box-shadow:
+    inset 0 1px 0 #ffffff59,
+    inset 0 -1px 0 #00000080,
+    0 3px 0 -1px #101016;
+  transition-duration: 0.07s;
+}
+.cap.down b {
+  opacity: 1;
+  transition-duration: 0.07s;
 }
 .combos {
   display: flex;
@@ -815,11 +898,36 @@ small {
   color: white;
   border-color: var(--accent);
 }
+.theme {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin-top: 1.6svh;
+}
 .accents {
   display: flex;
-  gap: 8px;
-  margin-top: 26px;
-  justify-content: center;
+  gap: 6px;
+}
+#mode {
+  height: 38px;
+  padding: 0 17px;
+  border-radius: 30px;
+  border: 1px solid #ffffff40;
+  font-size: 14px;
+}
+#mode[aria-pressed="true"] {
+  background: white;
+  color: #08080b;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 2;
 }
 .accents button {
   width: 44px;
@@ -983,8 +1091,15 @@ summary {
     width: 1300px;
     margin-left: -650px;
   }
-  .combo {
-    margin: 5svh 0 6svh;
+  .opened {
+    height: 25svh;
+  }
+  .opened > * {
+    max-height: 25svh;
+  }
+  .combos {
+    gap: 2px 20px;
+    font-size: 15px;
   }
 }
 
