@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.5.0
+
+### Added
+- **Model library:** Open **Settings → Model library** to search Hugging Face, see which models suit your PC, and download, switch or delete them. Downloads show progress, continue after an interruption and are checked before use. Vision models include the file they need to read images.
+- **Speech and image downloads:** Get more accurate or multilingual speech models, or install local image generation, from the same window.
+- You can now keep more than ten local models.
+
+### Fixed
+- **Speech works after a normal install.** The speech engine and an English model are now included. Earlier installers left them out.
+- **Image generation works after a normal install** once downloaded from the model library.
+- QR codes and barcodes no longer need Python. The webcam now falls back to the Windows camera API when Python isn't installed.
+- Live Call lists only the voices your PC can play.
+- The slim edition can download the local model engine from the model library.
+
 ## 2.4.1
 
 ### Fixed

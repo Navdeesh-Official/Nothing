@@ -38,7 +38,7 @@ internal static class InstallerEngine
     private static HttpClient CreateHttp()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"NothingSetup/2.4.1 (+https://github.com/{RepoOwner}/{RepoName})");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"NothingSetup/2.5.0 (+https://github.com/{RepoOwner}/{RepoName})");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
@@ -124,7 +124,7 @@ internal static class InstallerEngine
         try
         {
             string zipPath;
-            string version = "2.4.1";
+            string version = "2.5.0";
             string? expectedHash = null;
 
             string? localZip = FindLocalZip(opts.Edition);

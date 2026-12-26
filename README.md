@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://navdeesh-official.github.io/Nothing/"><strong>Product Website</strong></a> •
-  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>Download v2.4.1</strong></a> •
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>Download v2.5.0</strong></a> •
   <a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><strong>Watch Film</strong></a> •
   <a href="#complete-feature-suite">Capabilities</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -70,13 +70,13 @@ Nothing is not just a Computer Use loop. Every build ships the complete Windows 
 
 | Pillar | What you get |
 | --- | --- |
-| **Desktop Chat & Thinking** | Streaming Markdown, syntax-highlighted code (AvalonEdit), collapsible reasoning, up to 10 local GGUF slots (`Ctrl+0`–`Ctrl+9`), multi-provider manager, and `IsComputerUseOnly` filtering so grounding models never clutter Chat. |
+| **Desktop Chat & Thinking** | Streaming Markdown, syntax-highlighted code (AvalonEdit), collapsible reasoning, a model library that downloads GGUF models from Hugging Face, `Ctrl+0`–`Ctrl+9` for the first ten, multi-provider manager, and `IsComputerUseOnly` filtering so grounding models never clutter Chat. |
 | **Interactive Reply Widgets** | Inline `bar`, `line`, `area`, `pie`, `donut`, `scatter`, and `progress` charts, sortable tables, metric cards, steps, timelines, persistent checklists, tabs, accordions, and option pickers. |
 | **250-Page Document Q&A** | Attach PDFs, DOCX, DOC, ODT, RTF, PPTX, PPT, PPSX, ODP (up to **250 pages/slides · 100 MB**), plus TXT, Markdown, CSV, JSON, XML (up to 4 MB), and screenshots. Reads both text and rendered visual pages across batches. |
 | **Agentic Tools & Office Creation** | Toggle Web search (DuckDuckGo / Bing RSS source cards), confirmation-gated PowerShell, and **Create files** (`Ctrl+T`) to generate editable `.pptx` decks, `.docx` reports, and standalone HTML in **8 built-in themes** (`Studio`, `Midnight`, `Botanical`, `Editorial`, `Ocean`, `Ember`, `Violet`, `Monochrome`) with embedded Excel chart workbooks. |
 | **Local Image Generation** | Built-in `stable-diffusion.cpp` (Vulkan) with **DreamShaper 8 LCM** 4-step Fast & Detail presets, custom `.safetensors`/GGUF checkpoints, LoRA styles (`Cubism`, `Post-impressionism`, `Ukiyo-e`), image-to-image, and mask inpainting. |
 | **Computer Use Automation** | **Smart** (`Qwen3.5-4B` vision with layer-split) / **Fast** (`Qwen3.8-4B` + `Vocaela-500M`) local profiles or **Direct ChatGPT OAuth**. 4-tier grounding (UIA3, CDP, OCR, Set-of-Mark), **Smart / Asking / Turbo** security tiers, **Drive / Dry Run / Tutor (Guide only)** postures, background CDP, reusable routines with `{{variables}}`, zero-VLM chess tracking, English & Hinglish instant commands, and double-tap `Esc` override. |
-| **Live Voice & Working Memory** | `Parakeet TDT 0.6B` / `Whisper` STT with **`ScreenVocabularyCorrector`** phonetic alignment, neural TTS, adaptive echo gating, natural barge-in, optional Gemini Live / OpenAI Realtime WebSocket adapter, and a RAM-only UI Navigation Graph. |
+| **Live Voice & Working Memory** | Built-in offline `Whisper` speech recognition (more languages in the model library) with **`ScreenVocabularyCorrector`** phonetic alignment, neural TTS, adaptive echo gating, natural barge-in, optional Gemini Live / OpenAI Realtime WebSocket adapter, and a RAM-only UI Navigation Graph. |
 | **Skydive Overlays & Camera Games** | Centered default floating labels with 9 remembered anchors, pinned notes, counters, timers, checklists, and live **Rock-Paper-Scissors** vs. AI or 2-player referee + diff-gated camera/screen counting. |
 | **Privacy, Security & Doctor** | Pixel-level **sensitive-window blackout** (`BGRA 0,0,0,255`) before OCR/vision/cloud/MCP, `<untrusted_data>` prompt-injection containment, Windows DPAPI secret encryption, multi-key `429` failover, `Nothing.exe --doctor` diagnostics, and zero telemetry. |
 | **Local API & MCP Server** | Loopback-only (`http://127.0.0.1:17870`) OpenAI-compatible `/v1` API, Image MCP (`/mcp`), and opt-in Computer Use MCP (`/mcp/computer-use`) with human-only `Allow Once` gating and snippets for Claude Code, Codex, Cursor, Gemini CLI, `opencode`, and Hermes. |
@@ -125,8 +125,8 @@ Download from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/r
 | Package | Size | What's inside | Best for |
 | --- | ---: | --- | --- |
 | **`NothingSetup.exe`** | Single file | Monochrome per-user Windows installer (**no admin prompt**), Start Menu &amp; Desktop shortcuts, Windows Installed Apps uninstall entry, Full/Slim picker, SHA-256 verification, and offline ZIP auto-detection | First-time installs &amp; seamless upgrades |
-| **`Nothing-v2.4.1-win-x64.zip`** | **144 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
-| **`Nothing-v2.4.1-win-x64-slim.zip`** | **94 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
+| **`Nothing-v2.5.0-win-x64.zip`** | **144 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
+| **`Nothing-v2.5.0-win-x64-slim.zip`** | **94 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
 | **`SHA256SUMS.txt`** | — | SHA-256 digests for release assets | Verifying download integrity |
 
 **Live in-app updates:** Open **Settings → Software updates** inside Nothing to check GitHub Releases automatically, verify `SHA256SUMS.txt`, swap binaries cleanly while keeping your **`Data/`** and **`Models/`** untouched, and restart automatically.
@@ -134,7 +134,7 @@ Download from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/r
 Extract anywhere on Windows 10/11 (x64) and run **`Nothing.exe`**. No weights or personal data are bundled. Verify checksums in PowerShell:
 
 ```powershell
-Get-FileHash .\Nothing-v2.4.1-win-x64.zip -Algorithm SHA256
+Get-FileHash .\Nothing-v2.5.0-win-x64.zip -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -227,7 +227,7 @@ flowchart LR
 ## Documentation
 
 - **[Product Website](https://navdeesh-official.github.io/Nothing/)** — Interactive showcase, specs, and instant-play video theater
-- **[Changelog](CHANGELOG.md)** — Release history (`v2.0.0` → `v2.4.1`)
+- **[Changelog](CHANGELOG.md)** — Release history (`v2.0.0` → `v2.5.0`)
 - **[Desktop Chat, Docs & Agentic Tools](docs/DESKTOP_CHAT_AND_TOOLS.md)** — Interactive widgets, 250-page attachments, Office themes, and Stable Diffusion
 - **[Local API & MCP Server](docs/MCP_AND_LOCAL_API.md)** — `/v1`, `/mcp`, `/mcp/computer-use`, and coding-agent snippets
 - **[Architecture Overview](docs/ARCHITECTURE.md)** — Subsystems, execution loop, and regression baseline
@@ -254,7 +254,7 @@ flowchart LR
 
 <details>
 <summary><strong>Does Nothing work without a dedicated GPU?</strong></summary>
-Yes. Connect your ChatGPT subscription (or any cloud API) for fast execution with minimal local load, or run compact local GGUF models on CPU — Nothing detects your RAM and CPU threads automatically.
+Yes. Connect your ChatGPT subscription (or any cloud API) for fast execution with minimal local load, or download a compact model in **Settings → Model library** and run it on CPU — Nothing detects your RAM and CPU threads automatically.
 </details>
 
 <details>

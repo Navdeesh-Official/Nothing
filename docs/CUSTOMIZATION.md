@@ -51,10 +51,8 @@ By default, new on-screen labels appear cleanly at the **center** of your monito
 Under **Settings → Computer Use → General → Speed & voice**:
 - **Cursor speed:** `Fastest (~250/min)`, `Balanced (recommended)`, `Smooth`, or `Deliberate (audit)`
 - **Speech language (STT):**
-  - `English — Parakeet TDT 0.6B (Fast & accurate)` (default)
-  - `English — Whisper small.en`
-  - `Multilingual (EN / HI / KN) — Whisper small`
-  - `Fastest — Whisper tiny`
+  - `Automatic (Recommended)` (default) uses the English speech model included with Nothing, or Parakeet if you installed it yourself.
+  - Any other speech model you download in **Settings → Model library → Speech**.
 - **Live Call voice:** Pick from neural voices in the dropdown.
 - **Microphone:** Pick `System default microphone` or pin a specific USB/headset mic.
 - **Show live text while speaking** & **Allow interrupting while Nothing is speaking (barge-in)**.
@@ -91,7 +89,7 @@ Open **Settings → Keyboard shortcuts** to customize global bindings:
 
 ## 6. Local GGUF Models (`Models/models.json`)
 
-To add or swap local models, edit `Models/models.json` (paths must stay inside `Models/`):
+The easiest way is **Settings → Model library**, which finds, downloads, switches and deletes models for you. To add your own files, edit `Models/models.json` (paths must stay inside `Models/`):
 
 ```json
 {
