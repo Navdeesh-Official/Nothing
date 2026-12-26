@@ -153,6 +153,7 @@ public partial class MainWindow : Window
         {
             UpdateLayout();
             Desktop.Place(this, screen);
+            if (_compact) FitQuickFeed(Desktop.WorkspaceSize(screen));
             UpdateLayout();
             Desktop.Place(this, screen);
         }
