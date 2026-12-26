@@ -54,6 +54,14 @@ internal sealed class ReflexRouter
             return true;
         }
 
+        if (TryAnswerClock(g, DateTime.Now, out string clock))
+        {
+            badge = "CLOCK";
+            result = new(true, clock, [new(1, new("done", Text: clock), true, clock, false, DateTimeOffset.UtcNow)],
+                TargetProcess: proc, Goal: goal);
+            return true;
+        }
+
         // 2. Last screenshot handoff across turns ("open that screenshot in paint/photos")
         if ((g.Contains("that screenshot") || g.Contains("last screenshot") || g.Contains("the screenshot")) &&
             (g.Contains("open") || g.Contains("show") || g.Contains("bring")) &&
@@ -421,6 +429,31 @@ internal sealed class ReflexRouter
         if (actVerbs.Any(v => g.Contains(v, StringComparison.Ordinal))) return false;
         string[] qSignals = ["?", "what ", "what's", "whats ", "who ", "where ", "when ", "why ", "how ", "summarize", "explain", "describe", "tell me about", "list ", "count "];
         return qSignals.Any(q => g.Contains(q, StringComparison.Ordinal));
+    }
+
+    public static bool TryAnswerClock(string question, DateTime now, out string answer)
+    {
+        answer = question.Trim().TrimEnd('?', '.', '!').ToLowerInvariant().Replace("what's", "what is") switch
+        {
+            "what time is it" or "what time is it now" or "what is the time" or "what is the time now" or "what is the current time" =>
+                $"It's {now:t}.",
+            "what day is it" or "what day is it today" or "what day is today" or "what is the date" or "what is today's date" or
+                "what is the date today" or "what date is it" => $"It's {now:D}.",
+            _ => "",
+        };
+        return answer.Length > 0;
+    }
+
+    /// <summary>A question a small local model should answer in words, since it copies the prompt's examples when asked for actions.</summary>
+    public static bool IsPlainQuestion(string goal, bool vision)
+    {
+        if (!IsScreenQuestionOnly(goal) || LooksCompoundMultitask(goal)) return false;
+        string g = goal.Trim().ToLowerInvariant();
+        string[] openers = ["what ", "what's ", "whats ", "who ", "who's ", "where ", "when ", "why ", "which ", "how ", "is ", "are ", "summarize ", "explain ", "describe ", "tell me about "];
+        string[] actions = ["how do i", "how can i", "show me", "teach me", "label", "callout", "checklist", "timer", "countdown", "webcam", "camera", "qr", "chess", "best move"];
+        string[] visual = ["image", "picture", "photo", "color", "colour", "look like", "chart", "graph", "video", "drawing"];
+        return openers.Any(o => g.StartsWith(o, StringComparison.Ordinal)) && !actions.Any(a => g.Contains(a, StringComparison.Ordinal)) &&
+            !(vision && visual.Any(v => g.Contains(v, StringComparison.Ordinal)));
     }
 
     public static bool IsGuideOnlyNoClickGoal(string goal)
