@@ -79,6 +79,9 @@ internal sealed class FloatingLabelWindow : Window
     private int _prevScoreA = int.MinValue;
     private int _prevScoreB = int.MinValue;
 
+    /// <summary>Synced with ComputerUseSettings.HideCapsuleFromCapture so floating widgets/timers/checklists honor user recording preference.</summary>
+    internal static volatile bool ExcludeFromCapture = true;
+
     public string LabelId => _labelId;
     public bool IsExiting => _isExiting;
     public bool IsHovered => _isHovered;
@@ -198,10 +201,16 @@ internal sealed class FloatingLabelWindow : Window
         {
             _hwnd = new WindowInteropHelper(this).Handle;
             ApplyExtendedStyles(clickThrough: !_isInteractive);
-            ScreenCaptureEngine.ExcludeWindowFromCapture(_hwnd);
+            ScreenCaptureEngine.SetCaptureExcluded(_hwnd, ExcludeFromCapture);
             if (_hasPos)
                 SetWindowPos(_hwnd, new nint(-1), _targetPhysX, _targetPhysY, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
         };
+    }
+
+    internal void ApplyCapturePreference(bool exclude)
+    {
+        if (_hwnd != 0)
+            ScreenCaptureEngine.SetCaptureExcluded(_hwnd, exclude);
     }
 
     public void BindAndShow(LiveLabelState state, bool animateEnter, bool flashUpdate)
@@ -342,12 +351,12 @@ internal sealed class FloatingLabelWindow : Window
             ? Math.Clamp(state.FontPt.Value, 9.0, 96.0)
             : state.Style switch
             {
-                LabelStyle.ConfirmBadge => 11.5,
-                LabelStyle.Badge => 11.0 * clampedScale,
-                LabelStyle.Banner => 16.5 * clampedScale,
-                LabelStyle.Plain => 14.5 * clampedScale,
-                LabelStyle.Pill => 13.0 * clampedScale,
-                _ => 12.6 * clampedScale,
+                LabelStyle.ConfirmBadge => 11.0,
+                LabelStyle.Badge => 10.5 * clampedScale,
+                LabelStyle.Banner => 14.5 * clampedScale,
+                LabelStyle.Plain => 12.8 * clampedScale,
+                LabelStyle.Pill => 11.8 * clampedScale,
+                _ => 11.5 * clampedScale,
             };
 
         if (transparentBg)
@@ -378,10 +387,10 @@ internal sealed class FloatingLabelWindow : Window
             _flashRim.CornerRadius = new CornerRadius(cr.TopLeft + 2);
             _chrome.Padding = state.Style switch
             {
-                LabelStyle.Badge => new Thickness(10, 4, 10, 4),
-                LabelStyle.Banner => new Thickness(20, 10, 20, 10),
-                LabelStyle.Pill => new Thickness(14, 7, 14, 7),
-                _ => new Thickness(14, 10, 14, 10),
+                LabelStyle.Badge => new Thickness(8, 3, 8, 3),
+                LabelStyle.Banner => new Thickness(16, 8, 16, 8),
+                LabelStyle.Pill => new Thickness(11, 5, 11, 5),
+                _ => new Thickness(11, 7, 11, 7),
             };
         }
 
@@ -421,7 +430,7 @@ internal sealed class FloatingLabelWindow : Window
             FontWeight = state.Bold ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = ink,
             TextWrapping = TextWrapping.Wrap,
-            MaxWidth = Math.Min(760, Math.Max(220, 340 * Math.Clamp(state.Scale, 0.7, 3.0))),
+            MaxWidth = Math.Min(720, Math.Max(180, (state.IsDetailed ? 420 : 252) * Math.Clamp(state.Scale, 0.7, 3.0))),
             VerticalAlignment = VerticalAlignment.Center,
         };
 

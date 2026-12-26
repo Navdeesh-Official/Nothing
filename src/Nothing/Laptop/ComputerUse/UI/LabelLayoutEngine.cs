@@ -173,6 +173,56 @@ internal static class LabelLayoutEngine
         return cluttered ? (LabelStyle.Card, !lightBg) : (LabelStyle.Plain, !lightBg);
     }
 
+    public static bool IsDetailedRequest(string? userGoal)
+    {
+        if (string.IsNullOrWhiteSpace(userGoal)) return false;
+        string g = userGoal.ToLowerInvariant();
+        string[] markers =
+        [
+            "in detail", "detailed", "more detail", "full detail", "all details",
+            "step by step", "step-by-step", "walk me through", "explain thoroughly",
+            "comprehensive", "elaborate", "deep dive", "everything about",
+            "full summary", "full explanation", "long explanation", "lots of detail",
+            "lot of detail", "more context", "lots of context", "lot of context",
+            "in depth", "in-depth", "complete guide", "complete list", "list all",
+            "explain everything", "give me details",
+        ];
+        return markers.Any(m => g.Contains(m, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Keeps floating labels sleek and concise by default (~1-2 short lines), expanding only when
+    /// the user explicitly asks for detailed context.
+    /// </summary>
+    public static string CompactLabelText(string text, bool allowDetailed, LabelStyle style)
+    {
+        if (allowDetailed || string.IsNullOrWhiteSpace(text)) return text;
+        string normalized = System.Text.RegularExpressions.Regex.Replace(text.Trim(), @"\s+", " ");
+        int maxChars = style switch
+        {
+            LabelStyle.Pill or LabelStyle.Badge => 72,
+            LabelStyle.Banner => 92,
+            _ => 130,
+        };
+        if (normalized.Length <= maxChars) return normalized;
+
+        // Prefer ending cleanly at a sentence boundary within the budget.
+        int bestSentenceEnd = -1;
+        int minSentence = Math.Max(20, maxChars / 3);
+        for (int i = minSentence; i < maxChars && i < normalized.Length; i++)
+        {
+            char c = normalized[i];
+            if (c is '.' or '!' or '?' && (i + 1 == normalized.Length || normalized[i + 1] == ' '))
+                bestSentenceEnd = i + 1;
+        }
+        if (bestSentenceEnd > 0)
+            return normalized[..bestSentenceEnd].Trim();
+
+        int cut = normalized.LastIndexOf(' ', maxChars - 1);
+        if (cut < minSentence) cut = maxChars - 1;
+        return normalized[..cut].TrimEnd(',', ';', ':', '-', ' ') + "…";
+    }
+
     public static (int PhysW, int PhysH) MeasureLabelPhysSize(
         string text,
         LabelStyle style,
@@ -181,7 +231,8 @@ internal static class LabelLayoutEngine
         bool hasStreamingDot,
         string[]? checklistItems = null,
         string kind = "label",
-        double? fontPt = null)
+        double? fontPt = null,
+        bool isDetailed = false)
     {
         double clampedScale = Math.Clamp(scale, 0.5, 6.0);
         if (kind == "scoreboard")
@@ -193,25 +244,25 @@ internal static class LabelLayoutEngine
 
         double maxDipW = style switch
         {
-            LabelStyle.Banner => Math.Min(860, 480 * Math.Clamp(clampedScale, 0.8, 2.2)),
-            LabelStyle.Pill => Math.Min(840, 340 * Math.Clamp(clampedScale, 0.7, 2.8)),
-            LabelStyle.Card => Math.Min(760, 300 * Math.Clamp(clampedScale, 0.7, 2.8)),
-            LabelStyle.ConfirmBadge => 340,
-            LabelStyle.Badge => 220 * Math.Clamp(clampedScale, 0.7, 2.0),
-            _ => Math.Min(860, 360 * Math.Clamp(clampedScale, 0.7, 2.8)),
+            LabelStyle.Banner => Math.Min(780, (isDetailed ? 520 : 360) * Math.Clamp(clampedScale, 0.8, 2.2)),
+            LabelStyle.Pill => Math.Min(760, (isDetailed ? 380 : 252) * Math.Clamp(clampedScale, 0.7, 2.8)),
+            LabelStyle.Card => Math.Min(720, (isDetailed ? 420 : 248) * Math.Clamp(clampedScale, 0.7, 2.8)),
+            LabelStyle.ConfirmBadge => 320,
+            LabelStyle.Badge => 200 * Math.Clamp(clampedScale, 0.7, 2.0),
+            _ => Math.Min(760, (isDetailed ? 420 : 260) * Math.Clamp(clampedScale, 0.7, 2.8)),
         };
 
         if (checklistItems is { Length: > 0 })
         {
-            double maxLineW = string.IsNullOrWhiteSpace(text) ? 160 : MeasureDip(text, 13 * clampedScale, true, maxDipW, dpiScale).Width + 42;
-            double totalH = string.IsNullOrWhiteSpace(text) ? 18 : MeasureDip(text, 13 * clampedScale, true, maxDipW, dpiScale).Height + 24;
+            double maxLineW = string.IsNullOrWhiteSpace(text) ? 160 : MeasureDip(text, 12.2 * clampedScale, true, maxDipW, dpiScale).Width + 42;
+            double totalH = string.IsNullOrWhiteSpace(text) ? 18 : MeasureDip(text, 12.2 * clampedScale, true, maxDipW, dpiScale).Height + 22;
             foreach (string item in checklistItems)
             {
-                Size sz = MeasureDip(item, 12 * clampedScale, false, maxDipW - 36, dpiScale);
-                maxLineW = Math.Max(maxLineW, sz.Width + 56);
-                totalH += Math.Max(22 * clampedScale, sz.Height + 9);
+                Size sz = MeasureDip(item, 11.4 * clampedScale, false, maxDipW - 36, dpiScale);
+                maxLineW = Math.Max(maxLineW, sz.Width + 52);
+                totalH += Math.Max(20 * clampedScale, sz.Height + 8);
             }
-            return (Math.Max(150, (int)Math.Ceiling(maxLineW * dpiScale)), Math.Max(48, (int)Math.Ceiling((totalH + 10) * dpiScale)));
+            return (Math.Max(140, (int)Math.Ceiling(maxLineW * dpiScale)), Math.Max(44, (int)Math.Ceiling((totalH + 8) * dpiScale)));
         }
 
         string display = hasStreamingDot ? text + "  ●" : text;
@@ -219,35 +270,35 @@ internal static class LabelLayoutEngine
             ? Math.Clamp(fontPt.Value, 9.0, 96.0)
             : style switch
             {
-                LabelStyle.ConfirmBadge => 11.5,
-                LabelStyle.Badge => 11.0 * clampedScale,
-                LabelStyle.Banner => 16.5 * clampedScale,
-                LabelStyle.Plain => 14.5 * clampedScale,
-                LabelStyle.Pill => 13.0 * clampedScale,
-                _ => 12.6 * clampedScale,
+                LabelStyle.ConfirmBadge => 11.0,
+                LabelStyle.Badge => 10.5 * clampedScale,
+                LabelStyle.Banner => 14.5 * clampedScale,
+                LabelStyle.Plain => 12.8 * clampedScale,
+                LabelStyle.Pill => 11.8 * clampedScale,
+                _ => 11.5 * clampedScale,
             };
         Size textSz = MeasureDip(string.IsNullOrEmpty(display) ? " " : display, fontDip, style != LabelStyle.Card, maxDipW, dpiScale);
         double padX = style switch
         {
-            LabelStyle.Banner => 42,
-            LabelStyle.Badge => 22,
-            LabelStyle.Pill => 32 * Math.Min(1.8, clampedScale),
-            LabelStyle.Card => 38,
-            LabelStyle.ConfirmBadge => 26,
-            _ => 14,
+            LabelStyle.Banner => 34,
+            LabelStyle.Badge => 18,
+            LabelStyle.Pill => 24 * Math.Min(1.8, clampedScale),
+            LabelStyle.Card => 26,
+            LabelStyle.ConfirmBadge => 22,
+            _ => 12,
         };
         double padY = style switch
         {
-            LabelStyle.Banner => 24,
-            LabelStyle.Badge => 12,
-            LabelStyle.Pill => 16 * Math.Min(1.6, clampedScale),
-            LabelStyle.Card => 22,
-            LabelStyle.ConfirmBadge => 16,
-            _ => 10,
+            LabelStyle.Banner => 18,
+            LabelStyle.Badge => 10,
+            LabelStyle.Pill => 12 * Math.Min(1.6, clampedScale),
+            LabelStyle.Card => 15,
+            LabelStyle.ConfirmBadge => 12,
+            _ => 8,
         };
         return (
-            Math.Max(64, (int)Math.Ceiling((textSz.Width + padX) * dpiScale)),
-            Math.Max(30, (int)Math.Ceiling((textSz.Height + padY) * dpiScale)));
+            Math.Max(56, (int)Math.Ceiling((textSz.Width + padX) * dpiScale)),
+            Math.Max(26, (int)Math.Ceiling((textSz.Height + padY) * dpiScale)));
     }
 
     public static ScreenRect PlaceLabel(

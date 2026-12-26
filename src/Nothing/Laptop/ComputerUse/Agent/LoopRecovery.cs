@@ -295,6 +295,18 @@ internal sealed class LoopRecovery
               el.Name.Equals("Search", StringComparison.OrdinalIgnoreCase) ||
               el.Name.Contains("Search the web", StringComparison.OrdinalIgnoreCase))));
 
+    public static bool IsLikelyNonRepeatableControl(ComputerUseAction action, SemanticElement? el)
+    {
+        if (action.Action != "interact") return false;
+        string op = (action.Op ?? "click").ToLowerInvariant();
+        if (op is not ("click" or "toggle" or "select" or "fill" or "type")) return false;
+        string name = (el?.Name ?? "").Trim();
+        if (name.Length is > 0 and <= 2) return false; // keypad digits, +, -, ×, ÷, <, >
+        string lower = name.ToLowerInvariant();
+        string[] repeatableTokens = ["next", "prev", "previous", "back", "forward", "undo", "redo", "zoom", "line up", "line down", "page up", "page down", "backspace", "step "];
+        return !repeatableTokens.Any(tok => lower.Contains(tok, StringComparison.Ordinal));
+    }
+
     public static bool IsGenericSearchButtonClick(ComputerUseAction next, ElementRefTable refs)
     {
         if (next.Action is not ("interact" or "find_act") || next.Op is not ("click" or null)) return false;

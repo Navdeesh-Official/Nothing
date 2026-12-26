@@ -50,6 +50,22 @@ internal sealed partial class LabelOverlayManager
     public int ActiveCount { get { lock (_lock) return _labels.Count; } }
     internal int ActiveWindowCount { get { lock (_lock) return _windows.Count; } }
 
+    public void ApplyCaptureExclusion(bool exclude)
+    {
+        FloatingLabelWindow.ExcludeFromCapture = exclude;
+        FloatingLabelWindow[] wins;
+        lock (_lock)
+            wins = _windows.Values.Concat(_pool).Distinct().ToArray();
+        if (wins.Length == 0) return;
+        var disp = TryGetUiDispatcher();
+        if (disp is null || disp.HasShutdownStarted || disp.HasShutdownFinished) return;
+        disp.BeginInvoke(() =>
+        {
+            foreach (var w in wins)
+                w.ApplyCapturePreference(exclude);
+        });
+    }
+
     public LabelOverlayManager(
         IOverlayRenderer overlay,
         ElementRefTable refs,
@@ -225,7 +241,10 @@ internal sealed partial class LabelOverlayManager
         double? fontPt = null,
         bool? bold = null,
         double? opacity = null,
-        bool rememberAnchor = false)
+        bool rememberAnchor = false,
+        bool allowDetailed = false,
+        string? taskTopic = null,
+        string? sourceProcess = null)
     {
         LiveLabelState? existing = null;
         string id;
@@ -256,10 +275,21 @@ internal sealed partial class LabelOverlayManager
         bool effectiveBold = bold ?? existing?.Bold ?? true;
         double effectiveOpacity = Math.Clamp(opacity ?? existing?.Opacity ?? 1.0, 0.2, 1.0);
         bool effectivePinned = pinned ?? existing?.Pinned ?? false;
+        bool effectiveDetailed = allowDetailed || existing?.IsDetailed == true;
+        string displayText = isStreaming || waitForReply || effectiveDetailed
+            ? text
+            : LabelLayoutEngine.CompactLabelText(text, allowDetailed: false, reqStyle == LabelStyle.Auto ? LabelStyle.Plain : reqStyle);
+        string? effProc = !string.IsNullOrWhiteSpace(sourceProcess)
+            ? sourceProcess
+            : targetHwnd != 0 && ElementRefTable.IsWindowAlive(targetHwnd)
+                ? UiaGroundingEngine.GetProcessName(targetHwnd)
+                : existing?.SourceProcess;
+        nint effHwnd = targetHwnd != 0 ? targetHwnd : existing?.SourceHwnd ?? 0;
+        string? effTopic = !string.IsNullOrWhiteSpace(taskTopic) ? taskTopic : existing?.TaskTopic;
 
         (int physW, int physH) = LabelLayoutEngine.MeasureLabelPhysSize(
-            text, reqStyle == LabelStyle.Auto ? LabelStyle.Plain : reqStyle, effectiveScale, dpi,
-            isStreaming || waitForReply, fontPt: effectiveFontPt);
+            displayText, reqStyle == LabelStyle.Auto ? LabelStyle.Plain : reqStyle, effectiveScale, dpi,
+            isStreaming || waitForReply, fontPt: effectiveFontPt, isDetailed: effectiveDetailed);
 
         ScreenRect hudRect = _getHudRect();
         ScreenRect[] others;
@@ -281,8 +311,11 @@ internal sealed partial class LabelOverlayManager
 
         if (resolvedStyle != reqStyle)
         {
+            displayText = isStreaming || waitForReply || effectiveDetailed
+                ? text
+                : LabelLayoutEngine.CompactLabelText(text, allowDetailed: false, resolvedStyle);
             (physW, physH) = LabelLayoutEngine.MeasureLabelPhysSize(
-                text, resolvedStyle, effectiveScale, dpi, isStreaming || waitForReply, fontPt: effectiveFontPt);
+                displayText, resolvedStyle, effectiveScale, dpi, isStreaming || waitForReply, fontPt: effectiveFontPt, isDetailed: effectiveDetailed);
             placed = ReanchorOnResize(effectiveAnchor, placed, physW, physH, targetHwnd, hudRect, dpi);
         }
 
@@ -291,7 +324,7 @@ internal sealed partial class LabelOverlayManager
             ? Math.Clamp(ttlSec.Value, 1.0, 300.0)
             : (pinned == true ? null
                 : (existing?.Pinned == true && pinned is null ? null
-                    : LabelLayoutEngine.ComputeDefaultTtlSeconds(text, resolvedStyle, "label", isStreaming, waitForReply, effectivePinned)));
+                    : LabelLayoutEngine.ComputeDefaultTtlSeconds(displayText, resolvedStyle, "label", isStreaming, waitForReply, effectivePinned)));
         DateTimeOffset? expires = effTtl.HasValue ? DateTimeOffset.UtcNow.AddSeconds(effTtl.Value) : null;
 
         long flashTicks = movingOrScaling ? Stopwatch.GetTimestamp() : (existing?.ScaleFlashStartTicks ?? 0);
@@ -299,7 +332,7 @@ internal sealed partial class LabelOverlayManager
             Id: id,
             Kind: "label",
             Style: resolvedStyle,
-            Text: text,
+            Text: displayText,
             Anchor: effectiveAnchor,
             TargetRef: targetRef,
             Bounds: placed,
@@ -316,7 +349,11 @@ internal sealed partial class LabelOverlayManager
             Opacity: effectiveOpacity,
             BackgroundHex: effectiveBgHex,
             FontPt: effectiveFontPt,
-            Bold: effectiveBold);
+            Bold: effectiveBold,
+            IsDetailed: effectiveDetailed,
+            TaskTopic: effTopic,
+            SourceHwnd: effHwnd,
+            SourceProcess: effProc);
 
         bool isNew = existing is null;
         lock (_lock)
@@ -329,8 +366,8 @@ internal sealed partial class LabelOverlayManager
         PushOneToWindow(state, animateEnter: isNew, flashUpdate: movingOrScaling);
         ScheduleNextExpiry();
         if (isNew) NotifyActiveCount();
-        if (emitTranscript && !isStreaming && !string.IsNullOrWhiteSpace(text))
-            TranscriptEvent?.Invoke("assistant", $"[Label {id}] {text}");
+        if (emitTranscript && !isStreaming && !string.IsNullOrWhiteSpace(displayText))
+            TranscriptEvent?.Invoke("assistant", $"[Label {id}] {displayText}");
         return state;
     }
 
@@ -351,7 +388,7 @@ internal sealed partial class LabelOverlayManager
         {
             if (!_labels.TryGetValue(labelId, out LiveLabelState? cur)) return;
             double dpi = GetDpiForTarget(targetHwnd);
-            (int physW, int physH) = LabelLayoutEngine.MeasureLabelPhysSize(text, cur.Style, cur.Scale, dpi, !done, fontPt: cur.FontPt);
+            (int physW, int physH) = LabelLayoutEngine.MeasureLabelPhysSize(text, cur.Style, cur.Scale, dpi, !done, fontPt: cur.FontPt, isDetailed: cur.IsDetailed);
             ScreenRect nextBounds = ReanchorOnResize(cur.Anchor, cur.Bounds, physW, physH, targetHwnd, _getHudRect(), dpi);
             double? readTtl = LabelLayoutEngine.ComputeDefaultTtlSeconds(text, cur.Style, cur.Kind, isStreaming: false, waitForReply: false, pinned: false);
             DateTimeOffset? nextExp = done && !cur.Pinned && !cur.WaitForReply && readTtl.HasValue
@@ -720,8 +757,8 @@ internal sealed partial class LabelOverlayManager
         string low = trimmed.ToLowerInvariant().TrimEnd('.', '!', '?');
         if (low.Length == 0) return false;
 
-        // Clear all / clear targeted widget
-        if (low is "clear all labels" or "clear labels" or "remove all labels" or "hide all labels" or "clear screen" or "clear overlays")
+        // Clear all / clear targeted widget (accepts natural variations like "remove all the labels on screen")
+        if (IsClearAllLabelsCommand(trimmed))
         {
             Dismiss("all");
             return true;
@@ -843,7 +880,8 @@ internal sealed partial class LabelOverlayManager
                 }
                 Say(body, anchor: cAnchor ?? DefaultAnchor, style: cBg is not null || cPin ? "card" : "pill",
                     colorHex: cColor, backdropMode: cBackdrop, scale: cScale, pinned: cPin,
-                    targetHwnd: targetHwnd, backgroundHex: cBg, fontPt: cPt, rememberAnchor: explicitGlobal);
+                    targetHwnd: targetHwnd, backgroundHex: cBg, fontPt: cPt, rememberAnchor: explicitGlobal,
+                    allowDetailed: true, taskTopic: string.Join(" ", ExtractTopicKeywords(trimmed)));
                 return true;
             }
         }
@@ -1108,6 +1146,139 @@ internal sealed partial class LabelOverlayManager
             if (emitTranscript) TranscriptEvent?.Invoke("assistant", $"[Cleared {removed} label(s)]");
         }
         return removed;
+    }
+
+    private static readonly HashSet<string> TopicStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "the", "and", "for", "with", "that", "this", "from", "into", "about", "what", "when", "where",
+        "who", "why", "how", "can", "you", "could", "would", "please", "just", "now", "open", "launch",
+        "start", "show", "find", "search", "click", "press", "type", "switch", "focus", "bring", "turn",
+        "make", "put", "add", "create", "label", "labels", "note", "notes", "screen", "window", "tab",
+        "page", "app", "here", "there", "all", "new", "back", "next", "previous", "prev", "close",
+        "remove", "clear", "hide", "tell", "give", "help", "over", "under", "above", "below", "near",
+    };
+
+    public static bool IsClearAllLabelsCommand(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return false;
+        string s = input.Trim();
+        s = Regex.Replace(s, @"^(?:please\s+|can\s+you\s+|could\s+you\s+|would\s+you\s+|just\s+|now\s+)+", "", RegexOptions.IgnoreCase);
+        s = s.TrimEnd('.', '!', '?', ',').Trim();
+        s = Regex.Replace(s, @"\s+(?:please|for\s+me|right\s+now|now)$", "", RegexOptions.IgnoreCase).Trim();
+        string low = s.ToLowerInvariant();
+        if (low.Contains(" and ") || low.Contains(" then ")) return false;
+        if (low is "clear screen" or "clean up screen" or "clean up the screen" or "clear the screen" or
+            "clear everything on screen" or "clear everything on the screen" or "erase screen" or "wipe screen")
+            return true;
+        return ClearAllLabelsRegex().IsMatch(low);
+    }
+
+    public static bool IsLabelFollowUpOrMetaCommand(string? prompt)
+    {
+        if (string.IsNullOrWhiteSpace(prompt)) return true;
+        string low = prompt.Trim().ToLowerInvariant().TrimEnd('.', '!', '?');
+        if (low.Length <= 2) return true;
+        if (low is "yes" or "yeah" or "yep" or "no" or "nope" or "ok" or "okay" or "done" or "next" or "back" or "stop" or
+            "continue" or "skip" or "cancel" or "bigger" or "larger" or "smaller" or "pin" or "pin it" or "unpin" or "unpin it" or
+            "keep it" or "keep that" or "i won" or "you won" or "reset score" or "reset scoreboard")
+            return true;
+        string[] metaTokens =
+        [
+            "label", "labels", "note", "notes", "checklist", "callout", "scoreboard", "score", "timer", "clock",
+            "make it ", "change color", "change the color", "move it ", "shift it ", "nudge ", "fade in", "font size",
+            "keep it", "pin it", "pin that", "unpin", "top left", "top right", "bottom left", "bottom right",
+            "left side", "right side", "this video", "this page", "this tab", "it bigger", "it smaller",
+        ];
+        return metaTokens.Any(t => low.Contains(t, StringComparison.Ordinal));
+    }
+
+    public static string[] ExtractTopicKeywords(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        return Regex.Matches(text.ToLowerInvariant(), @"[a-z0-9]{3,}")
+            .Select(m => m.Value)
+            .Where(w => !TopicStopWords.Contains(w))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(16)
+            .ToArray();
+    }
+
+    public static bool IsLabelUnrelatedToNewTask(LiveLabelState label, string newGoal, nint newHwnd, string? newProcess)
+    {
+        if (label.FadeStartTicks != 0 || label.WaitForReply) return false;
+        // Standing desktop widgets persist until explicitly dismissed.
+        if (label.Kind is "confirm" or "clock" or "timer" or "scoreboard") return false;
+        // User-pinned standalone text notes stay until explicitly removed, while task callouts/unpinned labels auto-clean!
+        if (label.Pinned && label.Kind == "label") return false;
+        if (IsLabelFollowUpOrMetaCommand(newGoal)) return false;
+
+        string goalLow = (newGoal ?? "").Trim().ToLowerInvariant();
+        string[] newKeywords = ExtractTopicKeywords(goalLow);
+        string[] labelKeywords = ExtractTopicKeywords($"{label.TaskTopic} {label.Text}");
+
+        bool hasOverlap = newKeywords.Length > 0 && labelKeywords.Length > 0 &&
+                          newKeywords.Any(nk => labelKeywords.Contains(nk, StringComparer.OrdinalIgnoreCase));
+        if (hasOverlap) return false;
+
+        // Switching to a different app window (e.g. Chrome -> Notepad/VS Code/Calculator) clears stale task labels.
+        bool procChanged = !string.IsNullOrWhiteSpace(newProcess) &&
+                           !newProcess.Equals("Nothing", StringComparison.OrdinalIgnoreCase) &&
+                           !string.IsNullOrWhiteSpace(label.SourceProcess) &&
+                           !label.SourceProcess.Equals("Nothing", StringComparison.OrdinalIgnoreCase) &&
+                           !string.Equals(label.SourceProcess, newProcess, StringComparison.OrdinalIgnoreCase);
+        if (procChanged)
+        {
+            if (goalLow.Contains(label.SourceProcess!, StringComparison.OrdinalIgnoreCase))
+                return false;
+            return true;
+        }
+
+        // Starting a distinct new top-level task with zero keyword overlap removes the old task's label.
+        if (label.Kind is "label" or "callout" or "checklist" && newKeywords.Length > 0)
+        {
+            bool isNewTaskVerb = Regex.IsMatch(goalLow,
+                @"^(?:please\s+|can\s+you\s+|could\s+you\s+|now\s+)?(?:open|launch|start|go\s+to|visit|navigate|switch\s+to|focus|bring\s+up|search|play|calculate|create|write|build|check|read|summarize|explain|what\s+is|who\s+is|close|minimize|maximize)\b");
+            if (isNewTaskVerb) return true;
+        }
+
+        return false;
+    }
+
+    public int ClearStaleTaskLabels(string newGoal, nint newHwnd, string? newProcess = null)
+    {
+        if (string.IsNullOrWhiteSpace(newGoal)) return 0;
+        string? proc = !string.IsNullOrWhiteSpace(newProcess)
+            ? newProcess
+            : newHwnd != 0 && ElementRefTable.IsWindowAlive(newHwnd)
+                ? UiaGroundingEngine.GetProcessName(newHwnd)
+                : null;
+
+        long now = Stopwatch.GetTimestamp();
+        var toExit = new List<LiveLabelState>();
+        lock (_lock)
+        {
+            foreach (string k in _labels.Keys.ToArray())
+            {
+                LiveLabelState l = _labels[k];
+                if (IsLabelUnrelatedToNewTask(l, newGoal, newHwnd, proc))
+                {
+                    var fading = l with { FadeStartTicks = now };
+                    _labels[k] = fading;
+                    toExit.Add(fading);
+                }
+            }
+        }
+        if (toExit.Count > 0)
+        {
+            foreach (var item in toExit)
+            {
+                if (item.Kind == "callout") PushCalloutsToVectorOverlay();
+                else AnimateWindowExit(item.Id);
+            }
+            ScheduleNextExpiry();
+            NotifyActiveCount();
+        }
+        return toExit.Count;
     }
 
     public void ClearTransient()
@@ -1546,6 +1717,9 @@ internal sealed partial class LabelOverlayManager
 
     private static System.Windows.Threading.Dispatcher? TryGetUiDispatcher() => WpfApp.Current?.Dispatcher;
     private static string Trim(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
+
+    [GeneratedRegex(@"^(?:remove|clear|delete|dismiss|hide|close|wipe|drop|get\s+rid\s+of)\s+(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:active\s+|current\s+|existing\s+|floating\s+|on[- ]?screen\s+|screen\s+)?(?:labels?|overlays?|notes?|sticky\s+notes?|callouts?|screen\s+marks?)(?:\s+(?:on|from|off)\s+(?:the\s+|my\s+)?screen)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ClearAllLabelsRegex();
 
     [GeneratedRegex(@"(?:(?<n1>\d+)\s*(?<u1>s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+timer|timer\s+(?:for\s+)?(?<n2>\d+)\s*(?<u2>s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours))\b", RegexOptions.IgnoreCase)]
     private static partial Regex TimerCommandRegex();

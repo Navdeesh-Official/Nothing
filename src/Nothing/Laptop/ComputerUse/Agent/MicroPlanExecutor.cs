@@ -258,6 +258,17 @@ internal sealed class MicroPlanExecutor : IActionExecutor
             ComputerUseAction action = batch[bi];
             stepCounter++;
 
+            // Prevent intra-batch duplicate clicks/toggles/fills on non-repeatable controls (e.g. accidental double Submit in one batch).
+            if (bi > 0 &&
+                string.Equals(action.CompactSummary(), batch[bi - 1].CompactSummary(), StringComparison.OrdinalIgnoreCase) &&
+                LoopRecovery.IsLikelyNonRepeatableControl(action, !string.IsNullOrWhiteSpace(action.Ref) ? _refs.Get(action.Ref) : null))
+            {
+                anyStateChange = true;
+                batchObs.Add($"{bi + 1}. SKIPPED duplicate {action.CompactSummary()} in the same batch — inspect updated screen before clicking again.");
+                extraHint = $"Skipped duplicate {action.CompactSummary()}. Check NEW ON SCREEN / current state before repeating it.";
+                break;
+            }
+
             if (action.Action == "done")
             {
                 string summary = (action.Summary ?? action.Text ?? "Done.").Trim();
@@ -563,6 +574,26 @@ internal sealed class MicroPlanExecutor : IActionExecutor
             }
             string titleBeforeExec = currentSnap.WindowTitle;
             string? urlBeforeExec = currentSnap.CdpUrl;
+
+            // Skip redundant identical fill when a previous turn already filled this exact editor/field cleanly.
+            if (action.Action == "interact" && action.Op is "fill" or "type" &&
+                action.ClearFirst && !string.IsNullOrEmpty(action.Text) &&
+                targetEl is { IsPassword: false, IsRedacted: false })
+            {
+                bool alreadyFilledSameText = ctx.Trace.TakeLast(3).Any(prev =>
+                    prev.Succeeded &&
+                    prev.Action.Action == "interact" &&
+                    prev.Action.Op is "fill" or "type" &&
+                    string.Equals(prev.Action.Ref, action.Ref, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(prev.Action.Text, action.Text, StringComparison.Ordinal));
+                if (alreadyFilledSameText)
+                {
+                    batchObs.Add($"{bi + 1}. SKIPPED duplicate fill on [{action.Ref}] — this exact text is already entered in the editor. Move to the next step or call done.");
+                    extraHint = $"[{action.Ref}] was ALREADY filled with that exact text on a prior step. Do NOT repeat fill — call done or proceed.";
+                    break;
+                }
+            }
+
             ToolExecutionResult exec = await _executeAction(
                 action, currentSnap, forceHardware, ctx.OnAnnotate, cancellation,
                 ctx.VocaelaGrounder, ctx.CpuOnly, ctx.ActiveModel, ctx.OnStatus).ConfigureAwait(false);
@@ -579,7 +610,22 @@ internal sealed class MicroPlanExecutor : IActionExecutor
                 if (matches == false)
                     exec = new(false, "Field did not retain the requested value. Re-read the form.");
                 else if (matches == true)
-                    exec = exec with { Message = exec.Message + " Value verified." };
+                {
+                    bool isEditorBody = targetEl.Role is "document" or "edit" or "textbox" && expected.Length >= 15;
+                    exec = exec with
+                    {
+                        Message = exec.Message + (isEditorBody
+                            ? " Value verified — text is already saved; do NOT re-click inside it. Proceed or call done."
+                            : " Value verified.")
+                    };
+                }
+                else if (targetEl.Role is "document" or "edit" or "textbox" && expected.Length >= 10)
+                {
+                    exec = exec with
+                    {
+                        Message = exec.Message + " Text entered into editor — do NOT fill it again unless fixing a typo; proceed or call done."
+                    };
+                }
             }
             string titleAfterExec = activeHwnd != 0 ? UiaGroundingEngine.GetWindowTitle(activeHwnd) : titleBeforeExec;
             _onStepTransition?.Invoke(action, targetEl, titleBeforeExec, urlBeforeExec, exec.Succeeded, titleAfterExec, currentSnap.CdpUrl);
@@ -637,6 +683,7 @@ internal sealed class MicroPlanExecutor : IActionExecutor
             bool deferVisualCycleCheck = SmartHarness.IsVisualTaskGoal(goalLower) && action.Action is "keys" or "hotkey" && exec.Succeeded;
             if (!deferVisualCycleCheck && LoopRecovery.DetectActionCycle(recovery.RecentSteps, out string? cycleDesc) && cycleDesc is not null)
             {
+                if (exec.StateMayHaveChanged) anyStateChange = true;
                 recovery.LoopWarnings++;
                 recovery.RequestEscalation($"cycle detected ({cycleDesc})");
                 bool searchBarLoop = cycleDesc.Contains("interact(", StringComparison.OrdinalIgnoreCase) &&
@@ -653,11 +700,18 @@ internal sealed class MicroPlanExecutor : IActionExecutor
                 break;
             }
 
-            if (recovery.ConsecutiveSameAction >= 2)
+            bool nonRepeatable = LoopRecovery.IsLikelyNonRepeatableControl(action, targetEl);
+            int warnAt = nonRepeatable ? 1 : 2;
+            int stopAt = nonRepeatable ? 3 : 4;
+            if (recovery.ConsecutiveSameAction >= warnAt)
             {
+                if (exec.StateMayHaveChanged) anyStateChange = true;
                 recovery.RequestEscalation($"repeated {recovery.LastActionSig}");
-                extraHint = $"STOP repeating {recovery.LastActionSig}! Pick a different element, scroll, use find_act, or call done/ask.";
-                if (recovery.ConsecutiveSameAction >= 4)
+                string elInfo = targetEl is not null
+                    ? $" (\"{TrimCaption(targetEl.Name, 28)}\"{(!string.IsNullOrWhiteSpace(targetEl.ContextLabel) ? $", in: \"{TrimCaption(targetEl.ContextLabel, 30)}\"" : "")})"
+                    : "";
+                extraHint = $"ALREADY RAN {recovery.LastActionSig} {recovery.ConsecutiveSameAction + 1}x{elInfo}. Check NEW ON SCREEN / current state — do NOT repeat it; pick a different element or call done/ask.";
+                if (recovery.ConsecutiveSameAction >= stopAt)
                     return Terminal(new(false, $"Stopped repeating {recovery.LastActionSig} without progress.", ctx.Trace.ToArray(), TargetProcess: lastTargetProcess, Timings: ctx.TimingLog.ToArray(), Goal: goal));
                 break;
             }

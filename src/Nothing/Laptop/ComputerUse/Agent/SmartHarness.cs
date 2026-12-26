@@ -50,6 +50,19 @@ internal static partial class SmartHarness
         ["notion"] = "https://www.notion.so",
         ["miro"] = "https://miro.com",
         ["2048"] = "https://play2048.co",
+        ["linkedin"] = "https://www.linkedin.com",
+        ["reddit"] = "https://www.reddit.com",
+        ["instagram"] = "https://www.instagram.com",
+        ["netflix"] = "https://www.netflix.com",
+        ["amazon"] = "https://www.amazon.com",
+        ["twitter"] = "https://x.com",
+        ["x"] = "https://x.com",
+        ["discord"] = "https://discord.com/app",
+        ["slack"] = "https://app.slack.com",
+        ["spotify"] = "https://open.spotify.com",
+        ["stackoverflow"] = "https://stackoverflow.com",
+        ["chess.com"] = "https://www.chess.com",
+        ["lichess"] = "https://lichess.org",
     };
 
     private static readonly HashSet<string> WindowChromeNames = new(StringComparer.OrdinalIgnoreCase)
@@ -68,6 +81,25 @@ internal static partial class SmartHarness
 
     public static bool IsEditableRole(string role) =>
         role.ToLowerInvariant() is "edit" or "textbox" or "searchbox" or "combobox" or "document";
+
+    /// <summary>
+    /// Auto-repairs common small-model op/role mismatches (e.g. "fill" on a combobox -> "select",
+    /// "click" with text on an input box -> "fill", "select" on a checkbox/switch -> "toggle").
+    /// </summary>
+    public static string NormalizeInteractOpForRole(string op, string? role, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(role)) return op;
+        string r = role.Trim().ToLowerInvariant();
+        string o = op.Trim().ToLowerInvariant();
+        bool hasText = !string.IsNullOrWhiteSpace(text);
+        if (r is "combobox" or "listbox" or "dropdown" && o is "fill" or "type" && hasText)
+            return "select";
+        if (r is "edit" or "textbox" or "searchbox" or "document" && o == "click" && hasText)
+            return "fill";
+        if (r is "checkbox" or "switch" or "toggle" && o == "select")
+            return "toggle";
+        return o;
+    }
 
     /// <summary>
     /// Cleans small-model ref typos ("[54]", "e12", "id:3") and falls back cleanly to fuzzy
@@ -399,7 +431,41 @@ internal static partial class SmartHarness
         return true;
     }
 
+    public static bool IsOverlayOnlyGoal(string? goal)
+    {
+        if (string.IsNullOrWhiteSpace(goal)) return false;
+        string g = goal.ToLowerInvariant();
+        bool mentionsOverlay = g.Contains("timer") || g.Contains("countdown") || g.Contains("stopwatch") ||
+                               g.Contains("scoreboard") || g.Contains("checklist") || g.Contains("sticky note") ||
+                               g.Contains("floating clock") || g.Contains("live clock") || g.Contains("focus clock") ||
+                               g.Contains("overlay widget") || g.Contains("widget");
+        if (!mentionsOverlay) return false;
+        string[] externalAppMarkers =
+        [
+            "notepad", "word", "excel", "powerpoint", "chrome", "edge", "firefox", "browser",
+            "form", "webpage", "website", "submit", "table", "file", "folder", "explorer",
+            "settings", "click ", "open ", "type in", "write in", "download", "upload", "email",
+        ];
+        return !externalAppMarkers.Any(m => g.Contains(m, StringComparison.Ordinal));
+    }
+
+    public static int? ParseDurationSeconds(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        Match m = DurationTextRegex().Match(text);
+        if (!m.Success || !double.TryParse(m.Groups["num"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) || val <= 0)
+            return null;
+        string unit = m.Groups["unit"].Value.ToLowerInvariant();
+        double seconds = unit.StartsWith("h", StringComparison.Ordinal) ? val * 3600
+            : unit.StartsWith("m", StringComparison.Ordinal) ? val * 60
+            : val;
+        return Math.Clamp((int)Math.Round(seconds), 1, 86400);
+    }
+
     private static string Trim(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+
+    [GeneratedRegex(@"(?<num>\d+(?:\.\d+)?)\s*(?<unit>h(?:our|r)?s?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex DurationTextRegex();
 
     [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)$", RegexOptions.IgnoreCase)]
     private static partial Regex PercentOfRegex();

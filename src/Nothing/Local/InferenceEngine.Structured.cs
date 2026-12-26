@@ -262,7 +262,10 @@ internal sealed partial class InferenceEngine : IInferenceBackend
 
         (string Role, object Content)[] sanitized = SanitizeMessagesForLocalServer(messages);
         int est = EstimateLocalPromptTokens(sanitized, maxTokens, hasImage);
-        int context = Math.Clamp(Math.Max(model.InitialContext, est), 4096, model.ContextLimit);
+        // Keep KV allocation tight (4096 instead of 8192) on text-only local Computer Use turns
+        // to save ~350-500 MiB VRAM on 4 GB GPUs (GTX 1650 etc.); ContextException retry still grows if needed.
+        int preferredCtx = (!hasImage && est <= 3600) ? Math.Min(model.InitialContext, 4096) : model.InitialContext;
+        int context = Math.Clamp(Math.Max(preferredCtx, est), 3072, model.ContextLimit);
         bool isMageVlVision = hasImage && Nothing.ComputerUse.MageVlAdapter.IsMageVlModel(model);
         bool useCachePrompt = true;
         bool useJsonSchema = jsonSchema.HasValue && !model.UsesInferSsd;

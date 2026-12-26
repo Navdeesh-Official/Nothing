@@ -97,7 +97,11 @@ internal sealed record LiveLabelState(
     string? StatusText = null,
     bool IsSingleCounter = false,
     bool AllowRoundControls = false,
-    bool IsPaused = false);
+    bool IsPaused = false,
+    bool IsDetailed = false,
+    string? TaskTopic = null,
+    nint SourceHwnd = 0,
+    string? SourceProcess = null);
 
 internal enum ElementSource { Uia, Cdp, Ocr, VisionSoM }
 
@@ -275,7 +279,8 @@ internal sealed record SemanticElement(
     bool? IsSelected = null,
     bool IsReadOnly = false,
     string? Landmark = null,
-    string Zone = "MAIN PANE")
+    string Zone = "MAIN PANE",
+    string? ContextLabel = null)
 {
     [JsonIgnore]
     internal IUIAutomationElement? Uia3Handle { get; init; }
@@ -322,8 +327,9 @@ internal sealed record SemanticElement(
         string label = string.IsNullOrWhiteSpace(Name) ? "" : $" \"{Truncate(Name, 48)}\"";
         string val = !string.IsNullOrWhiteSpace(Value) && !string.Equals(Value.Trim(), Name?.Trim(), StringComparison.OrdinalIgnoreCase)
             ? $" = \"{Truncate(Value, 42)}\"" : "";
+        string ctx = !string.IsNullOrWhiteSpace(ContextLabel) ? $" (in: \"{Truncate(ContextLabel, 38)}\")" : "";
         string st = states.Count > 0 ? $" ({string.Join(", ", states)})" : "";
-        return $"[{RefId}] {ShortRoleLabel()}{label}{val}{st}";
+        return $"[{RefId}] {ShortRoleLabel()}{label}{ctx}{val}{st}";
     }
 
     public string FormatLine() => FormatCompactLine();

@@ -32,6 +32,21 @@ internal static partial class InstantCommandEngine
     [GeneratedRegex(@"^(?:go\s+to|switch\s+to|open)?\s*tab\s+(?:number\s+)?([1-9])$", RegexOptions.IgnoreCase)]
     private static partial Regex TabNumberRegex();
 
+    [GeneratedRegex(@"^(?:switch\s+to|go\s+to|open|show|find|focus)\s+(?:the\s+|my\s+)?(.+?)\s+tab$|^(?:switch\s+to|go\s+to|find)\s+tab\s+(.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex TabTitleSwitchRegex();
+
+    [GeneratedRegex(@"^close\s+(?:the\s+|my\s+)?(.+?)\s+tab$", RegexOptions.IgnoreCase)]
+    private static partial Regex TabTitleCloseRegex();
+
+    [GeneratedRegex(@"^(?:switch\s+to|focus|bring\s+up|go\s+to|back\s+to|jump\s+to)\s+(?:the\s+|my\s+)?([a-z0-9][a-z0-9\s._'-]{1,40}?)(?:\s+window|\s+app)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex FocusWindowRegex();
+
+    [GeneratedRegex(@"^(?:search\s+(google|youtube|bing|duckduckgo|reddit|github|wikipedia)\s+for|google|youtube)\s+(.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex WebSearchDirectRegex();
+
+    [GeneratedRegex(@"^(?:open|go\s+to|visit|navigate\s+to|launch)\s+(?:the\s+)?(.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex OpenTargetRegex();
+
     [GeneratedRegex(@"^zoom\s+(in|out)(?:\s+(once|twice|thrice|a\s+lot|a\s+little|a\s+bit|(\d{1,2})(?:\s+times?)?))?$", RegexOptions.IgnoreCase)]
     private static partial Regex ZoomRegex();
 
@@ -107,6 +122,13 @@ internal static partial class InstantCommandEngine
         if (TryParseTypeCommand(cleanedRaw, out spec))
             return true;
 
+        // 1a. Remove / clear all on-screen labels & overlays (0 LLM tokens!)
+        if (LabelOverlayManager.IsClearAllLabelsCommand(cleanedRaw))
+        {
+            spec = new("clear_labels", "Cleared all labels", "LABEL");
+            return true;
+        }
+
         // Strip trailing punctuation/politeness for structured desktop commands
         string norm = cleanedRaw.TrimEnd('.', '!', '?', ',').Trim();
         norm = TrailingPoliteRegex().Replace(norm, "").Trim().TrimEnd('.', '!', '?', ',').Trim();
@@ -175,7 +197,11 @@ internal static partial class InstantCommandEngine
             }
         }
 
-        // 9. Fast single keys, arrow repeats, function keys & literal hotkey combos ("press ctrl+shift+p", "down 4 times")
+        // 9. Switch to / open known website, direct URL, or web search (zero-LLM!)
+        if (TryParseOpenOrFocus(norm, g, out spec))
+            return true;
+
+        // 10. Fast single keys, arrow repeats, function keys & literal hotkey combos ("press ctrl+shift+p", "down 4 times")
         if (TryParseFastKey(g, out spec))
             return true;
 
@@ -266,9 +292,14 @@ internal static partial class InstantCommandEngine
         spec = null;
         string lower = cleanedRaw.ToLowerInvariant();
 
-        // Guard against targeting a named field or asking the AI to compose text!
+        // Guard against targeting a named field or asking the AI to compose/chain actions!
         if (lower.StartsWith("type into ", StringComparison.Ordinal) ||
             lower.StartsWith("type in ", StringComparison.Ordinal) ||
+            lower.StartsWith("type a ", StringComparison.Ordinal) ||
+            lower.StartsWith("type an ", StringComparison.Ordinal) ||
+            lower.StartsWith("type me ", StringComparison.Ordinal) ||
+            lower.StartsWith("type about ", StringComparison.Ordinal) ||
+            lower.StartsWith("type code", StringComparison.Ordinal) ||
             lower.StartsWith("write a ", StringComparison.Ordinal) ||
             lower.StartsWith("write an ", StringComparison.Ordinal) ||
             lower.StartsWith("write me ", StringComparison.Ordinal) ||
@@ -292,15 +323,24 @@ internal static partial class InstantCommandEngine
             body = tm.Groups[1].Value.Trim();
             // Reject "type the letter X in..."? No, literal typing is fine unless it starts with "into " / "in the "
             string bl = body.ToLowerInvariant();
-            if (bl.StartsWith("into ", StringComparison.Ordinal) ||
-                bl.StartsWith("in the ", StringComparison.Ordinal) ||
-                bl is "a paragraph" or "some text" or "something" or "this" or "text")
-                return false;
             if (TrailingEnterRegex().IsMatch(body))
             {
                 pressEnter = true;
                 body = TrailingEnterRegex().Replace(body, "").Trim();
             }
+            bl = body.ToLowerInvariant();
+            if (bl.StartsWith("into ", StringComparison.Ordinal) ||
+                bl.StartsWith("in the ", StringComparison.Ordinal) ||
+                bl is "a paragraph" or "some text" or "something" or "this" or "text" ||
+                bl.Contains(", then ", StringComparison.Ordinal) ||
+                bl.Contains(" and then ", StringComparison.Ordinal) ||
+                bl.Contains(" and start ", StringComparison.Ordinal) ||
+                bl.Contains(" and click ", StringComparison.Ordinal) ||
+                bl.Contains(" and open ", StringComparison.Ordinal) ||
+                bl.Contains(" and save ", StringComparison.Ordinal) ||
+                bl.Contains(" in notepad", StringComparison.Ordinal) ||
+                bl.Contains(" in word", StringComparison.Ordinal))
+                return false;
             // Strip matching surrounding quotes while keeping internal text intact
             if (body.Length >= 2 &&
                 ((body[0] == '"' && body[^1] == '"') || (body[0] == '\'' && body[^1] == '\'')))
@@ -358,10 +398,51 @@ internal static partial class InstantCommandEngine
                 spec = new("hotkey", "Opened bookmark dialog", "TAB", Keys: "ctrl+d"); return true;
             case "dev tools" or "devtools" or "open dev tools" or "open devtools" or "inspect element" when isBrowser:
                 spec = new("hotkey", "Toggled DevTools", "KEY", Keys: "ctrl+shift+i"); return true;
-            case "first tab":
+            case "first tab" or "1st tab":
                 spec = new("hotkey", "Tab 1", "TAB", Keys: "ctrl+1"); return true;
-            case "end tab" or "rightmost tab":
+            case "second tab" or "2nd tab":
+                spec = new("hotkey", "Tab 2", "TAB", Keys: "ctrl+2"); return true;
+            case "third tab" or "3rd tab":
+                spec = new("hotkey", "Tab 3", "TAB", Keys: "ctrl+3"); return true;
+            case "fourth tab" or "4th tab":
+                spec = new("hotkey", "Tab 4", "TAB", Keys: "ctrl+4"); return true;
+            case "fifth tab" or "5th tab":
+                spec = new("hotkey", "Tab 5", "TAB", Keys: "ctrl+5"); return true;
+            case "sixth tab" or "6th tab":
+                spec = new("hotkey", "Tab 6", "TAB", Keys: "ctrl+6"); return true;
+            case "seventh tab" or "7th tab":
+                spec = new("hotkey", "Tab 7", "TAB", Keys: "ctrl+7"); return true;
+            case "eighth tab" or "8th tab":
+                spec = new("hotkey", "Tab 8", "TAB", Keys: "ctrl+8"); return true;
+            case "ninth tab" or "9th tab" or "end tab" or "rightmost tab" or "final tab":
                 spec = new("hotkey", "Last tab", "TAB", Keys: "ctrl+9"); return true;
+            case "duplicate tab" or "clone tab":
+                spec = new("duplicate_tab", "Duplicated tab", "TAB"); return true;
+        }
+
+        Match tClose = TabTitleCloseRegex().Match(g);
+        if (tClose.Success)
+        {
+            string tq = tClose.Groups[1].Value.Trim();
+            if (tq.Length is >= 2 and <= 50 && tq is not ("this" or "current" or "the" or "last" or "next" or "previous" or "prev" or "all" or "closed"))
+            {
+                spec = new("close_tab_title", $"Closed \"{tq}\" tab", "TAB", Text: tq);
+                return true;
+            }
+        }
+
+        Match tTitle = TabTitleSwitchRegex().Match(g);
+        if (tTitle.Success)
+        {
+            string tq = (tTitle.Groups[1].Success ? tTitle.Groups[1].Value : tTitle.Groups[2].Value).Trim();
+            if (tq.Length is >= 2 and <= 50 &&
+                !int.TryParse(tq, out _) &&
+                !tq.StartsWith("number ", StringComparison.Ordinal) &&
+                tq is not ("next" or "previous" or "prev" or "new" or "this" or "current" or "last" or "first" or "second" or "third" or "fourth" or "fifth" or "sixth" or "seventh" or "eighth" or "ninth" or "end" or "rightmost" or "final" or "left" or "right" or "incognito" or "closed" or "browser"))
+            {
+                spec = new("switch_tab_title", $"Switched to \"{tq}\" tab", "TAB", Text: tq);
+                return true;
+            }
         }
 
         Match cm = CloseAppRegex().Match(g);
@@ -466,16 +547,36 @@ internal static partial class InstantCommandEngine
         spec = null;
         switch (g)
         {
-            case "mute audio" or "mute sound" or "mute volume" or "mute pc" or "unmute audio" or "unmute sound" or "unmute volume" or "toggle sound":
+            case "mute" or "unmute" or "mute audio" or "mute sound" or "mute volume" or "mute pc" or "unmute audio" or "unmute sound" or "unmute volume" or "toggle sound":
                 spec = new("hotkey", "Toggled system mute", "MEDIA", Keys: "volume_mute"); return true;
             case "next track" or "next song" or "skip song" or "skip track":
                 spec = new("hotkey", "Next track", "MEDIA", Keys: "media_next"); return true;
             case "previous track" or "previous song" or "prev track" or "last song":
                 spec = new("hotkey", "Previous track", "MEDIA", Keys: "media_prev"); return true;
+            case "pause music" or "resume music" or "play music" or "toggle music" or "play pause music":
+                spec = new("hotkey", "Play / Pause media", "MEDIA", Keys: "media_play_pause"); return true;
             case "play" or "pause" or "play pause" or "pause video" or "resume video" or "play video":
                 spec = new("hotkey", "Play / Pause", "MEDIA", Keys: "space"); return true;
-            case "show desktop" or "go to desktop" or "hide all windows":
+            case "show desktop" or "go to desktop" or "hide all windows" or "minimize all" or "minimize all windows":
                 spec = new("hotkey", "Toggled desktop", "SYS", Keys: "win+d"); return true;
+            case "restore all" or "restore all windows" or "unminimize all":
+                spec = new("hotkey", "Restored all windows", "WIN", Keys: "win+shift+m"); return true;
+            case "task view" or "show all windows" or "show open windows" or "show windows":
+                spec = new("hotkey", "Opened Task View", "WIN", Keys: "win+tab"); return true;
+            case "next desktop" or "right desktop" or "switch desktop right" or "next virtual desktop":
+                spec = new("hotkey", "Next virtual desktop", "WIN", Keys: "ctrl+win+right"); return true;
+            case "previous desktop" or "prev desktop" or "left desktop" or "switch desktop left" or "previous virtual desktop":
+                spec = new("hotkey", "Previous virtual desktop", "WIN", Keys: "ctrl+win+left"); return true;
+            case "new desktop" or "new virtual desktop" or "create virtual desktop":
+                spec = new("hotkey", "Created virtual desktop", "WIN", Keys: "ctrl+win+d"); return true;
+            case "close desktop" or "close virtual desktop":
+                spec = new("hotkey", "Closed virtual desktop", "WIN", Keys: "ctrl+win+f4"); return true;
+            case "notification center" or "open notifications" or "show notifications":
+                spec = new("hotkey", "Opened notifications", "SYS", Keys: "win+n"); return true;
+            case "quick settings" or "open quick settings" or "action center":
+                spec = new("hotkey", "Opened Quick Settings", "SYS", Keys: "win+a"); return true;
+            case "open run" or "run dialog":
+                spec = new("hotkey", "Opened Run dialog", "SYS", Keys: "win+r"); return true;
             case "emoji picker" or "open emojis" or "open emoji picker":
                 spec = new("hotkey", "Opened emoji picker", "SYS", Keys: "win+."); return true;
             case "clipboard history" or "open clipboard" or "show clipboard":
@@ -538,9 +639,104 @@ internal static partial class InstantCommandEngine
                 spec = new("hotkey", "Next field", "KEY", Keys: "tab"); return true;
             case "previous field" or "prev field":
                 spec = new("hotkey", "Previous field", "KEY", Keys: "shift+tab"); return true;
+            case "delete word" or "remove word":
+                spec = new("hotkey", "Deleted word", "KEY", Keys: "ctrl+backspace"); return true;
+            case "start of line" or "beginning of line":
+                spec = new("hotkey", "Start of line", "KEY", Keys: "home"); return true;
+            case "end of line":
+                spec = new("hotkey", "End of line", "KEY", Keys: "end"); return true;
         }
         return false;
     }
+
+    private static bool TryParseOpenOrFocus(string norm, string g, out InstantCommandSpec? spec)
+    {
+        spec = null;
+
+        // Direct web search without LLM: "search google for ...", "search youtube for ..."
+        Match sm = WebSearchDirectRegex().Match(norm);
+        if (sm.Success)
+        {
+            string engine = sm.Groups[1].Success ? sm.Groups[1].Value.ToLowerInvariant()
+                : norm.StartsWith("youtube", StringComparison.OrdinalIgnoreCase) ? "youtube" : "google";
+            string query = sm.Groups[2].Value.Trim().Trim('"');
+            if (query.Length is >= 2 and <= 120)
+            {
+                string enc = Uri.EscapeDataString(query);
+                string url = engine switch
+                {
+                    "youtube" => $"https://www.youtube.com/results?search_query={enc}",
+                    "bing" => $"https://www.bing.com/search?q={enc}",
+                    "duckduckgo" => $"https://duckduckgo.com/?q={enc}",
+                    "reddit" => $"https://www.reddit.com/search/?q={enc}",
+                    "github" => $"https://github.com/search?q={enc}",
+                    "wikipedia" => $"https://en.wikipedia.org/wiki/Special:Search?search={enc}",
+                    _ => $"https://www.google.com/search?q={enc}",
+                };
+                spec = new("open_url", $"Searched {engine} for \"{query}\"", "WEB", Text: url);
+                return true;
+            }
+        }
+
+        // Pure site/URL open without LLM ("open youtube", "go to linkedin", "visit github.com")
+        Match om = OpenTargetRegex().Match(norm);
+        if (om.Success)
+        {
+            string rawTarget = om.Groups[1].Value.Trim().TrimEnd('.', ',', '!', '?');
+            string tLow = rawTarget.ToLowerInvariant();
+            if (tLow.StartsWith("http://", StringComparison.Ordinal) || tLow.StartsWith("https://", StringComparison.Ordinal))
+            {
+                spec = new("open_url", $"Opened {rawTarget}", "WEB", Text: rawTarget);
+                return true;
+            }
+            if (IsKnownSiteName(tLow) || LooksLikeBareDomain(tLow))
+            {
+                string resolved = SmartHarness.ResolveSmartUrl(rawTarget);
+                if (!string.IsNullOrWhiteSpace(resolved) && resolved.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                {
+                    spec = new("open_url", $"Opened {rawTarget}", "WEB", Text: resolved);
+                    return true;
+                }
+            }
+            // Note: pure "open <known app>" (e.g. "open chrome") is handled directly as instant open/focus!
+            if (norm.StartsWith("open ", StringComparison.OrdinalIgnoreCase) || norm.StartsWith("launch ", StringComparison.OrdinalIgnoreCase))
+            {
+                if (OsFastPath.IsKnownLaunchableAlias(tLow))
+                {
+                    spec = new("open_app", $"Opening {rawTarget}", "APP", Text: rawTarget);
+                    return true;
+                }
+            }
+        }
+
+        // Switch to already-open window ("switch to chrome", "focus notepad", "bring up vs code", "back to edge")
+        Match fm = FocusWindowRegex().Match(norm);
+        if (fm.Success)
+        {
+            string wq = fm.Groups[1].Value.Trim();
+            string wl = wq.ToLowerInvariant();
+            if (wl.Length is >= 2 and <= 40 &&
+                wl is not ("top" or "bottom" or "left" or "right" or "desktop" or "address bar" or "url bar" or "this" or "it" or "window" or "app" or "tab" or "page" or "previous" or "next" or "first" or "last" or "home" or "back" or "forward" or "me"))
+            {
+                spec = new("focus_window", $"Switched to {wq}", "WIN", Text: wq);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsKnownSiteName(string s) => s is
+        "youtube" or "gmail" or "github" or "google" or "google slides" or "google docs" or
+        "google sheets" or "google drive" or "google calendar" or "chatgpt" or "reddit" or
+        "wikipedia" or "instagram" or "linkedin" or "netflix" or "amazon" or "figma" or
+        "canva" or "excalidraw" or "draw.io" or "drawio" or "notion" or "miro" or "twitter" or
+        "x" or "discord" or "slack" or "spotify" or "stackoverflow" or "chess.com" or "lichess";
+
+    private static bool LooksLikeBareDomain(string s) =>
+        !s.Contains(' ') &&
+        s.Contains('.') &&
+        Regex.IsMatch(s, @"^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|ai|co|in|edu|gov|app|me|tv|gg)(?:/\S*)?$", RegexOptions.IgnoreCase);
 
     private static bool TryParseFastKey(string g, out InstantCommandSpec? spec)
     {
@@ -742,22 +938,34 @@ internal static partial class InstantCommandEngine
         nint activeHwnd,
         UiaGroundingEngine uia,
         ActionActuator actuator,
-        CancellationToken cancellation)
+        CancellationToken cancellation,
+        Action? onClearLabels = null)
     {
         string proc = activeHwnd != 0 ? UiaGroundingEngine.GetProcessName(activeHwnd) : "";
-        if (proc.Equals("Nothing", StringComparison.OrdinalIgnoreCase))
-            return (false, null, null);
         if (!TryParse(prompt, proc, out InstantCommandSpec? spec) || spec is null)
+            return (false, null, null);
+
+        if (spec.Kind == "clear_labels")
+        {
+            var clearSw = Stopwatch.StartNew();
+            onClearLabels?.Invoke();
+            return (true, MakeResult(prompt, proc, spec, clearSw.Elapsed.TotalMilliseconds), spec.Badge);
+        }
+
+        if (proc.Equals("Nothing", StringComparison.OrdinalIgnoreCase) &&
+            spec.Kind is not ("focus_window" or "open_app" or "open_url" or "switch_tab_title" or "close_tab_title"))
             return (false, null, null);
 
         // Let the planned path resolve the target and present any required approval.
         if (spec.Kind == "click_element" || spec.PressEnter ||
             spec.Keys?.ToLowerInvariant().Split('+').Any(key => key.Trim() is "enter" or "return" or "del" or "delete") == true ||
-            PrivacyRedactor.IsBankingOrCredentialContext(UiaGroundingEngine.GetWindowTitle(activeHwnd), proc))
+            (spec.Kind is not ("focus_window" or "open_app" or "open_url") &&
+             PrivacyRedactor.IsBankingOrCredentialContext(UiaGroundingEngine.GetWindowTitle(activeHwnd), proc)))
             return (false, null, null);
 
         var sw = Stopwatch.StartNew();
-        if (spec.Kind != "close_app" && activeHwnd != 0 && ElementRefTable.IsWindowAlive(activeHwnd))
+        if (spec.Kind is not ("close_app" or "focus_window" or "open_app" or "open_url" or "switch_tab_title" or "close_tab_title") &&
+            activeHwnd != 0 && ElementRefTable.IsWindowAlive(activeHwnd))
         {
             bool raised = ActionActuator.FocusOwnerWindow(activeHwnd);
             if (raised) await Task.Delay(25, cancellation).ConfigureAwait(false);
@@ -855,6 +1063,64 @@ internal static partial class InstantCommandEngine
                     : (false, null, null);
             }
 
+            case "focus_window" when !string.IsNullOrWhiteSpace(spec.Text):
+            {
+                if (actuator.Posture != ExecutionPosture.Drive)
+                    return (true, MakeResult(prompt, proc, spec with { DisplaySummary = $"[{actuator.Posture}] Would switch to {spec.Text}" }, sw.Elapsed.TotalMilliseconds), spec.Badge);
+                var os = new OsFastPath(Path.GetTempPath());
+                ToolExecutionResult fr = os.FocusWindow(spec.Text);
+                return fr.Succeeded
+                    ? (true, MakeResult(prompt, proc, spec with { DisplaySummary = fr.Message.TrimEnd('.') }, sw.Elapsed.TotalMilliseconds), spec.Badge)
+                    : (false, null, null);
+            }
+
+            case "open_url" when !string.IsNullOrWhiteSpace(spec.Text):
+            {
+                if (actuator.Posture != ExecutionPosture.Drive)
+                    return (true, MakeResult(prompt, proc, spec with { DisplaySummary = $"[{actuator.Posture}] Would open {spec.Text}" }, sw.Elapsed.TotalMilliseconds), spec.Badge);
+                try
+                {
+                    Process.Start(new ProcessStartInfo(spec.Text) { UseShellExecute = true });
+                    return (true, MakeResult(prompt, proc, spec, sw.Elapsed.TotalMilliseconds), spec.Badge);
+                }
+                catch { return (false, null, null); }
+            }
+
+            case "duplicate_tab":
+            {
+                ActionActuator.WaitForModifiersReleased(60);
+                if (!await actuator.SendHotkeyAsync("ctrl+l", cancellation).ConfigureAwait(false))
+                    return (false, null, null);
+                await Task.Delay(35, cancellation).ConfigureAwait(false);
+                if (!await actuator.SendHotkeyAsync("alt+enter", cancellation).ConfigureAwait(false))
+                    return (false, null, null);
+                return (true, MakeResult(prompt, proc, spec, sw.Elapsed.TotalMilliseconds), spec.Badge);
+            }
+
+            case "switch_tab_title" or "close_tab_title" when !string.IsNullOrWhiteSpace(spec.Text):
+            {
+                nint browserHwnd = CdpBridge.IsBrowserProcess(proc) && activeHwnd != 0
+                    ? activeHwnd
+                    : OsFastPath.FindBrowserWindow();
+                if (browserHwnd == 0) return (false, null, null);
+                ActionActuator.FocusOwnerWindow(browserHwnd);
+                await Task.Delay(30, cancellation).ConfigureAwait(false);
+                SemanticSnapshot snap = uia.CaptureSnapshot(browserHwnd, resetRefs: false, maxNodes: 160);
+                SemanticElement? tab = FindBestBrowserTab(snap, spec.Text);
+                if (tab is null) return (false, null, null);
+                ToolExecutionResult clickRes = await actuator.ClickAsync(tab.RefId, null, null, "left", false, forceHardware: false, cancellation).ConfigureAwait(false);
+                if (!clickRes.Succeeded) return (false, null, null);
+                if (spec.Kind == "close_tab_title")
+                {
+                    await Task.Delay(35, cancellation).ConfigureAwait(false);
+                    await actuator.SendHotkeyAsync("ctrl+w", cancellation).ConfigureAwait(false);
+                    return (true, MakeResult(prompt, UiaGroundingEngine.GetProcessName(browserHwnd),
+                        spec with { DisplaySummary = $"Closed tab \"{tab.Name}\"" }, sw.Elapsed.TotalMilliseconds), spec.Badge);
+                }
+                return (true, MakeResult(prompt, UiaGroundingEngine.GetProcessName(browserHwnd),
+                    spec with { DisplaySummary = $"Switched to tab \"{tab.Name}\"" }, sw.Elapsed.TotalMilliseconds), spec.Badge);
+            }
+
             case "brightness" when spec.Direction is not null:
             {
                 if (actuator.Posture != ExecutionPosture.Drive)
@@ -878,6 +1144,34 @@ internal static partial class InstantCommandEngine
             default:
                 return (false, null, null);
         }
+    }
+
+    internal static SemanticElement? FindBestBrowserTab(SemanticSnapshot snap, string rawQuery)
+    {
+        if (snap.Elements.Length == 0 || string.IsNullOrWhiteSpace(rawQuery)) return null;
+        string q = rawQuery.Trim().ToLowerInvariant();
+        if (q.StartsWith("the ", StringComparison.Ordinal)) q = q[4..].Trim();
+
+        SemanticElement? best = null;
+        int bestScore = 0;
+        foreach (SemanticElement el in snap.Elements)
+        {
+            if (el.Bounds.IsEmpty || string.IsNullOrWhiteSpace(el.Name)) continue;
+            string role = (el.Role ?? "").ToLowerInvariant();
+            if (role is not ("tabitem" or "tab")) continue;
+            string name = el.Name.Trim().ToLowerInvariant();
+            int score = name == q ? 100
+                : name.Split([' ', '-', '_', '|', '/', ':'], StringSplitOptions.RemoveEmptyEntries).Contains(q) ? 90
+                : name.StartsWith(q, StringComparison.Ordinal) ? 84
+                : name.Contains(q, StringComparison.Ordinal) ? 72
+                : 0;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = el;
+            }
+        }
+        return best;
     }
 
     private static AgentRunResult MakeResult(string goal, string proc, InstantCommandSpec spec, double elapsedMs) =>

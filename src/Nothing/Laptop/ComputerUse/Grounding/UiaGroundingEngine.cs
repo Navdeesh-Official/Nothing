@@ -35,7 +35,9 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
     private IUIAutomation? _automation;
     private IUIAutomationCacheRequest? _snapshotCache;
     private IUIAutomationCacheRequest? _eventCache;
+    private IUIAutomationCacheRequest? _nameOnlyCache;
     private IUIAutomationCondition? _snapshotCondition;
+    private IUIAutomationCondition? _textOnlyCondition;
     private IUIAutomationElement? _rootElement;
     private IUIAutomationElement? _watchedElement;
     private FocusHandlerImpl? _focusHandler;
@@ -49,6 +51,8 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
     private readonly Dictionary<string, ElementSignature> _lastState = new(StringComparer.OrdinalIgnoreCase);
     private nint _lastWindowHwnd;
     private string _lastWindowTitle = "";
+    private nint _lastTextsHwnd;
+    private string[] _lastVisibleTexts = [];
     private long _eventSequence;
     private volatile bool _disposed;
 
@@ -108,7 +112,9 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
             _mtaReady.Set();
             _snapshotCache = null;
             _eventCache = null;
+            _nameOnlyCache = null;
             _snapshotCondition = null;
+            _textOnlyCondition = null;
             _rootElement = null;
             _automation = null;
             if (didInit) Uia3.CoUninitialize();
@@ -196,6 +202,29 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
             auto.CreateAndCondition(onScreen, orCond, out _snapshotCondition);
         else
             _snapshotCondition = controlView ?? onScreen;
+
+        // Lightweight text/status cache for duplicate-button row disambiguation and post-action NEW ON SCREEN diffs.
+        if (auto.CreateCacheRequest(out IUIAutomationCacheRequest? nameCr) >= 0 && nameCr is not null)
+        {
+            nameCr.put_TreeScope(Uia3TreeScope.Element);
+            nameCr.put_AutomationElementMode(Uia3AutomationElementMode.None);
+            nameCr.AddProperty(Uia3.UIA_NamePropertyId);
+            nameCr.AddProperty(Uia3.UIA_BoundingRectanglePropertyId);
+            nameCr.AddProperty(Uia3.UIA_IsPasswordPropertyId);
+            nameCr.AddProperty(Uia3.UIA_IsOffscreenPropertyId);
+            _nameOnlyCache = nameCr;
+        }
+        IUIAutomationCondition? textCond = null, statusCond = null, textOrStatus = null;
+        auto.CreatePropertyCondition(Uia3.UIA_ControlTypePropertyId, Uia3.IntVariant(Uia3.UIA_TextControlTypeId), out textCond);
+        auto.CreatePropertyCondition(Uia3.UIA_ControlTypePropertyId, Uia3.IntVariant(Uia3.UIA_StatusBarControlTypeId), out statusCond);
+        if (textCond is not null && statusCond is not null)
+            auto.CreateOrCondition(textCond, statusCond, out textOrStatus);
+        else
+            textOrStatus = textCond ?? statusCond;
+        if (textOrStatus is not null && onScreen is not null)
+            auto.CreateAndCondition(onScreen, textOrStatus, out _textOnlyCondition);
+        else
+            _textOnlyCondition = textOrStatus;
     }
 
     private T RunOnMta<T>(Func<T> func, T defaultValue, int timeoutMs = 1500)
@@ -548,6 +577,12 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         PopulateEditValuesLazily(pruned);
         AssignSpatialZones(pruned, winBounds);
 
+        // Single bounded Text/StatusBar pass powers both duplicate-row disambiguation and post-action NEW ON SCREEN diffs.
+        (string Text, ScreenRect Bounds)[] visibleTextNodes = sensitiveWindow
+            ? []
+            : RunOnMta(() => ReadVisibleTextNodesOnMta(hwnd, winBounds), defaultValue: [], timeoutMs: 220);
+        DisambiguateDuplicateControlsByRow(pruned, visibleTextNodes);
+
         SemanticElement[] stored = _refs.ReplaceSource(ElementSource.Uia, pruned);
 
         int interactiveClient = stored.Count(e => e.IsInteractive && !IsWindowChromeButton(e, winBounds));
@@ -560,6 +595,10 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         int tokenEst = (formatted.Length + 3) / 4;
 
         UpdateLastState(hwnd, title, stored);
+        _lastTextsHwnd = hwnd;
+        _lastVisibleTexts = visibleTextNodes.Length == 0
+            ? []
+            : visibleTextNodes.Select(t => t.Text).Where(IsUsefulVisibleText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
         return new SemanticSnapshot(
             WindowTitle: PrivacyRedactor.RedactSecrets(title),
@@ -991,15 +1030,157 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         SemanticElement[] elements, int totalScanned, bool isSparse, IEnumerable<string> warnings) =>
         FormatAffordanceMap(title, processName, bounds, elements, isSparse, warnings, MaxBudgetChars);
 
+    private (string Text, ScreenRect Bounds)[] ReadVisibleTextNodesOnMta(nint hwnd, ScreenRect winBounds)
+    {
+        if (_automation is null || _textOnlyCondition is null || _nameOnlyCache is null || hwnd == 0 || !ElementRefTable.IsWindowAlive(hwnd))
+            return [];
+        var sw = Stopwatch.StartNew();
+        if (_automation.ElementFromHandle(hwnd, out IUIAutomationElement? root) < 0 || root is null) return [];
+        if (root.FindAllBuildCache(Uia3TreeScope.Descendants, _textOnlyCondition, _nameOnlyCache, out IUIAutomationElementArray? arr) < 0 || arr is null)
+            return [];
+        if (arr.get_Length(out int count) < 0 || count <= 0) return [];
+        int cap = Math.Min(count, 96);
+        var list = new List<(string Text, ScreenRect Bounds)>(Math.Min(cap, 48));
+        for (int i = 0; i < cap && sw.ElapsedMilliseconds < 45; i++)
+        {
+            if (arr.GetElement(i, out IUIAutomationElement? el) < 0 || el is null) continue;
+            if (el.get_CachedIsOffscreen(out int offV) >= 0 && offV != 0) continue;
+            if (el.get_CachedIsPassword(out int pwdV) >= 0 && pwdV != 0) continue;
+            if (el.get_CachedName(out string raw) < 0 || string.IsNullOrWhiteSpace(raw)) continue;
+            if (el.get_CachedBoundingRectangle(out TAGRECT tr) < 0) continue;
+            int w = tr.right - tr.left, h = tr.bottom - tr.top;
+            if (w < 4 || h < 4) continue;
+            var bounds = new ScreenRect(tr.left, tr.top, w, h);
+            if (!winBounds.IsEmpty && !bounds.Intersects(winBounds)) continue;
+            string flat = PrivacyRedactor.RedactSecrets(raw.ReplaceLineEndings(" ").Trim());
+            if (flat.Length < 2 || flat.Length > 160) continue;
+            list.Add((flat, bounds));
+        }
+        return list.ToArray();
+    }
+
+    internal static bool IsUsefulVisibleText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        string s = text.Trim();
+        if (s.Length < 4 || s.Length > 160) return false;
+        if (!s.Any(char.IsLetter)) return false;
+        // Skip ticking clock readouts (e.g. "11:24", "11:24:09 PM") so they never generate fake UI progress.
+        if (System.Text.RegularExpressions.Regex.IsMatch(s, @"^\d{1,2}:\d{2}(:\d{2})?(\s?[AP]M)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            return false;
+        return true;
+    }
+
+    internal static string[] ComputeNewVisibleTexts(IReadOnlyCollection<string> before, IReadOnlyCollection<string> after, int maxItems = 4)
+    {
+        if (after.Count == 0) return [];
+        var seenBefore = before is HashSet<string> hs && hs.Comparer == StringComparer.OrdinalIgnoreCase
+            ? hs : new HashSet<string>(before, StringComparer.OrdinalIgnoreCase);
+        var added = new List<string>(maxItems);
+        foreach (string raw in after)
+        {
+            if (!IsUsefulVisibleText(raw)) continue;
+            string norm = raw.Trim();
+            if (seenBefore.Contains(norm)) continue;
+            if (added.Contains(norm, StringComparer.OrdinalIgnoreCase)) continue;
+            added.Add(norm);
+            if (added.Count >= maxItems) break;
+        }
+        return added.ToArray();
+    }
+
+    /// <summary>
+    /// Attaches concise same-row label context to interactive controls that share an identical Name
+    /// (e.g. multiple "Mark done", "Edit", "Delete", or "Open" buttons in tables/lists/forms).
+    /// </summary>
+    internal static void DisambiguateDuplicateControlsByRow(List<SemanticElement> elements, IReadOnlyList<(string Text, ScreenRect Bounds)> textNodes)
+    {
+        if (elements.Count < 2 || textNodes.Count == 0) return;
+        var groups = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < elements.Count; i++)
+        {
+            SemanticElement el = elements[i];
+            if (!el.IsInteractive || string.IsNullOrWhiteSpace(el.Name) || el.Bounds.IsEmpty) continue;
+            if (el.Role is not ("button" or "splitbutton" or "hyperlink" or "link" or "checkbox" or "radiobutton" or "switch" or "toggle" or "menuitem" or "edit" or "combobox"))
+                continue;
+            string key = el.Name.Trim();
+            if (!groups.TryGetValue(key, out var list))
+            {
+                list = new List<int>(4);
+                groups[key] = list;
+            }
+            list.Add(i);
+        }
+
+        int labeled = 0;
+        foreach (var (sharedName, indices) in groups)
+        {
+            if (indices.Count < 2) continue;
+            foreach (int idx in indices)
+            {
+                if (labeled >= 18) return;
+                SemanticElement el = elements[idx];
+                if (!string.IsNullOrWhiteSpace(el.ContextLabel)) continue;
+                int yTol = Math.Max(14, (int)(el.Bounds.Height * 0.65));
+                bool preferRight = el.Role is "checkbox" or "radiobutton" or "switch" or "toggle";
+
+                string? bestLeft = null;
+                int bestLeftX = int.MaxValue;
+                string? bestRight = null;
+                int bestRightDist = int.MaxValue;
+
+                foreach (var (rawText, tBounds) in textNodes)
+                {
+                    if (tBounds.IsEmpty) continue;
+                    if (Math.Abs(tBounds.CenterY - el.Bounds.CenterY) > yTol) continue;
+                    string t = rawText.Trim();
+                    if (t.Length < 2 || string.Equals(t, sharedName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (tBounds.CenterX < el.Bounds.CenterX)
+                    {
+                        // Leftmost meaningful cell in a row (skips short single-word badges when a longer title precedes it).
+                        int scoreX = t.Length >= 4 ? tBounds.X : tBounds.X + 2000;
+                        if (scoreX < bestLeftX)
+                        {
+                            bestLeftX = scoreX;
+                            bestLeft = t;
+                        }
+                    }
+                    else
+                    {
+                        int dist = tBounds.X - el.Bounds.Right;
+                        if (dist >= -8 && dist < bestRightDist)
+                        {
+                            bestRightDist = dist;
+                            bestRight = t;
+                        }
+                    }
+                }
+
+                string? chosen = preferRight ? (bestRight ?? bestLeft) : (bestLeft ?? bestRight);
+                if (!string.IsNullOrWhiteSpace(chosen))
+                {
+                    elements[idx] = el with { ContextLabel = chosen.Length <= 48 ? chosen : chosen[..47] + "…" };
+                    labeled++;
+                }
+            }
+        }
+    }
+
     public StateDelta ComputeDelta(nint preferredHwnd = 0)
     {
         nint previousWindow = _lastWindowHwnd;
         string previousTitle = _lastWindowTitle;
+        nint previousTextsHwnd = _lastTextsHwnd;
+        string[] previousTexts = _lastVisibleTexts;
         var previousSnapshot = new Dictionary<string, ElementSignature>(_lastState, StringComparer.OrdinalIgnoreCase);
 
         SemanticSnapshot current = CaptureSnapshot(preferredHwnd, resetRefs: false);
         bool windowChanged = current.Hwnd != previousWindow ||
                              !string.Equals(current.WindowTitle, previousTitle, StringComparison.Ordinal);
+
+        string[] newTexts = (!windowChanged && current.Hwnd == previousTextsHwnd)
+            ? ComputeNewVisibleTexts(previousTexts, _lastVisibleTexts, maxItems: 4)
+            : [];
 
         var added = new List<SemanticElement>();
         var changed = new List<SemanticElement>();
@@ -1018,11 +1199,20 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         }
 
         string[] removed = previousSnapshot.Keys.Where(id => !seen.Contains(id)).Take(16).ToArray();
-        bool hasChanges = windowChanged || added.Count > 0 || changed.Count > 0 || removed.Length > 0;
+        bool hasChanges = windowChanged || added.Count > 0 || changed.Count > 0 || removed.Length > 0 || newTexts.Length > 0;
 
         string formatted = windowChanged || added.Count + changed.Count > 8 || !hasChanges
             ? current.FormattedSkeleton
             : BuildCompactDelta(focusedRef, added, changed, removed, current);
+
+        if (newTexts.Length > 0)
+        {
+            var tb = new StringBuilder(formatted);
+            tb.AppendLine().AppendLine("NEW ON SCREEN:");
+            foreach (string nt in newTexts)
+                tb.AppendLine($"+ \"{nt}\"");
+            formatted = tb.ToString().TrimEnd();
+        }
 
         return new StateDelta(
             WindowChanged: windowChanged,
@@ -1183,6 +1373,14 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
             return false;
         }, false, timeoutMs: 800);
 
+    internal static bool ValuesMatchNormalized(string actual, string expected)
+    {
+        if (string.Equals(actual, expected, StringComparison.Ordinal)) return true;
+        string normActual = actual.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').TrimEnd('\n');
+        string normExpected = expected.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').TrimEnd('\n');
+        return string.Equals(normActual, normExpected, StringComparison.Ordinal);
+    }
+
     public bool? VerifyValue(IUIAutomationElement handle, string expected) =>
         RunOnMta<bool?>(() =>
         {
@@ -1190,7 +1388,7 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
                 handle.GetCurrentPattern(Uia3.UIA_ValuePatternId, out object? pattern) < 0 ||
                 pattern is not IUIAutomationValuePattern value || value.get_CurrentValue(out string actual) < 0)
                 return null;
-            return string.Equals(actual, expected, StringComparison.Ordinal);
+            return ValuesMatchNormalized(actual, expected);
         }, null, timeoutMs: 250);
 
     public bool TrySetValue(IUIAutomationElement handle, string text, bool clearFirst) =>
@@ -1631,10 +1829,10 @@ internal sealed class UiaGroundingEngine : IDisposable, IPerceptionProvider
         }
     }
 
-    private readonly record struct ElementSignature(string Role, string Name, string? Value, ScreenRect Bounds, bool Enabled, bool Focused, bool? Checked, bool? Selected)
+    private readonly record struct ElementSignature(string Role, string Name, string? ContextLabel, string? Value, ScreenRect Bounds, bool Enabled, bool Focused, bool? Checked, bool? Selected)
     {
         public static ElementSignature From(SemanticElement el) =>
-            new(el.Role, el.Name, el.Value, el.Bounds, el.IsEnabled, el.IsFocused, el.IsChecked, el.IsSelected);
+            new(el.Role, el.Name, el.ContextLabel, el.Value, el.Bounds, el.IsEnabled, el.IsFocused, el.IsChecked, el.IsSelected);
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }

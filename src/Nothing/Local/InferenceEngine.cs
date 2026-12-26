@@ -360,8 +360,9 @@ internal sealed partial class InferenceEngine : IAsyncDisposable
             arguments.AddRange(["--flash-attn", "auto", "--cache-type-k", "q8_0"]);
             if (isMageVl) arguments.AddRange(["--cache-type-v", "q8_0"]);
         }
+        int fitTarget = isMageVl ? 512 : gpu is { SplitLayer: true } ? 256 : (gpu is { FreeMiB: <= 4608 } ? 512 : 384);
         arguments.AddRange(gpu is null ? ["--gpu-layers", "0", "--device", "none"]
-            : ["--gpu-layers", "auto", "--device", gpu.Id, "--split-mode", gpu.SplitLayer ? "layer" : "none", "--fit-target", isMageVl ? "512" : gpu.SplitLayer ? "256" : "384"]);
+            : ["--gpu-layers", "auto", "--device", gpu.Id, "--split-mode", gpu.SplitLayer ? "layer" : "none", "--fit-target", fitTarget.ToString(CultureInfo.InvariantCulture)]);
         if (model.Vision)
         {
             int imgLimit = imageMaxTokensOverride ?? (model.Name.Contains("Vocaela", StringComparison.OrdinalIgnoreCase)

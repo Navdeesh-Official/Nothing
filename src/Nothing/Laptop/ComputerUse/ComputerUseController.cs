@@ -131,6 +131,7 @@ internal sealed class ComputerUseController : IDisposable
         {
             DefaultAnchor = _settings.EffectivePreferredLabelAnchor,
         };
+        _labels.ApplyCaptureExclusion(_settings.HideCapsuleFromCapture);
         _labels.PreferredAnchorChanged += anchor =>
         {
             _settings = _settings with { PreferredLabelAnchor = anchor };
@@ -263,11 +264,18 @@ internal sealed class ComputerUseController : IDisposable
             TryMutateLabel = text => _labels.TryMutateNaturalCommand(text, ResolveLiveExternalHwnd()),
             TryRunInstantCommand = async (text, ct) =>
             {
+                if (LabelOverlayManager.IsClearAllLabelsCommand(text))
+                {
+                    ClearAllMarks();
+                    return (true, "Cleared all labels.");
+                }
                 if (GuideOnly(text)) return (false, null);
                 nint hwnd = ResolveLiveExternalHwnd(consumeEphemeral: false);
+                string proc = hwnd != 0 && ElementRefTable.IsWindowAlive(hwnd) ? UiaGroundingEngine.GetProcessName(hwnd) : "";
+                _labels.ClearStaleTaskLabels(text, hwnd, proc);
                 try
                 {
-                    var (handled, res, _) = await InstantCommandEngine.TryExecuteAsync(text, hwnd, _uia, _actuator, ct).ConfigureAwait(false);
+                    var (handled, res, _) = await InstantCommandEngine.TryExecuteAsync(text, hwnd, _uia, _actuator, ct, ClearAllMarks).ConfigureAwait(false);
                     if (handled && res is not null)
                     {
                         _lastRun = res;
@@ -397,6 +405,7 @@ internal sealed class ComputerUseController : IDisposable
             }
             _saveSettings(_settings);
             _hud.ApplySettings(_settings);
+            PreWarmComputerUseModel();
         };
         _hud.BeforeActivateRequested += CaptureEphemeralFocusBeforeInput;
         _hud.RestoreEphemeralFocusRequested += RestoreEphemeralFocus;
@@ -516,6 +525,9 @@ internal sealed class ComputerUseController : IDisposable
 
     private void CaptureEphemeralFocusBeforeInput(nint prevFg)
     {
+        // Clicking into the command box to type must immediately yield an active mic session.
+        if (_voice.IsRecording)
+            _voice.StopRecording();
         if (prevFg != 0 && ElementRefTable.IsWindowAlive(prevFg))
         {
             string proc = UiaGroundingEngine.GetProcessName(prevFg);
@@ -615,7 +627,20 @@ internal sealed class ComputerUseController : IDisposable
         Forms.Screen screen = liveHwnd != 0 && ElementRefTable.IsWindowAlive(liveHwnd)
             ? Forms.Screen.FromHandle(liveHwnd) : Desktop.ActiveScreen();
         _hud.ShowPassiveNearTop(screen);
+        PreWarmComputerUseModel();
         PublishStatus(new(HudState.Ready, "Ready", GroundingBadge: _ocr.IsAvailable ? "UIA3+OCR" : "UIA3"));
+    }
+
+    private void PreWarmComputerUseModel()
+    {
+        if (_disposed || _isTaskRunning || !_settings.IsLocalMode) return;
+        try
+        {
+            var (cuModel, _) = ResolveComputerUseModels("");
+            if (cuModel is { IsRemote: false, IsAvailable: true })
+                _ = Task.Run(() => _engine.WarmAsync(cuModel, _getCpuOnly(), _ => { }, CancellationToken.None));
+        }
+        catch { }
     }
 
     public void ToggleLiveCall()
@@ -773,13 +798,22 @@ internal sealed class ComputerUseController : IDisposable
             }
         }
 
-        // 2b. Zero-LLM local instant commands (tabs, zoom, scroll, keys, type, cursor move/click)
+        // 0. Zero-LLM instant removal of all on-screen labels/marks
+        if (LabelOverlayManager.IsClearAllLabelsCommand(prompt))
+        {
+            ClearAllMarks();
+            return "Cleared all labels.";
+        }
+
+        // 2b. Zero-LLM local instant commands (tabs, windows, sites, zoom, scroll, keys, type, cursor move/click)
         nint fastHwnd = specResult is { Succeeded: true, Hwnd: not 0 } ? specResult.Hwnd : ResolveLiveExternalHwnd(consumeEphemeral: false);
-        if (_settings.Posture == ExecutionPosture.Drive)
+        string fastProc = fastHwnd != 0 && ElementRefTable.IsWindowAlive(fastHwnd) ? UiaGroundingEngine.GetProcessName(fastHwnd) : "";
+        _labels.ClearStaleTaskLabels(prompt, fastHwnd, fastProc);
+        if (_settings.Posture == ExecutionPosture.Drive && _settings.EffectiveSecurityLevel != SecurityLevel.Asking)
         {
             try
             {
-                var (iOk, iRes, _) = await InstantCommandEngine.TryExecuteAsync(prompt, fastHwnd, _uia, _actuator, ct).ConfigureAwait(false);
+                var (iOk, iRes, _) = await InstantCommandEngine.TryExecuteAsync(prompt, fastHwnd, _uia, _actuator, ct, ClearAllMarks).ConfigureAwait(false);
                 if (iOk && iRes is not null)
                 {
                     _lastRun = iRes;
@@ -1035,6 +1069,7 @@ internal sealed class ComputerUseController : IDisposable
         _actuator.BackgroundMode = updated.BackgroundMode;
         _voice.PreferredDeviceName = updated.AudioDeviceName;
         _labels.DefaultAnchor = updated.EffectivePreferredLabelAnchor;
+        _labels.ApplyCaptureExclusion(updated.HideCapsuleFromCapture);
         _hud.ApplySettings(updated);
     }
 
@@ -1190,9 +1225,13 @@ internal sealed class ComputerUseController : IDisposable
         return total;
     }
 
-    public async Task HandleSubmitAsync(string prompt)
+    public Task HandleSubmitAsync(string prompt) => HandleSubmitInternalAsync(prompt, fromVoice: false);
+
+    private async Task HandleSubmitInternalAsync(string prompt, bool fromVoice)
     {
         if (string.IsNullOrWhiteSpace(prompt)) return;
+        if (!fromVoice && _voice.IsRecording)
+            _voice.StopRecording();
         Interlocked.Exchange(ref _resumePrompt, null);
         // Allow explicit zero-LLM instant commands (including bilingual/Hinglish aliases) even before English-only gate.
         nint earlyHwnd = ResolveLiveExternalHwnd(consumeEphemeral: false);
@@ -1224,9 +1263,20 @@ internal sealed class ComputerUseController : IDisposable
             return;
         }
 
+        // Zero-LLM instant removal of ALL on-screen labels, callouts, annotations & guide highlights!
+        if (LabelOverlayManager.IsClearAllLabelsCommand(prompt))
+        {
+            ClearAllMarks();
+            PublishStatus(new(HudState.Done, "Cleared all labels", "All on-screen labels and marks removed.", GroundingBadge: "LABEL"));
+            return;
+        }
+
+        // Auto-remove stale labels from an earlier unrelated task before starting a new one!
+        string peekProc = peekHwnd != 0 ? UiaGroundingEngine.GetProcessName(peekHwnd) : "";
+        _labels.ClearStaleTaskLabels(prompt, peekHwnd, peekProc);
+
         // Tier 0 zero-LLM instant commands run immediately (<20 ms) BEFORE model resolution or grounding waits!
         // Respect Tutor (Read-Only) and Dry Run postures so instant commands never bypass the safety gate.
-        string peekProc = peekHwnd != 0 ? UiaGroundingEngine.GetProcessName(peekHwnd) : "";
         if (!GuideOnly(prompt) &&
             _settings.Posture == ExecutionPosture.Drive &&
             _settings.EffectiveSecurityLevel != SecurityLevel.Asking &&
@@ -1235,7 +1285,7 @@ internal sealed class ComputerUseController : IDisposable
             SystemCursorManager.Pin("instant");
             try
             {
-                var (fastOk, fastRes, fastBadge) = await InstantCommandEngine.TryExecuteAsync(prompt, peekHwnd, _uia, _actuator, CancellationToken.None).ConfigureAwait(false);
+                var (fastOk, fastRes, fastBadge) = await InstantCommandEngine.TryExecuteAsync(prompt, peekHwnd, _uia, _actuator, CancellationToken.None, ClearAllMarks).ConfigureAwait(false);
                 if (fastOk && fastRes is not null)
                 {
                     _lastRun = fastRes;
@@ -1341,7 +1391,7 @@ internal sealed class ComputerUseController : IDisposable
                 _hud.ApplySettings(_settings);
                 _saveSettings(_settings);
             }
-            shouldRearmVoice = result.Succeeded && !result.Interrupted && !result.StopContinuousVoice && !result.WalkthroughActive;
+            shouldRearmVoice = fromVoice && result.Succeeded && !result.Interrupted && !result.StopContinuousVoice && !result.WalkthroughActive;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -1566,7 +1616,7 @@ internal sealed class ComputerUseController : IDisposable
             spoken = ScreenVocabularyCorrector.CorrectTranscript(spoken, screenVocab);
             _hud.SetInputText(spoken);
             EndActiveRun(cts);
-            await HandleSubmitAsync(spoken).ConfigureAwait(false);
+            await HandleSubmitInternalAsync(spoken, fromVoice: true).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

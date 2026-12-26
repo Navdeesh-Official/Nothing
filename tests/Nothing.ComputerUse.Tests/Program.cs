@@ -4835,6 +4835,177 @@ Run("Voice.ScreenContextVocabularyCorrection", () =>
         "Sensitive password manager windows must return empty STT vocabulary");
 });
 
+Run("InstantCommands.ExpandedWindowsTabsAndSites", () =>
+{
+    Assert(InstantCommandEngine.TryParse("switch to chrome", "notepad", out var fw1) && fw1!.Kind == "focus_window" && fw1.Text == "chrome", "switch to chrome failed");
+    Assert(InstantCommandEngine.TryParse("focus notepad", "chrome", out var fw2) && fw2!.Kind == "focus_window" && fw2.Text == "notepad", "focus notepad failed");
+    Assert(InstantCommandEngine.TryParse("bring up vs code", "chrome", out var fw3) && fw3!.Kind == "focus_window" && fw3.Text == "vs code", "bring up vs code failed");
+    Assert(InstantCommandEngine.TryParse("switch to the youtube tab", "chrome", out var tb1) && tb1!.Kind == "switch_tab_title" && tb1.Text == "youtube", "switch to youtube tab failed");
+    Assert(InstantCommandEngine.TryParse("close the github tab", "msedge", out var tb2) && tb2!.Kind == "close_tab_title" && tb2.Text == "github", "close github tab failed");
+    Assert(InstantCommandEngine.TryParse("second tab", "chrome", out var tb3) && tb3!.Keys == "ctrl+2", "second tab failed");
+    Assert(InstantCommandEngine.TryParse("rightmost tab", "chrome", out var tb4) && tb4!.Keys == "ctrl+9", "rightmost tab failed");
+    Assert(InstantCommandEngine.TryParse("duplicate tab", "chrome", out var tb5) && tb5!.Kind == "duplicate_tab", "duplicate tab failed");
+    Assert(InstantCommandEngine.TryParse("open youtube", "notepad", out var u1) && u1!.Kind == "open_url" && u1.Text!.Contains("youtube.com", StringComparison.OrdinalIgnoreCase), "open youtube failed");
+    Assert(InstantCommandEngine.TryParse("go to linkedin", "chrome", out var u2) && u2!.Kind == "open_url" && u2.Text!.Contains("linkedin.com", StringComparison.OrdinalIgnoreCase), "go to linkedin failed");
+    Assert(InstantCommandEngine.TryParse("visit example.com", "chrome", out var u3) && u3!.Kind == "open_url", "visit example.com failed");
+    Assert(InstantCommandEngine.TryParse("search google for weather today", "chrome", out var u4) && u4!.Kind == "open_url" && u4.Text!.Contains("google.com/search", StringComparison.OrdinalIgnoreCase), "search google failed");
+    Assert(InstantCommandEngine.TryParse("search youtube for chess tactics", "chrome", out var u5) && u5!.Kind == "open_url" && u5.Text!.Contains("youtube.com/results", StringComparison.OrdinalIgnoreCase), "search youtube failed");
+    Assert(InstantCommandEngine.TryParse("open chrome", "notepad", out var a1) && a1!.Kind == "open_app" && a1.Text == "chrome", "open chrome failed");
+    Assert(InstantCommandEngine.TryParse("next desktop", "explorer", out var d1) && d1!.Keys == "ctrl+win+right", "next desktop failed");
+    Assert(InstantCommandEngine.TryParse("previous desktop", "explorer", out var d2) && d2!.Keys == "ctrl+win+left", "prev desktop failed");
+    Assert(InstantCommandEngine.TryParse("new desktop", "explorer", out var d3) && d3!.Keys == "ctrl+win+d", "new desktop failed");
+    Assert(InstantCommandEngine.TryParse("minimize all", "chrome", out var d4) && d4!.Keys == "win+d", "minimize all failed");
+    Assert(InstantCommandEngine.TryParse("restore all windows", "explorer", out var d5) && d5!.Keys == "win+shift+m", "restore all failed");
+    Assert(InstantCommandEngine.TryParse("task view", "explorer", out var d6) && d6!.Keys == "win+tab", "task view failed");
+    Assert(InstantCommandEngine.TryParse("pause music", "chrome", out var m1) && m1!.Keys == "media_play_pause", "pause music failed");
+    Assert(InstantCommandEngine.TryParse("mute", "chrome", out var m2) && m2!.Keys == "volume_mute", "mute failed");
+    Assert(InstantCommandEngine.TryParse("delete word", "notepad", out var e1) && e1!.Keys == "ctrl+backspace", "delete word failed");
+    Assert(InstantCommandEngine.TryParse("start of line", "notepad", out var e2) && e2!.Keys == "home", "start of line failed");
+    Assert(InstantCommandEngine.TryParse("end of line", "notepad", out var e3) && e3!.Keys == "end", "end of line failed");
+    Assert(InstantCommandEngine.TryParse("remove all the labels on my screen", "chrome", out var cl1) && cl1!.Kind == "clear_labels", "remove all labels failed");
+    // Ensure compound / creative tasks stay with the planner!
+    Assert(!InstantCommandEngine.TryParse("open youtube and play lo-fi beats", "chrome", out _), "Compound site+action must NOT be hijacked");
+    Assert(!InstantCommandEngine.TryParse("switch to chrome and click Navdeesh", "notepad", out _), "Compound switch+click must NOT be hijacked");
+    Assert(!InstantCommandEngine.TryParse("show me how to install git", "chrome", out _), "AI guide question must NOT be hijacked");
+
+    var tabSnap = new SemanticSnapshot("Browser", "chrome", (nint)1, new ScreenRect(0, 0, 1920, 1080), 1, DateTimeOffset.UtcNow,
+        [
+            new("1", ElementSource.Uia, "tabitem", "GitHub - Nothing", null, new ScreenRect(0, 0, 180, 32), (nint)1, "t1", 1, false, false, true, false, null, false, false, true, []),
+            new("2", ElementSource.Uia, "tabitem", "YouTube - Music", null, new ScreenRect(180, 0, 180, 32), (nint)1, "t2", 1, false, false, true, false, null, false, false, true, []),
+        ], false, false, false, null, "", 2, 2, 2, []);
+    Assert(InstantCommandEngine.FindBestBrowserTab(tabSnap, "youtube")?.RefId == "2", "FindBestBrowserTab must match YouTube tab");
+    Assert(InstantCommandEngine.FindBestBrowserTab(tabSnap, "github")?.RefId == "1", "FindBestBrowserTab must match GitHub tab");
+    Assert(InstantCommandEngine.FindBestBrowserTab(tabSnap, "reddit") is null, "Missing tab must return null");
+});
+
+Run("Labels.CompactByDefaultAndDetailedOptIn", () =>
+{
+    Assert(!LabelLayoutEngine.IsDetailedRequest("what is on this page?"), "Normal question should stay compact");
+    Assert(LabelLayoutEngine.IsDetailedRequest("explain this in detail with step by step context"), "Explicit detail request must expand");
+
+    string verbose = "This is the first short sentence summarizing the video. Here is a second sentence with useful extra detail. Here is a third very long sentence that goes on and on with lots of filler words that would clutter up the screen unnecessarily when the user did not ask for detail.";
+    string compactCard = LabelLayoutEngine.CompactLabelText(verbose, allowDetailed: false, LabelStyle.Card);
+    string compactPill = LabelLayoutEngine.CompactLabelText(verbose, allowDetailed: false, LabelStyle.Pill);
+    string detailedCard = LabelLayoutEngine.CompactLabelText(verbose, allowDetailed: true, LabelStyle.Card);
+    Assert(compactCard.Length <= 130, $"Compact card too long: {compactCard.Length}");
+    Assert(compactPill.Length <= 72, $"Compact pill too long: {compactPill.Length}");
+    Assert(detailedCard == verbose, "Detailed request must preserve full text");
+
+    var compactSize = LabelLayoutEngine.MeasureLabelPhysSize(verbose, LabelStyle.Card, 1.0, 1.0, false, isDetailed: false);
+    var detailedSize = LabelLayoutEngine.MeasureLabelPhysSize(verbose, LabelStyle.Card, 1.0, 1.0, false, isDetailed: true);
+    Assert(compactSize.PhysW < detailedSize.PhysW, $"Compact label width ({compactSize.PhysW}) should be smaller than detailed ({detailedSize.PhysW})");
+
+    Exception? staErr = null;
+    var sta = new Thread(() =>
+    {
+        try
+        {
+            using var cap = new ScreenCaptureEngine();
+            var ov = new AnnotationOverlay();
+            var mgr = new LabelOverlayManager(ov, new ElementRefTable(), cap, () => ScreenRect.Empty);
+            var normLbl = mgr.Say(verbose, anchor: "top_right", style: "card", emitTranscript: false, allowDetailed: false);
+            var detLbl = mgr.Say(verbose, anchor: "bottom_right", style: "card", emitTranscript: false, allowDetailed: true);
+            Assert(normLbl.Text.Length <= 130, "Say() must compact non-detailed text");
+            Assert(detLbl.Text == verbose, "Say() with allowDetailed=true must keep full text");
+            mgr.ClearAllImmediate();
+            ov.Close();
+        }
+        catch (Exception ex) { staErr = ex; }
+    });
+    sta.SetApartmentState(ApartmentState.STA);
+    sta.Start();
+    sta.Join();
+    if (staErr is not null) throw staErr;
+});
+
+Run("Labels.RemoveAllNaturalPhrasings", () =>
+{
+    foreach (string p in new[]
+    {
+        "remove all labels",
+        "remove all the labels",
+        "please remove all the labels on my screen",
+        "clear all labels",
+        "delete all overlays",
+        "hide all my notes",
+        "dismiss all floating labels",
+        "get rid of all labels",
+        "clean up the screen",
+        "clear the screen",
+    })
+        Assert(LabelOverlayManager.IsClearAllLabelsCommand(p), $"Expected clear-all match for '{p}'");
+
+    Assert(!LabelOverlayManager.IsClearAllLabelsCommand("remove the red circle"), "Targeted shape remove must NOT be clear-all");
+    Assert(!LabelOverlayManager.IsClearAllLabelsCommand("remove all labels and open Chrome"), "Compound task must NOT be clear-all");
+
+    Exception? staErr = null;
+    var sta = new Thread(() =>
+    {
+        try
+        {
+            using var cap = new ScreenCaptureEngine();
+            var ov = new AnnotationOverlay();
+            var mgr = new LabelOverlayManager(ov, new ElementRefTable(), cap, () => ScreenRect.Empty);
+            mgr.Say("Task label", anchor: "top_right", style: "pill", pinned: false, emitTranscript: false);
+            mgr.Say("Pinned note", anchor: "bottom_left", style: "card", pinned: true, emitTranscript: false);
+            Assert(mgr.TryMutateNaturalCommand("remove all the labels on my screen"), "TryMutateNaturalCommand must remove all labels");
+            Assert(mgr.Snapshot().All(l => l.FadeStartTicks > 0), "All labels (including pinned) must fade out on remove-all");
+            mgr.ClearAllImmediate();
+            ov.Close();
+        }
+        catch (Exception ex) { staErr = ex; }
+    });
+    sta.SetApartmentState(ApartmentState.STA);
+    sta.Start();
+    sta.Join();
+    if (staErr is not null) throw staErr;
+});
+
+Run("Labels.AutoClearOnUnrelatedTaskSwitch", () =>
+{
+    Exception? staErr = null;
+    var sta = new Thread(() =>
+    {
+        try
+        {
+            using var cap = new ScreenCaptureEngine();
+            var ov = new AnnotationOverlay();
+            var mgr = new LabelOverlayManager(ov, new ElementRefTable(), cap, () => ScreenRect.Empty);
+            var ytLabel = mgr.Say("Communication chapter summary", anchor: "bottom_center", style: "pill",
+                pinned: false, emitTranscript: false, taskTopic: "youtube communication video", sourceProcess: "chrome");
+            var stickyNote = mgr.Say("Exam Tomorrow", anchor: "top_left", style: "card",
+                pinned: true, emitTranscript: false, taskTopic: "exam reminder", sourceProcess: "chrome");
+            var clock = mgr.UpsertClock("CLK", null, "top_right", 0);
+
+            // Follow-up & label-edit commands must NOT clear the active task label
+            Assert(!LabelOverlayManager.IsLabelUnrelatedToNewTask(ytLabel, "make it bigger", (nint)1, "chrome"), "Label edit must keep task label");
+            Assert(!LabelOverlayManager.IsLabelUnrelatedToNewTask(ytLabel, "tell me more about communication video", (nint)1, "chrome"), "Same-topic prompt must keep label");
+            Assert(!LabelOverlayManager.IsLabelUnrelatedToNewTask(stickyNote, "open notepad", (nint)2, "notepad"), "User-pinned sticky note must persist");
+            Assert(!LabelOverlayManager.IsLabelUnrelatedToNewTask(clock, "open notepad", (nint)2, "notepad"), "Clock widget must persist");
+
+            // Switching to an unrelated app/task must auto-remove the stale task label!
+            int removed = mgr.ClearStaleTaskLabels("open LinkedIn", (nint)1, "chrome");
+            Assert(removed == 1, $"Expected 1 stale task label removed, got {removed}");
+            var after = mgr.Snapshot();
+            Assert(after.First(l => l.Id == ytLabel.Id).FadeStartTicks > 0, "Stale YouTube label must fade out on unrelated task");
+            Assert(after.First(l => l.Id == stickyNote.Id).FadeStartTicks == 0, "Pinned sticky note must stay active");
+            Assert(after.First(l => l.Id == clock.Id).FadeStartTicks == 0, "Clock widget must stay active");
+
+            // Also test cross-app switch clearing a task callout (even though callouts use internal Pinned=true!)
+            var callout = new LiveLabelState("C1", "callout", LabelStyle.Card, "Submit hint", Pinned: true, TaskTopic: "google form", SourceProcess: "chrome");
+            Assert(LabelOverlayManager.IsLabelUnrelatedToNewTask(callout, "type hello", (nint)9, "notepad"),
+                "Task callout from Chrome must auto-clear when user moves to Notepad");
+            mgr.ClearAllImmediate();
+            ov.Close();
+        }
+        catch (Exception ex) { staErr = ex; }
+    });
+    sta.SetApartmentState(ApartmentState.STA);
+    sta.Start();
+    sta.Join();
+    if (staErr is not null) throw staErr;
+});
+
 Run("Upgrade.FileWorkflow", () =>
 {
     var sandbox = Directory.CreateTempSubdirectory();
@@ -4850,6 +5021,95 @@ Run("Upgrade.FileWorkflow", () =>
     }
     finally { sandbox.Delete(true); }
 });
+Run("LocalCompact.PromptSchemaAndAutoRepair", () =>
+{
+    int fullLen = ComputerUseSchema.ActSystemPrompt.Length;
+    int compactLen = ComputerUseSchema.LocalCompactSystemPrompt.Length;
+    Assert(compactLen > 400 && compactLen < 1600 && compactLen * 2 < fullLen,
+        $"LocalCompactSystemPrompt must be <50% of ActSystemPrompt ({compactLen} vs {fullLen})");
+    Assert(ComputerUseSchema.LocalCompactSystemPrompt.Contains("<untrusted_data>", StringComparison.Ordinal),
+        "LocalCompactSystemPrompt must retain <untrusted_data> containment rule");
+    Assert(ComputerUseSchema.LocalCompactActionSchema.GetProperty("properties").GetProperty("steps")
+        .GetProperty("items").GetProperty("properties").TryGetProperty("tool", out _),
+        "LocalCompactActionSchema must expose tool property");
+    var aliased = ComputerUseSchema.ParseActionBatch("""{"steps":[{"tool":"batch_fill","fields":[{"ref":"1","value":"Ada"},{"id":"2","text":"Lovelace"}]}]}""");
+    Assert(aliased.Length == 2 && aliased[0].Ref == "1" && aliased[0].Text == "Ada" && aliased[1].Text == "Lovelace",
+        "batch_fill must accept ref/value aliases");
+    Assert(ComputerUseSchema.ParseActionBatch("""{"steps":[{"tool":"batch_fill_form","fields":[{"id":"1","value":"A"},{"id":"1","value":"B"}]}]}""").Length == 0,
+        "batch_fill_form must still reject duplicate ids");
+    Assert(SmartHarness.NormalizeInteractOpForRole("fill", "combobox", "High") == "select", "combobox fill -> select");
+    Assert(SmartHarness.NormalizeInteractOpForRole("type", "dropdown", "Platform") == "select", "dropdown type -> select");
+    Assert(SmartHarness.NormalizeInteractOpForRole("click", "edit", "Jordan") == "fill", "edit click w/ text -> fill");
+    Assert(SmartHarness.NormalizeInteractOpForRole("select", "checkbox", "On") == "toggle", "checkbox select -> toggle");
+    Assert(SmartHarness.NormalizeInteractOpForRole("click", "button", null) == "click", "button click stays click");
+});
+
+Run("LocalCompact.RowDisambiguationAndTextDiff", () =>
+{
+    var rows = new List<SemanticElement>
+    {
+        new("1", ElementSource.Uia, "button", "Mark done", null, new ScreenRect(620, 200, 96, 32), 1, "r1", 1, false, false, true, false, null, false, false, true, []),
+        new("2", ElementSource.Uia, "button", "Mark done", null, new ScreenRect(620, 252, 96, 32), 1, "r2", 1, false, false, true, false, null, false, false, true, []),
+        new("3", ElementSource.Uia, "button", "Submit request", null, new ScreenRect(540, 400, 120, 36), 1, "r3", 1, false, false, true, false, null, false, false, true, []),
+    };
+    var texts = new (string Text, ScreenRect Bounds)[]
+    {
+        ("Review privacy redaction checks", new ScreenRect(100, 204, 240, 24)),
+        ("Open", new ScreenRect(480, 204, 48, 24)),
+        ("Update GitHub Pages quick start", new ScreenRect(100, 256, 240, 24)),
+        ("Open", new ScreenRect(480, 256, 48, 24)),
+    };
+    UiaGroundingEngine.DisambiguateDuplicateControlsByRow(rows, texts);
+    Assert(rows[0].ContextLabel == "Review privacy redaction checks", $"Expected row 1 context, got '{rows[0].ContextLabel}'");
+    Assert(rows[1].ContextLabel == "Update GitHub Pages quick start", $"Expected row 2 context, got '{rows[1].ContextLabel}'");
+    Assert(rows[2].ContextLabel is null, "Unique button should not get row context");
+    Assert(rows[0].FormatCompactLine().Contains("(in: \"Review privacy redaction checks\")", StringComparison.Ordinal),
+        $"Expected FormatCompactLine to include context label, got '{rows[0].FormatCompactLine()}'");
+
+    string[] diff = UiaGroundingEngine.ComputeNewVisibleTexts(
+        ["No requests submitted yet.", "11:20:05"],
+        ["No requests submitted yet.", "11:20:09", "Submitted #1: Jordan Patel — Platform, High priority."]);
+    Assert(diff.Length == 1 && diff[0].StartsWith("Submitted #1", StringComparison.Ordinal),
+        $"Expected only new non-clock status text, got: {string.Join(" | ", diff)}");
+
+    Assert(LoopRecovery.IsLikelyNonRepeatableControl(new("interact", Ref: "3", Op: "click"), rows[2]),
+        "Submit request must be treated as non-repeatable");
+    var plusBtn = new SemanticElement("9", ElementSource.Uia, "button", "+", null, new ScreenRect(10, 10, 30, 30), 1, "p", 1, false, false, true, false, null, false, false, true, []);
+    Assert(!LoopRecovery.IsLikelyNonRepeatableControl(new("interact", Ref: "9", Op: "click"), plusBtn),
+        "Calculator '+' button must remain repeatable");
+
+    // InstantCommandEngine must never swallow generative or multi-step "type a ..." commands.
+    Assert(!InstantCommandEngine.TryParse("Type a 3-line release checklist in Notepad, then start a 5 minute focus timer.", "notepad", out _),
+        "Generative multi-step 'Type a ...' must route to the AI agent, not literal typing");
+    Assert(InstantCommandEngine.TryParse("type hello world", "notepad", out var litSpec) && litSpec?.Text == "hello world",
+        "Simple literal 'type hello world' must still match fast path");
+
+    // Verify multi-line editor CRLF/LF normalization prevents infinite Notepad fill-retry loops.
+    Assert(UiaGroundingEngine.ValuesMatchNormalized("Line 1\rLine 2\r\nLine 3\r", "Line 1\nLine 2\nLine 3"),
+        "ValuesMatchNormalized must match CRLF/CR vs LF editor text");
+    Assert(!UiaGroundingEngine.ValuesMatchNormalized("Line 1\rLine 2", "Line 1\nLine 3"),
+        "ValuesMatchNormalized must reject mismatched content");
+
+    // Verify pure overlay goal detection and widget/timer duration/title aliases for small local models.
+    Assert(SmartHarness.IsOverlayOnlyGoal("Create a 5 minute timer called Demo Sprint and a checklist"),
+        "Pure timer/checklist goal must be recognized as overlay-only");
+    Assert(!SmartHarness.IsOverlayOnlyGoal("Write a checklist in Notepad, then start a 5 minute timer"),
+        "Mixed Notepad + timer goal must NOT skip Notepad");
+    Assert(SmartHarness.ParseDurationSeconds("5 minute focus timer") == 300, "5 minute -> 300s");
+    Assert(SmartHarness.ParseDurationSeconds("90 sec countdown") == 90, "90 sec -> 90s");
+    Assert(SmartHarness.ParseDurationSeconds("1.5 hours") == 5400, "1.5 hours -> 5400s");
+    var timerBatch = ComputerUseSchema.ParseActionBatch("""{"steps":[{"tool":"countdown","title":"Demo Sprint","minutes":5}]}""");
+    Assert(timerBatch.Length == 1 && timerBatch[0].Action == "widget" && timerBatch[0].Op == "timer" && timerBatch[0].Text == "Demo Sprint" && timerBatch[0].DurationSec == 300,
+        "countdown/title/minutes aliases must normalize to widget timer 300s");
+    Assert(ComputerUseSchema.LocalCompactSystemPrompt.Contains("desktop app", StringComparison.OrdinalIgnoreCase),
+        "LocalCompactSystemPrompt must identify Nothing as a Windows desktop app");
+    var widgetCk = ComputerUseSchema.ParseActionBatch("""{"steps":[{"tool":"widget","op":"checklist","title":"Ship v2.3.0","items":["Build","Test","Deploy"]}]}""");
+    Assert(widgetCk.Length == 1 && widgetCk[0].Action == "checklist" && widgetCk[0].Items?.Length == 3,
+        "widget(op=checklist) must normalize to checklist action with items");
+    Assert(!SmartHarness.IsOverlayOnlyGoal("In Notepad, write a 3-line Windows release checklist: Build, Test, Deploy."),
+        "Checklist targeting Notepad must NOT be treated as overlay-only");
+});
+
 if (args.Contains("--desktop") || args.Contains("--uia-endurance"))
     Run("Upgrade.DesktopSetup", () => DesktopBenchmarks.Run(Run, args.Contains("--uia-endurance")));
 if (args.Contains("--browser"))

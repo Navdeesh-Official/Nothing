@@ -105,7 +105,11 @@ internal sealed class TieredPlanner
         onStatus(new(HudState.Thinking, planningHeadline,
             windowTitle, windowTitle, activeBadge, stepDisplay, maxTurnsDisplay, lastStepMs));
 
-        int defaultMaxTokens = model.IsRemote ? 900 : 420;
+        int defaultMaxTokens = model.IsRemote ? 900 : 380;
+        double defaultTemp = model.IsRemote ? 0.08 : 0.0;
+        JsonElement activeSchema = model.IsRemote
+            ? ComputerUseSchema.ActActionSchema
+            : ComputerUseSchema.LocalCompactActionSchema;
         ThinkingLevel? effectiveThinking = thinkingOverride;
         if (effectiveThinking is null && model.IsRemote && (escalated || attachImage || turn > 1 && lastStepMs is > 0))
             effectiveThinking = escalated ? ThinkingLevel.Low : null;
@@ -119,10 +123,10 @@ internal sealed class TieredPlanner
                         return await _engine.CompleteMultiTurnStructuredAsync(
                             model,
                             wireMessages,
-                            ComputerUseSchema.ActActionSchema,
+                            activeSchema,
                             cpuOnly,
                             maxTokens: maxTokensOverride ?? defaultMaxTokens,
-                            temperature: 0.08,
+                            temperature: defaultTemp,
                             engStatus =>
                             {
                                 if (!ct.IsCancellationRequested)

@@ -406,6 +406,7 @@ internal sealed class ComputerUseAgent
             activeHwnd = OsFastPath.FindTopExternalWindow();
         }
         string goalLower = goal.ToLowerInvariant();
+        _labels?.ClearStaleTaskLabels(goal, activeHwnd, activeHwnd != 0 && ElementRefTable.IsWindowAlive(activeHwnd) ? UiaGroundingEngine.GetProcessName(activeHwnd) : null);
         if ((goalLower.Contains("paint") || goalLower.Contains("mspaint")) &&
             !UiaGroundingEngine.GetProcessName(activeHwnd).Equals("mspaint", StringComparison.OrdinalIgnoreCase))
         {
@@ -482,7 +483,7 @@ internal sealed class ComputerUseAgent
                     [new(1, new("say", Text: goal.Trim()), true, msg, false, DateTimeOffset.UtcNow)],
                     TargetProcess: UiaGroundingEngine.GetProcessName(activeHwnd), Goal: goal, LabelPlaced: true);
             }
-            if (ReflexRouter.TryParseExplicitChecklist(goal, out string ckTitle, out string[] ckItems))
+            if (SmartHarness.IsOverlayOnlyGoal(goal) && ReflexRouter.TryParseExplicitChecklist(goal, out string ckTitle, out string[] ckItems))
             {
                 LiveLabelState ck = _labels.UpsertChecklist(null, ckTitle, ckItems, [], "side_right", activeHwnd);
                 string msg = $"Created checklist [{ck.Id}] \"{ckTitle}\" ({ckItems.Length} items).";
@@ -563,7 +564,7 @@ internal sealed class ComputerUseAgent
                 extraContext.Add(macroBlock);
         }
 
-        int budgetChars = model.IsRemote ? UiaGroundingEngine.RemoteMaxBudgetChars : 2200;
+        int budgetChars = model.IsRemote ? UiaGroundingEngine.RemoteMaxBudgetChars : 1800;
         // Step-0 QR / Barcode / Google Lens / Workspace-Create Auto-Shortcut
         bool wantsLens = goalLower.Contains("google lens") || goalLower.Contains(" lens");
         if (goalLower.Contains("qr") || goalLower.Contains("barcode") || goalLower.Contains("scan code") || wantsLens)
@@ -622,6 +623,9 @@ internal sealed class ComputerUseAgent
             string enriched = InjectCursorTargetIntoMap(currentSnap.FormattedSkeleton, prewarmedCursorTarget);
             currentSnap = currentSnap with { FormattedSkeleton = enriched, TokenEstimate = (enriched.Length + 3) / 4 };
         }
+        if (SmartHarness.IsOverlayOnlyGoal(goal))
+            extraContext.Add("OVERLAY GOAL: Use widget/checklist/say tools directly. Do NOT click inside background app windows.");
+
         string? lastTargetProcess = currentSnap.ProcessName;
 
         // Human-check / CAPTCHA handoff: never attempt to click, solve, or bypass
@@ -789,9 +793,10 @@ internal sealed class ComputerUseAgent
             extraContext.Add(activeWtLine);
 
         string initialUser = FormatInitialUserMessage(goal, extraContext, currentSnap.FormattedSkeleton);
+        string sysPrompt = model.IsRemote ? ComputerUseSchema.ActSystemPrompt : ComputerUseSchema.LocalCompactSystemPrompt;
         var messages = new List<(string Role, object Content)>(20)
         {
-            ("system", ComputerUseSchema.ActSystemPrompt),
+            ("system", sysPrompt),
             ("user", initialUser),
         };
 
@@ -1067,14 +1072,23 @@ internal sealed class ComputerUseAgent
                 if (batch.Length == 0)
                 {
                     consecutiveInvalidJson++;
+                    try
+                    {
+                        string diagDir = Path.Combine(AppPaths.Discover().Data, "logs");
+                        Directory.CreateDirectory(diagDir);
+                        string snippet = PrivacyRedactor.RedactSecrets(TrimCaption(rawJson.ReplaceLineEndings(" "), 380));
+                        File.AppendAllText(Path.Combine(diagDir, "cu-errors.log"),
+                            $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff}] [{turnModel.DisplayName}] InvalidActionJson ({consecutiveInvalidJson}) | {snippet}{Environment.NewLine}");
+                    }
+                    catch { }
                     if (consecutiveInvalidJson >= 4)
                     {
                         string invMsg = $"Stopped because {turnModel.DisplayName} returned invalid action JSON {consecutiveInvalidJson} times in a row.";
                         onStatus(new(HudState.Error, "Invalid model output", invMsg, currentSnap.WindowTitle, badge, stepCounter));
                         return new(false, invMsg, _lastTrace.ToArray(), TargetProcess: lastTargetProcess, Timings: timingLog.ToArray(), Goal: goal);
                     }
-                    messages.Add(("assistant", TrimCaption(rawJson, 300)));
-                    messages.Add(("user", "Invalid JSON. Respond ONLY with {\"steps\":[{\"tool\":\"...\"}]}."));
+                    messages.Add(("assistant", TrimCaption(rawJson, 240)));
+                    messages.Add(("user", "Invalid JSON. Reply ONLY {\"steps\":[{\"tool\":\"interact\",\"id\":\"1\",\"op\":\"click\"}]}."));
                     continue;
                 }
                 consecutiveInvalidJson = 0;
@@ -1262,7 +1276,7 @@ internal sealed class ComputerUseAgent
                     nextUser.AppendLine($"USER CORRECTION: {steer}");
                 string labelsNow = _labels?.FormatActiveLabelsSummary() ?? "";
                 if (!string.IsNullOrEmpty(labelsNow))
-                    nextUser.AppendLine(labelsNow);
+                    nextUser.AppendLine($"ACTIVE OVERLAYS (already visible — do not recreate): {labelsNow}");
                 string wtNow = _getWalkthroughStatus?.Invoke() ?? "";
                 if (!string.IsNullOrEmpty(wtNow))
                     nextUser.AppendLine(wtNow);
@@ -1559,6 +1573,8 @@ internal sealed class ComputerUseAgent
             if (repaired is not null) resolvedRef = repaired.RefId;
         }
         SemanticElement? resolvedEl = resolvedRef is not null ? _refs.Get(resolvedRef) : null;
+        if (resolvedEl is not null)
+            op = SmartHarness.NormalizeInteractOpForRole(op, resolvedEl.Role, action.Text ?? action.Target);
         if (resolvedEl is { Source: ElementSource.Cdp, CdpBackendNodeId: > 0 })
         {
             if (op == "click") return await _cdp.ClickRefAsync(resolvedEl.RefId, cancellation).ConfigureAwait(false);
@@ -3143,7 +3159,9 @@ internal sealed class ComputerUseAgent
             isStreaming: false, waitForReply: action.WaitForReply, ttlSec: action.TtlSec, pinned: action.Pinned,
             targetHwnd: hwnd, backgroundHex: action.BackgroundHex, fontPt: action.FontPt,
             rememberAnchor: !string.IsNullOrWhiteSpace(action.Anchor) && LabelLayoutEngine.IsGlobalPreferenceAnchor(action.Anchor) &&
-                            (_activeGoalLower.Contains("remember") || _activeGoalLower.Contains("always") || _activeGoalLower.Contains("from now on")));
+                            (_activeGoalLower.Contains("remember") || _activeGoalLower.Contains("always") || _activeGoalLower.Contains("from now on")),
+            allowDetailed: LabelLayoutEngine.IsDetailedRequest(_activeGoalLower),
+            taskTopic: string.Join(" ", LabelOverlayManager.ExtractTopicKeywords(_activeGoalLower)));
         return new(true, $"Displayed label [{lbl.Id}] ({lbl.Style.ToString().ToLowerInvariant()}, {(lbl.Pinned ? "pinned" : "auto-fade")}).", StateMayHaveChanged: false);
     }
 
@@ -3163,10 +3181,13 @@ internal sealed class ComputerUseAgent
     {
         if (_labels is null) return new(false, "Label overlay unavailable.", StateMayHaveChanged: false);
         string op = (action.Op ?? "scoreboard").ToLowerInvariant();
-        if (op == "timer")
+        if (op == "checklist" || (op != "timer" && op != "clock" && op != "countdown" && op != "stopwatch" && action.Items is { Length: > 0 }))
+            return ExecuteChecklist(action, hwnd);
+        if (op is "timer" or "countdown" or "stopwatch")
         {
-            var t = _labels.UpsertTimer(action.LabelId, action.Text ?? "Timer", action.DurationSec ?? 60, true, action.Anchor ?? "top_right", hwnd);
-            return new(true, $"Started timer [{t.Id}] ({t.TimerRemainingSec}s).", StateMayHaveChanged: false);
+            int secs = action.DurationSec ?? SmartHarness.ParseDurationSeconds(action.Text) ?? SmartHarness.ParseDurationSeconds(_activeGoalLower) ?? 60;
+            var t = _labels.UpsertTimer(action.LabelId, action.Text ?? "Timer", secs, true, action.Anchor ?? "top_right", hwnd);
+            return new(true, $"Started timer [{t.Id}] ({t.TimerRemainingSec}s) — already visible on screen.", StateMayHaveChanged: false);
         }
         if (op == "clock")
         {
@@ -3295,7 +3316,13 @@ internal sealed class ComputerUseAgent
     private ToolExecutionResult ExecuteClearLabel(ComputerUseAction action)
     {
         if (_labels is null) return new(false, "Label overlay unavailable.", StateMayHaveChanged: false);
-        string target = (action.LabelId ?? action.Target ?? "all").Trim();
+        string rawTarget = (action.LabelId ?? action.Target ?? "all").Trim();
+        string target = string.IsNullOrEmpty(rawTarget) ||
+                        rawTarget.Equals("labels", StringComparison.OrdinalIgnoreCase) ||
+                        rawTarget.Equals("all labels", StringComparison.OrdinalIgnoreCase) ||
+                        rawTarget.Equals("everything", StringComparison.OrdinalIgnoreCase)
+            ? "all"
+            : rawTarget;
         if (target.Equals("guide", StringComparison.OrdinalIgnoreCase))
         {
             _onWalkthroughControl?.Invoke("clear");
@@ -3319,9 +3346,12 @@ internal sealed class ComputerUseAgent
     private async Task StreamLabelReplyAsync(string fullText, string? anchor, string style, nint hwnd, CancellationToken ct)
     {
         if (_labels is null) return;
-        LiveLabelState lbl = _labels.Say("", anchor: anchor, style: style, isStreaming: true, ttlSec: 12, targetHwnd: hwnd, emitTranscript: false);
+        bool allowDetail = LabelLayoutEngine.IsDetailedRequest(_activeGoalLower);
+        string compactText = allowDetail ? fullText : LabelLayoutEngine.CompactLabelText(fullText, allowDetailed: false, LabelLayoutEngine.ParseStyle(style, "label"));
+        LiveLabelState lbl = _labels.Say("", anchor: anchor, style: style, isStreaming: true, ttlSec: 12, targetHwnd: hwnd, emitTranscript: false,
+            allowDetailed: allowDetail, taskTopic: string.Join(" ", LabelOverlayManager.ExtractTopicKeywords(_activeGoalLower)));
         var sb = new StringBuilder();
-        string[] words = fullText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string[] words = compactText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         foreach (string w in words)
         {
             if (ct.IsCancellationRequested) break;
@@ -3330,7 +3360,7 @@ internal sealed class ComputerUseAgent
             _labels.UpdateStreamingText(lbl.Id, sb.ToString(), done: false, hwnd);
             await Task.Delay(38, ct).ConfigureAwait(false);
         }
-        _labels.UpdateStreamingText(lbl.Id, fullText, done: true, hwnd);
+        _labels.UpdateStreamingText(lbl.Id, compactText, done: true, hwnd);
     }
 
     private async Task<string?> HandOffHumanCheckAsync(nint activeHwnd, string windowTitle, Action<HudStatusUpdate> onStatus, CancellationToken cancellation)
