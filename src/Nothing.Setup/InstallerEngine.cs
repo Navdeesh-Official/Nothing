@@ -33,12 +33,13 @@ internal static class InstallerEngine
     private const string UninstallRegPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nothing";
     private const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
+    public static readonly string Version = typeof(InstallerEngine).Assembly.GetName().Version!.ToString(3);
     private static readonly HttpClient Http = CreateHttp();
 
     private static HttpClient CreateHttp()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"NothingSetup/2.5.0 (+https://github.com/{RepoOwner}/{RepoName})");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"NothingSetup/{Version} (+https://github.com/{RepoOwner}/{RepoName})");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
@@ -124,7 +125,7 @@ internal static class InstallerEngine
         try
         {
             string zipPath;
-            string version = "2.5.0";
+            string version = Version;
             string? expectedHash = null;
 
             string? localZip = FindLocalZip(opts.Edition);
