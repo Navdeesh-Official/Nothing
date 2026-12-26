@@ -145,7 +145,8 @@ def install_speech(target_root):
             name = Path(entry).name.lower()
             if name in ('whisper-server.exe', 'whisper.dll') or (name.startswith('ggml') and name.endswith('.dll')):
                 update_binary(engine / name, archive.read(entry))
-    runtime = {'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll'}
+    # The codecvt library isn't used by whisper.cpp; the app copies it beside the downloadable image engine.
+    runtime = {'msvcp140.dll', 'msvcp140_codecvt_ids.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll'}
     redist = next(asset for asset in MANIFEST['redists'] if asset['architecture'] == 'x64')
     with ZipFile(fetch(redist)) as archive:
         for entry in archive.namelist():

@@ -161,7 +161,7 @@ internal sealed class ModelLibrary(AppPaths paths)
                 entry.ExtractToFile(Path.Combine(staging, entry.Name), overwrite: true);
         if (!File.Exists(Path.Combine(staging, executable))) throw new InvalidDataException($"The download didn't contain {executable}.");
         // The engines need Microsoft's C++ runtime, which a new PC may not have. The speech engine ships it.
-        foreach (string runtime in new[] { "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll" })
+        foreach (string runtime in new[] { "msvcp140.dll", "msvcp140_codecvt_ids.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll" })
             if (Path.Combine(paths.Root, "engine", "stt", runtime) is var source && File.Exists(source))
                 File.Copy(source, Path.Combine(staging, runtime), overwrite: true);
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);

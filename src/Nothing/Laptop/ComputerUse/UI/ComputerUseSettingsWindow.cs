@@ -416,7 +416,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         _callVoiceCombo = new ComboBox
         {
             Style = Theme("FieldCombo"),
-            ItemsSource = StreamingNeuralTts.VoiceOptions.Select(v => new Option<string>(v.Id, v.Label)).ToArray(),
+            ItemsSource = StreamingNeuralTts.AvailableVoices().Select(v => new Option<string>(v.Id, v.Label)).ToArray(),
         };
         AutomationProperties.SetAutomationId(_callVoiceCombo, "NothingCuLiveCallVoice");
         _showLiveTextCheck = MakeCheck("Show live text while speaking", "NothingCuShowLiveText");
@@ -1213,7 +1213,8 @@ internal sealed class ComputerUseSettingsWindow : Window
         UpdateSecurityLevelUi();
         SelectOption(_speedCombo, s.MouseSpeed);
         SelectOption(_whisperCombo, s.WhisperModel);
-        SelectOption(_callVoiceCombo, string.IsNullOrWhiteSpace(s.LiveCallVoice) ? "en-US-AriaNeural" : s.LiveCallVoice);
+        string callVoice = string.IsNullOrWhiteSpace(s.LiveCallVoice) ? "en-US-AriaNeural" : s.LiveCallVoice;
+        SelectOption(_callVoiceCombo, _callVoiceCombo.Items.OfType<Option<string>>().Any(option => option.Value == callVoice) ? callVoice : "offline");
         SelectOption(_micCombo, s.AudioDeviceName);
         _showLiveTextCheck.IsChecked = s.ShowLiveText;
         _bargeInCheck.IsChecked = s.LiveCallBargeIn;

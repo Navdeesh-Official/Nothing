@@ -47,7 +47,7 @@ def build_archives(tag, launcher=None):
             with ZipFile(archive) as bundle:
                 required = {'Nothing.exe', 'app/x64/Nothing.exe', 'app/x64/coreclr.dll',
                             'app/x64/System.IO.Hashing.dll', 'app/x64/zxing.dll', 'Models/models.example.json', 'LICENSE',
-                            'engine/stt/whisper-server.exe', 'engine/stt/vcomp140.dll',
+                            'engine/stt/whisper-server.exe', 'engine/stt/vcomp140.dll', 'engine/stt/msvcp140_codecvt_ids.dll',
                             f"engine/stt/{package.MANIFEST['speech_model']['name']}"}
                 if not suffix:
                     required.update(f'engine/win-x64/{kind}/llama-server.exe' for kind in ('cpu', 'vulkan'))

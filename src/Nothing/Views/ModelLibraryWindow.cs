@@ -34,9 +34,9 @@ internal sealed class ModelLibraryWindow : Window
     private static readonly (string File, string Title, string Note)[] SpeechChoices =
     [
         ("ggml-base.en-q5_1.bin", "English · Base", "Included with Nothing. Fast on any PC."),
-        ("ggml-small.en-q5_1.bin", "English · Small", "More accurate with names and accents."),
-        ("ggml-small-q5_1.bin", "Many languages · Small", "Detects the language you speak."),
-        ("ggml-large-v3-turbo-q5_0.bin", "Many languages · Large turbo", "Most accurate. Needs a fast processor."),
+        ("ggml-small.en-q5_1.bin", "English · Small", "More accurate with names and accents. 190 MB."),
+        ("ggml-small-q5_1.bin", "Many languages · Small", "Detects the language you speak. 190 MB."),
+        ("ggml-large-v3-turbo-q5_0.bin", "Many languages · Large turbo", "Most accurate. Needs a fast processor. 574 MB."),
     ];
     private const string SpeechRepo = "ggerganov/whisper.cpp";
     private const string ImagesKey = "images", EngineKey = "engine";
@@ -389,7 +389,7 @@ internal sealed class ModelLibraryWindow : Window
         bool ready = File.Exists(Path.Combine(_library.ImageEngine, "sd-server.exe"));
         var detail = Muted("");
         string note = ready ? "Ready. Turn on image mode in chat to create pictures."
-            : "Creates and edits pictures on this PC. Includes the image engine, DreamShaper 8 and three art styles. About 2.4 GB. A dedicated graphics card is recommended.";
+            : "Creates and edits pictures on this PC. Includes the image engine, DreamShaper 8 and three art styles. About 2.2 GB. A dedicated graphics card is recommended.";
         detail.Text = note;
         var bar = new ProgressLine(Brush("Track"), Brush("Accent"));
         Button button;
