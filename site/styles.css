@@ -726,6 +726,26 @@ html.live body {
     0 60px 140px #000c,
     0 0 90px color-mix(in srgb, var(--accent) 22%, transparent);
 }
+.seam {
+  width: 100%;
+  visibility: hidden;
+  pointer-events: none;
+}
+.seam i {
+  position: absolute;
+  left: 50%;
+  top: -7%;
+  bottom: -7%;
+  width: 2px;
+  margin-left: -1px;
+  background: linear-gradient(transparent, var(--accent) 16%, white 50%, var(--accent) 84%, transparent);
+}
+.seam i:before {
+  content: "";
+  position: absolute;
+  inset: -4% -150px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 52%, transparent), color-mix(in srgb, var(--accent) 14%, transparent) 48%, transparent);
+}
 small {
   color: var(--accent);
   transition: color 0.8s;
