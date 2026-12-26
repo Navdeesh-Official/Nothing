@@ -6,7 +6,9 @@
   const canvas = document.getElementById('hero-webgl');
   if (!canvas) return;
 
-  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = (() => {
+    try { return localStorage.getItem('nothing_motion') === 'reduced'; } catch { return false; }
+  })();
   const gl = canvas.getContext('webgl', {
     alpha: true,
     antialias: true,

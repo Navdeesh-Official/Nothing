@@ -2,7 +2,19 @@
 // Powered by Lenis smooth scroll + GSAP 3.15 (ScrollTrigger, SplitText, Flip)
 
 (function () {
-  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let reducedMotion = false;
+  try { reducedMotion = localStorage.getItem('nothing_motion') === 'reduced'; } catch {}
+  if (reducedMotion) document.documentElement.setAttribute('data-motion', 'reduced');
+  const motionToggleBtn = document.getElementById('motionToggleBtn');
+  if (motionToggleBtn) {
+    motionToggleBtn.textContent = reducedMotion ? 'Motion: Reduced' : 'Motion: Full';
+    motionToggleBtn.setAttribute('aria-pressed', String(reducedMotion));
+    motionToggleBtn.addEventListener('click', () => {
+      const next = !reducedMotion;
+      try { localStorage.setItem('nothing_motion', next ? 'reduced' : 'full'); } catch {}
+      location.reload();
+    });
+  }
   const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   const urlParams = new URLSearchParams(window.location.search);
   const deepLinkedClip = urlParams.get('play');
@@ -679,7 +691,7 @@ bearer_token_env_var = "NOTHING_CU_MCP_KEY"`,
 
   // --- Upgrade cards with Specular Spotlight Sheen & Gentle 3D Tilt ---
   const spotlightSelectors = [
-    '.video-player-card', '.specs-card', '.dl-card', '.tool-panel',
+    '.video-stage', '.specs-card', '.dl-card', '.tool-panel',
     '.workbench', '.code-card', '.terminal-box', '.blackout-demo',
     '.engine-detail-box', '.hardware-callout', '.graph-strip', '.ledger-item'
   ];
@@ -940,8 +952,8 @@ bearer_token_env_var = "NOTHING_CU_MCP_KEY"`,
 
     // Scrubbed 3D straightening of the Video Theater stage
     gsap.fromTo(
-      '.video-player-card',
-      { rotateX: 6, scale: 0.94, y: 34, opacity: 0.72 },
+      '.video-stage',
+      { rotateX: 8, scale: 0.92, y: 40, opacity: 0.65 },
       {
         rotateX: 0,
         scale: 1,
@@ -950,9 +962,9 @@ bearer_token_env_var = "NOTHING_CU_MCP_KEY"`,
         ease: 'none',
         scrollTrigger: {
           trigger: '#demos',
-          start: 'top 86%',
-          end: 'top 28%',
-          scrub: 0.7,
+          start: 'top 92%',
+          end: 'top 25%',
+          scrub: 0.6,
         },
       }
     );
