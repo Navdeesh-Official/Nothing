@@ -216,7 +216,9 @@ internal sealed class ModelLibraryWindow : Window
         _list.Children.Remove(searching);
         if (models.Length == 0)
         {
-            _list.Children.Add(Muted("No compatible models found. Try a shorter name, such as \"qwen\" or \"gemma\"."));
+            _list.Children.Add(Muted(query.Contains('/')
+                ? "No usable model at that link. Check the address, and make sure the page has GGUF files."
+                : "No compatible models found. Try a shorter name, such as \"qwen\" or \"gemma\"."));
             return;
         }
         var cards = models.Select(model => (Model: model, Card: Card(Stack(Heading(ShortName(model.Id)), Muted("Checking files…"))))).ToArray();

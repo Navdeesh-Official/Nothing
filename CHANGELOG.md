@@ -12,7 +12,7 @@
 - **Image generation works after a normal install** once downloaded from the model library.
 - Computer Use answers questions such as "What is this page about?" in words when a local model is selected. Small models could respond with a made-up checklist.
 - QR codes and barcodes no longer need Python. The webcam now falls back to the Windows camera API when Python isn't installed.
-- Live Call lists only the voices your PC can play.
+- Live Call lists only the voices your PC can play, and says why when it can't use the microphone.
 - The slim edition can download the local model engine from the model library.
 
 ## 2.4.1

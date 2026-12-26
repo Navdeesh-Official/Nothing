@@ -8,7 +8,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Nothing.ComputerUse;
 
-internal enum LiveCallPhase { Idle, Connecting, Listening, Thinking, Acting, Speaking, Ended }
+internal enum LiveCallPhase { Idle, Connecting, Listening, Thinking, Acting, Speaking, Ended, Failed }
 
 internal sealed record LiveCallStateUpdate(
     LiveCallPhase Phase,
@@ -1513,7 +1513,7 @@ internal sealed class LiveCallAudioCapture : IDisposable
             if (mm != 0 || _waveIn == 0)
             {
                 _waveIn = 0;
-                error = $"Microphone unavailable (error {mm}).";
+                error = LocalVoiceEngine.MicrophoneError(mm);
                 return false;
             }
 
@@ -2214,7 +2214,7 @@ internal sealed class LiveCallSession : IDisposable
 
         if (!_capture.Start(out string? err))
         {
-            Emit(LiveCallPhase.Ended, "Mic unavailable", err, 0);
+            Emit(LiveCallPhase.Failed, "Mic unavailable", err, 0);
             return;
         }
 

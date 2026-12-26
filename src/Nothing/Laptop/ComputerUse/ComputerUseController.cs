@@ -665,6 +665,11 @@ internal sealed class ComputerUseController : IDisposable
             ? Forms.Screen.FromHandle(liveHwnd) : Desktop.ActiveScreen();
         _hud.ShowPassiveNearTop(screen);
         _liveCall.Start();
+        if (!_liveCall.IsActive)
+        {
+            _liveStream.Stop();
+            return;
+        }
         // Zero-token TCP/TLS keep-alive warm-up so Turn 1 to cloud models skips cold handshake latency.
         (ModelSlot? callModel, _) = ResolveComputerUseModels("");
         if (callModel is { IsRemote: true })
