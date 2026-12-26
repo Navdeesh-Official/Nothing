@@ -58,7 +58,7 @@
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "license": "https://opensource.org/license/mit",
         "downloadUrl": "https://github.com/Navdeesh-Official/Nothing/releases/latest/download/NothingSetup.exe",
-        "screenshot": "https://navdeesh-official.github.io/Nothing/media/chat.png",
+        "screenshot": "https://navdeesh-official.github.io/Nothing/media/app/chat-white.webp",
         "url": "https://navdeesh-official.github.io/Nothing/"
       }
     </script>
@@ -79,6 +79,7 @@
     <script defer src="vendor/lenis.min.js"></script>
     <script defer src="demos-config.js"></script>
     <script defer src="app.js"></script>
+    <script defer src="theme.js"></script>
     <script defer src="player.js"></script>
     <script defer src="silk.js"></script>
     <script defer src="motion.js"></script>
@@ -122,7 +123,7 @@
           </div>
         </div>
         <a class="float" href="#tour"
-          ><img src="media/overlay.png" alt="Tour the Nothing desktop overlay"
+          ><img data-shot="overlay" src="media/app/overlay-white.webp" alt="Tour the Nothing desktop overlay"
         /></a>
         <a class="scroll" href="#tour">Explore ↓</a>
         </div>
@@ -130,17 +131,17 @@
       <section id="tour" aria-label="Desktop tour">
         <div class="stage">
           <div class="depth-wrap"><div class="depth">
-            <img src="media/chat.png" alt="Full chat with the tool composer" />
+            <img data-shot="chat" src="media/app/chat-white.webp" alt="Full chat with the tool composer" />
             <img
-              src="media/conversation.png"
+              data-shot="conversation" src="media/app/conversation-white.webp"
               alt="Local Qwen response with an exhibition schedule"
             />
+            <div class="layered">
+              <img src="media/live-form.jpg" alt="A guest pass created through Computer Use" />
+              <img class="lifted" data-shot="hud" src="media/app/hud-white.webp" alt="" />
+            </div>
             <img
-              src="media/live-form.jpg"
-              alt="A guest pass created through Computer Use"
-            />
-            <img
-              src="media/settings.png"
+              data-shot="settings" src="media/app/settings-white.webp"
               alt="Appearance and workspace settings"
             />
           </div></div>
@@ -186,9 +187,13 @@
       <section id="keys" aria-label="Keyboard shortcuts and accent colors">
         <div class="keystage">
           <h2 id="keyname">Open the overlay.</h2>
+          <div class="opened" aria-hidden="true"></div>
           <div class="combo" aria-hidden="true"></div>
           <div class="combos" role="group" aria-label="Show a shortcut"></div>
-          <div class="accents" role="group" aria-label="Preview an accent color"></div>
+          <div class="theme">
+            <div class="accents" role="group" aria-label="App accent color"></div>
+            <button id="mode" aria-pressed="false">Light mode</button>
+          </div>
         </div>
       </section>
       <section class="section" id="features">
@@ -227,7 +232,7 @@
                 OpenAI or Anthropic.
               </p>
             </details>
-            <details data-image="computer">
+            <details data-image="hud">
               <summary>Automation &amp; MCP</summary>
               <p>
                 Save a workflow as a routine, review its steps and replay it.
@@ -235,7 +240,7 @@
                 local API.
               </p>
             </details>
-            <details data-image="light">
+            <details data-image="settings" data-flip>
               <summary>Light mode &amp; shortcuts</summary>
               <p>
                 Open Settings with Ctrl + comma. Pair light or dark surfaces
@@ -247,7 +252,7 @@
           <button id="preview" aria-label="Enlarge app screenshot">
             <img
               loading="lazy"
-              src="media/conversation.png"
+              data-shot="conversation" src="media/app/conversation-white.webp"
               alt="Desktop chat"
             />
           </button>

@@ -51,6 +51,8 @@ public sealed class Palette : INotifyPropertyChanged
     private Appearance _appearance = new();
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    public bool Light => _appearance.Light;
+
     public Color this[string key]
     {
         get
@@ -66,5 +68,6 @@ public sealed class Palette : INotifyPropertyChanged
     {
         _appearance = appearance;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Light)));
     }
 }

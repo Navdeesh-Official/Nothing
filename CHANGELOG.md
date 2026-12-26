@@ -7,7 +7,7 @@
 - **More custom shortcuts:** Settings, workspace, chat, Computer Use HUD and replay actions can now be assigned their own keys. Right-click a shortcut to reset it. Conflicts are checked by where each shortcut applies.
 
 ### Changed
-- Redesigned the overlay, chat, settings and Computer Use HUD.
+- Redesigned the overlay, chat, settings and Computer Use HUD, with matching artwork for light mode.
 
 ### Fixed
 - Computer Use could skip the first field of a form after the HUD closed and still report success. It now restores and checks the target window before typing.

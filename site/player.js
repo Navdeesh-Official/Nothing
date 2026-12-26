@@ -1,5 +1,7 @@
+"use strict";
 // Custom controls. Playback comes first: the aura samples the film six times a second into a
 // tiny canvas, and the ribbon is painted at a low resolution. Neither uses a CSS filter.
+{
 const aura = find("#aura");
 const light = aura.getContext("2d");
 const seek = find("#seek");
@@ -178,3 +180,4 @@ dialog.addEventListener("keydown", (e) => {
   e.preventDefault();
   actions[key]();
 });
+}

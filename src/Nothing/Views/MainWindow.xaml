@@ -179,7 +179,17 @@
                                 </local:ChatTranscript.ItemsPanel>
                             </local:ChatTranscript>
                             <Grid x:Name="EmptyPanel" ClipToBounds="True">
-                                <Image Source="/Nothing;component/Views/Current.jpg" Stretch="UniformToFill" Opacity=".76">
+                                <Image Stretch="UniformToFill" Opacity=".76">
+                                    <Image.Style>
+                                        <Style TargetType="Image">
+                                            <Setter Property="Source" Value="/Nothing;component/Views/Current.jpg" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Light, Source={StaticResource Palette}}" Value="True">
+                                                    <Setter Property="Source" Value="/Nothing;component/Views/CurrentLight.jpg" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Image.Style>
                                     <Image.OpacityMask>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                             <GradientStop Offset="0" Color="Transparent" />
