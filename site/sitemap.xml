@@ -9,7 +9,7 @@
     <video:video>
       <video:thumbnail_loc>https://navdeesh-official.github.io/Nothing/media/launch-poster.jpg</video:thumbnail_loc>
       <video:title>Nothing v2.3.0 — Windows Desktop AI Assistant Launch Film</video:title>
-      <video:description>46-second 1080p launch film for Nothing v2.3.0 on Windows 10/11: HUD capsule, full chat &amp; 250-page docs, editable Office decks, Settings Hub &amp; MCP server, ChatGPT OAuth vs. offline 4 GB VRAM local models, unedited 1x task triage footage, floating RPS scoreboard, pixel-level blackout, and Nothing --doctor.</video:description>
+      <video:description>46-second 1080p film featuring the desktop overlay, document chat, editable slides, local image generation, voice, local and cloud settings, and a complete 1× task board run on a GTX 1650.</video:description>
       <video:content_loc>https://navdeesh-official.github.io/Nothing/media/nothing-launch.mp4</video:content_loc>
       <video:duration>46</video:duration>
     </video:video>
