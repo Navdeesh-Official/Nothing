@@ -625,7 +625,8 @@ internal sealed class LocalVoiceEngine : IDisposable
 
     internal static string MicrophoneError(int code) => code switch
     {
-        2 or 6 => "No microphone found. Connect one and try again.",
+        2 => "No microphone found. Connect one and try again.",
+        6 => "Windows has no working microphone driver. Check your microphone in Device Manager.",
         4 => "The microphone is in use by another app. Close that app and try again.",
         _ => $"The microphone could not be opened (Windows error {code}). Check Settings → Privacy → Microphone in Windows.",
     };
