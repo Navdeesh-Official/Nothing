@@ -56,7 +56,7 @@ internal static class NothingDoctor
         bool? chatGptSignedIn = null,
         bool includeLiveCaptureProbe = true)
     {
-        string baseDir = appBaseDir ?? AppContext.BaseDirectory;
+        string baseDir = appBaseDir ?? AppPaths.Discover().Root;
         string resolvedData = dataDir ?? Path.Combine(baseDir, "Data");
         var checks = new List<DoctorCheck>(12);
 

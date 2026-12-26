@@ -19,7 +19,7 @@ internal static class Program
 
         if (HasFlag(args, "--version"))
         {
-            Console.WriteLine("NothingSetup 2.4.1");
+            Console.WriteLine("NothingSetup 2.5.0");
             return 0;
         }
 

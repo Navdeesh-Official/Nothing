@@ -2338,6 +2338,98 @@ Run("LiveCall.SpeechFormatterAndChunker", () =>
     Assert(SpeechTextFormatter.NeedsScreenContext("What's on my screen right now?"), "Must attach UIA snapshot for screen questions");
 });
 
+Run("ModelLibrary.PicksRegistersAndDeletes", () =>
+{
+    string root = Path.Combine(Path.GetTempPath(), "nothing-library-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        using var tree = JsonDocument.Parse("""
+            [{"path":"M-Q4_K_M.gguf","size":2700000000,"lfs":{"oid":"aa"}},{"path":"M-Q8_0.gguf","size":4500000000},
+             {"path":"M-BF16-00001-of-00002.gguf","size":9000000000},{"path":"mmproj-F16.gguf","size":600000000},
+             {"path":"mmproj-F32.gguf","size":1300000000},{"path":"README.md","size":10}]
+            """);
+        HubVariant[] variants = HuggingFace.Variants(HuggingFace.ParseFiles("o/m", tree.RootElement));
+        Assert(variants.Length == 2, "Split files and projectors aren't offered as versions");
+        var hardware = new SystemHardwareInfo.HardwareProfile(16L << 30, 8L << 30, 8, 0, null);
+        HubVariant pick = HuggingFace.Recommend(variants, hardware)!;
+        Assert(pick.Quantization == "Q4_K_M" && pick.Projector!.Name == "mmproj-F16.gguf", "Recommends the balanced version with its F16 projector");
+        Assert(HuggingFace.Fit(30_000_000_000, hardware) == ModelFit.TooLarge, "Flags models larger than memory");
+        Assert(HuggingFace.RepoId("https://huggingface.co/o/m/tree/main") == "o/m" && HuggingFace.RepoId("../x") is null &&
+            HuggingFace.RepoId("https://evil.example/o/m") is null, "Only accepts Hugging Face repositories");
+
+        var paths = new AppPaths(root);
+        var library = new ModelLibrary(paths);
+        var model = new HubModel("o/m", 1, false, "llama", 4096, "text-generation");
+        foreach (HubFile file in new[] { pick.Weights, pick.Projector! })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(library.FileFor(model, file))!);
+            File.WriteAllText(library.FileFor(model, file), "x");
+        }
+        int slot = library.Register(model, pick);
+        Assert(library.Register(model, pick) == slot, "Downloading again reuses the entry");
+        ModelSlot saved = ModelCatalog.Load(paths).Find(slot)!;
+        Assert(saved.Vision && saved.IsAvailable && saved.ContextLimit <= 4096, "The catalog can load the new model");
+        for (int number = 0; number < 12; number++) library.Register(model with { Id = "o/n" + number }, pick);
+        Assert(ModelCatalog.Load(paths).Slots.Length == 13, "More than ten models are supported");
+        library.Remove(slot);
+        Assert(!File.Exists(saved.File) && !Directory.Exists(Path.GetDirectoryName(saved.File)!) && ModelCatalog.Load(paths).Find(slot) is null, "Deleting removes the files and entry");
+    }
+    finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+});
+
+Run("Qr.DecodesWithoutPython", () =>
+{
+    var matrix = new ZXing.QrCode.QRCodeWriter().encode("https://example.com/nothing", ZXing.BarcodeFormat.QR_CODE, 120, 120);
+    foreach (bool dark in new[] { false, true })
+    {
+        using var image = new System.Drawing.Bitmap(400, 300);
+        using (var canvas = System.Drawing.Graphics.FromImage(image)) canvas.Clear(dark ? System.Drawing.Color.Black : System.Drawing.Color.White);
+        for (int y = 0; y < matrix.Height; y++)
+            for (int x = 0; x < matrix.Width; x++)
+                image.SetPixel(200 + x, 90 + y, matrix[x, y] != dark ? System.Drawing.Color.Black : System.Drawing.Color.White);
+        using var png = new MemoryStream();
+        image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+        var found = ScreenVisionAndQr.Decode(png.ToArray(), new ScreenRect(1000, 500, 800, 600), 2, 2);
+        Assert(found.Length == 1 && found[0].Text == "https://example.com/nothing" && found[0].IsUrl, $"Reads the code (dark: {dark})");
+        ScreenRect box = found[0].ScreenBounds;
+        Assert(box.X >= 1400 && box.Y >= 680 && box.Right <= 1640 && box.Bottom <= 920, $"Maps the code to the screen, got {box}");
+    }
+});
+
+if (Environment.GetEnvironmentVariable("NOTHING_SPEECH_TEST") is { Length: > 0 } recording)
+    Run("Speech.TranscribesWithInstalledEngine", () =>
+    {
+        // Run against an installed copy: copy the test build into the install folder and point NOTHING_SPEECH_TEST at a 16 kHz mono WAV.
+        byte[] pcm = File.ReadAllBytes(recording)[44..];
+        using var voice = new LocalVoiceEngine();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string text = voice.TranscribePcmFastAsync(pcm, "parakeet", CancellationToken.None).GetAwaiter().GetResult();
+        long cold = clock.ElapsedMilliseconds;
+        clock.Restart();
+        voice.TranscribePcmFastAsync(pcm, "parakeet", CancellationToken.None).GetAwaiter().GetResult();
+        Console.WriteLine($"  heard \"{text}\" ({voice.ProviderLabel}) in {cold} ms, then {clock.ElapsedMilliseconds} ms");
+        Assert(text.Contains("guest list", StringComparison.OrdinalIgnoreCase), "Transcribes speech");
+    });
+
+Run("Speech.BundledEngineFoundInInstallFolder", () =>
+{
+    string root = Path.Combine(Path.GetTempPath(), "nothing-speech-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        string engine = Path.Combine(root, "engine", "stt");
+        Directory.CreateDirectory(engine);
+        File.WriteAllText(Path.Combine(engine, "whisper-server.exe"), "");
+        File.WriteAllText(Path.Combine(engine, "ggml-base.en-q5_1.bin"), "");
+        var (backend, _, model) = LocalVoiceEngine.DetectPreferredBackend("parakeet", root);
+        Assert(backend == SttBackend.NativeWhisperServer && model!.EndsWith("ggml-base.en-q5_1.bin"), $"Bundled speech is used, got {backend}");
+        Directory.CreateDirectory(Path.Combine(root, "Models", "stt"));
+        File.WriteAllText(Path.Combine(root, "Models", "stt", "ggml-small-q5_1.bin"), "");
+        Assert(LocalVoiceEngine.DetectPreferredBackend("small", root).ModelPath!.EndsWith("ggml-small-q5_1.bin"), "A downloaded speech model can be chosen");
+        Assert(ModelLibrary.SpeechName("ggml-large-v3-turbo-q5_0.bin") == "large-v3-turbo", "Speech names drop the quantization");
+    }
+    finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+});
+
 Run("LiveCall.FasterWhisperAndShortcuts", () =>
 {
     Assert(LocalVoiceEngine.IsLikelyHallucination("Thank you.", 0.015), "Low-energy ghost 'Thank you.' must be dropped");

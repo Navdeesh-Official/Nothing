@@ -73,109 +73,12 @@ internal sealed class FormProfileStore
 }
 
 /// <summary>
-/// Offline QR / barcode scanner (zxingcpp + pyzbar + OpenCV multi-scale/inverted fallback),
+/// Offline QR and barcode scanner,
 /// exact region screenshot-to-clipboard, Google Lens handoff, and fast file search.
-/// Zero disk leaks: image bytes stream over stdin in memory only.
+/// Images stay in memory.
 /// </summary>
 internal static class ScreenVisionAndQr
 {
-    private static string? _cachedPython;
-    private static bool _pythonChecked;
-
-    private const string DecodeScript = """
-        import sys, json, io
-        import numpy as np
-        from PIL import Image, ImageOps
-
-        data = sys.stdin.buffer.read()
-        if not data:
-            print("[]")
-            sys.exit(0)
-
-        img = Image.open(io.BytesIO(data)).convert("RGB")
-        results = []
-        seen = set()
-
-        def add(text, fmt, x, y, w, h, scale=1.0):
-            t = (text or "").strip()
-            if not t or t in seen:
-                return
-            seen.add(t)
-            results.append({
-                "text": t,
-                "format": str(fmt),
-                "x": int(round(x / scale)),
-                "y": int(round(y / scale)),
-                "w": max(8, int(round(w / scale))),
-                "h": max(8, int(round(h / scale))),
-            })
-
-        def try_zxing(pil_img, scale=1.0):
-            try:
-                import zxingcpp
-                arr = np.array(pil_img)
-                for r in zxingcpp.read_barcodes(arr, try_rotate=True, try_downscale=True, try_invert=True):
-                    p = r.position
-                    xs = [p.top_left.x, p.top_right.x, p.bottom_left.x, p.bottom_right.x]
-                    ys = [p.top_left.y, p.top_right.y, p.bottom_left.y, p.bottom_right.y]
-                    x0, y0 = max(0, min(xs)), max(0, min(ys))
-                    add(r.text, r.format, x0, y0, max(xs) - x0, max(ys) - y0, scale)
-            except Exception:
-                pass
-
-        def try_pyzbar(pil_img, scale=1.0):
-            try:
-                from pyzbar.pyzbar import decode
-                for r in decode(pil_img):
-                    txt = r.data.decode("utf-8", errors="replace")
-                    rc = r.rect
-                    add(txt, r.type, rc.left, rc.top, rc.width, rc.height, scale)
-            except Exception:
-                pass
-
-        def try_cv2(pil_img, scale=1.0):
-            try:
-                import cv2
-                arr = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
-                det = cv2.QRCodeDetector()
-                ok, infos, pts, _ = det.detectAndDecodeMulti(arr)
-                if ok and infos is not None and pts is not None:
-                    for info, quad in zip(infos, pts):
-                        if info:
-                            xs = quad[:, 0]
-                            ys = quad[:, 1]
-                            x0, y0 = float(xs.min()), float(ys.min())
-                            add(info, "QRCode", x0, y0, float(xs.max() - x0), float(ys.max() - y0), scale)
-            except Exception:
-                pass
-
-        # Pass 1: native resolution (zxingcpp handles normal + rotated + inverted)
-        try_zxing(img, 1.0)
-        if not results:
-            try_pyzbar(img, 1.0)
-        if not results:
-            try_cv2(img, 1.0)
-
-        # Pass 2: 2x upscale for small/dense QR codes inside chats/thumbnails/presentations
-        if not results and max(img.size) <= 2400:
-            up = img.resize((img.width * 2, img.height * 2), Image.Resampling.BICUBIC)
-            try_zxing(up, 2.0)
-            if not results:
-                try_pyzbar(up, 2.0)
-            if not results:
-                try_cv2(up, 2.0)
-
-        # Pass 3: high-contrast grayscale + invert for stylized/dark-mode QRs
-        if not results:
-            gray = ImageOps.autocontrast(img.convert("L"))
-            inv = ImageOps.invert(gray)
-            try_zxing(gray.convert("RGB"), 1.0)
-            if not results:
-                try_zxing(inv.convert("RGB"), 1.0)
-
-        print(json.dumps(results))
-        """;
-
     public static async Task<QrDecodeResult[]> ScanQrCodesAsync(
         ScreenCaptureEngine capture,
         nint preferredHwnd = 0,
@@ -202,9 +105,6 @@ internal static class ScreenVisionAndQr
                 regions.Add(full);
         }
 
-        string? python = FindPython();
-        if (python is null) return [];
-
         foreach (ScreenRect region in regions)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -216,70 +116,58 @@ internal static class ScreenVisionAndQr
             double scaleX = actualBounds.Width / (double)Math.Max(1, GetPngWidth(png));
             double scaleY = actualBounds.Height / (double)Math.Max(1, GetPngHeight(png));
 
-            QrDecodeResult[] found = await RunDecodeSubprocessAsync(python, png, actualBounds, scaleX, scaleY, cancellation)
-                .ConfigureAwait(false);
+            QrDecodeResult[] found = await Task.Run(() => Decode(png, actualBounds, scaleX, scaleY), cancellation).ConfigureAwait(false);
             if (found.Length > 0) return found;
         }
         return [];
     }
 
-    private static async Task<QrDecodeResult[]> RunDecodeSubprocessAsync(
-        string pythonExe, byte[] pngBytes, ScreenRect actualBounds, double scaleX, double scaleY, CancellationToken cancellation)
+    internal static QrDecodeResult[] Decode(byte[] png, ScreenRect actualBounds, double scaleX, double scaleY)
     {
-        try
+        using var stream = new MemoryStream(png);
+        using var original = new Bitmap(stream);
+        ZXing.Result[] codes = Read(original);
+        double zoom = 1;
+        if (codes.Length == 0 && Math.Max(original.Width, original.Height) <= 2400)
         {
-            var psi = new ProcessStartInfo(pythonExe)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-            };
-            psi.ArgumentList.Add("-u");
-            psi.ArgumentList.Add("-c");
-            psi.ArgumentList.Add(DecodeScript);
-
-            using var proc = Process.Start(psi);
-            if (proc is null) return [];
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
-
-            await proc.StandardInput.BaseStream.WriteAsync(pngBytes, timeout.Token).ConfigureAwait(false);
-            proc.StandardInput.Close();
-            string output = await proc.StandardOutput.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
-            await proc.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-
-            string json = output.Trim();
-            int arrIdx = json.IndexOf('[');
-            if (arrIdx < 0) return [];
-            using JsonDocument doc = JsonDocument.Parse(json[arrIdx..]);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array) return [];
-
-            var list = new List<QrDecodeResult>();
-            foreach (JsonElement el in doc.RootElement.EnumerateArray())
-            {
-                string? text = ComputerUseJson.GetString(el, "text");
-                if (string.IsNullOrWhiteSpace(text)) continue;
-                string fmt = ComputerUseJson.GetString(el, "format") ?? "QR";
-                int rx = ComputerUseJson.GetInt(el, "x") ?? 0;
-                int ry = ComputerUseJson.GetInt(el, "y") ?? 0;
-                int rw = ComputerUseJson.GetInt(el, "w") ?? 100;
-                int rh = ComputerUseJson.GetInt(el, "h") ?? 100;
-                var screenRect = new ScreenRect(
-                    actualBounds.X + (int)Math.Round(rx * scaleX),
-                    actualBounds.Y + (int)Math.Round(ry * scaleY),
-                    Math.Max(16, (int)Math.Round(rw * scaleX)),
-                    Math.Max(16, (int)Math.Round(rh * scaleY)));
-                bool isUrl = Uri.TryCreate(text.Trim(), UriKind.Absolute, out Uri? u) &&
-                             u.Scheme is "http" or "https";
-                list.Add(new QrDecodeResult(text.Trim(), fmt, screenRect, isUrl));
-            }
-            return list.ToArray();
+            // Small codes in chats and thumbnails often need more pixels per module.
+            zoom = 2;
+            using var larger = new Bitmap(original, original.Width * 2, original.Height * 2);
+            codes = Read(larger);
         }
-        catch { return []; }
+
+        var found = new List<QrDecodeResult>();
+        foreach (ZXing.Result code in codes.DistinctBy(code => code.Text))
+        {
+            if (string.IsNullOrWhiteSpace(code.Text)) continue;
+            ZXing.ResultPoint[] points = [.. (code.ResultPoints ?? []).Where(point => point is not null)];
+            double left = points.Length == 0 ? 0 : points.Min(point => point.X), top = points.Length == 0 ? 0 : points.Min(point => point.Y);
+            double right = points.Length == 0 ? original.Width * zoom : points.Max(point => point.X), bottom = points.Length == 0 ? original.Height * zoom : points.Max(point => point.Y);
+            double pad = code.BarcodeFormat == ZXing.BarcodeFormat.QR_CODE ? (right - left) * 0.2 : 0;
+            left = Math.Max(0, left - pad) / zoom;
+            top = Math.Max(0, top - pad) / zoom;
+            right = Math.Min(original.Width, (right + pad) / zoom);
+            bottom = Math.Min(original.Height, (bottom + pad) / zoom);
+            string text = code.Text.Trim();
+            found.Add(new QrDecodeResult(text, code.BarcodeFormat.ToString(), new ScreenRect(
+                actualBounds.X + (int)Math.Round(left * scaleX), actualBounds.Y + (int)Math.Round(top * scaleY),
+                Math.Max(16, (int)Math.Round((right - left) * scaleX)), Math.Max(16, (int)Math.Round((bottom - top) * scaleY))),
+                Uri.TryCreate(text, UriKind.Absolute, out Uri? link) && link.Scheme is ("http" or "https")));
+        }
+        return found.ToArray();
+    }
+
+    private static ZXing.Result[] Read(Bitmap image)
+    {
+        BitmapData data = image.LockBits(new Rectangle(0, 0, image.Width, image.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        byte[] pixels = new byte[data.Stride * data.Height];
+        try { Marshal.Copy(data.Scan0, pixels, 0, pixels.Length); }
+        finally { image.UnlockBits(data); }
+        var reader = new ZXing.BarcodeReaderGeneric { AutoRotate = true };
+        reader.Options.TryHarder = true;
+        reader.Options.TryInverted = true;
+        var source = new ZXing.RGBLuminanceSource(pixels, image.Width, image.Height, ZXing.RGBLuminanceSource.BitmapFormat.BGRA32);
+        return reader.DecodeMultiple(source) ?? (reader.Decode(source) is { } single ? [single] : []);
     }
 
     public static async Task<(bool Ok, ScreenRect CapturedRect, string? SavedPath)> CopyRegionToClipboardAsync(
@@ -493,114 +381,22 @@ internal static class ScreenVisionAndQr
         int maxDimension = 768,
         CancellationToken cancellation = default)
     {
-        string? pythonExe = FindPython();
-        if (pythonExe is null)
-            return (null, "Python with OpenCV (cv2) is required for webcam capture.");
-
-        const string script = """
-            import sys, cv2
-            max_dim = max(256, int(sys.argv[1])) if len(sys.argv) > 1 else 768
-            cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-            if not cap or not cap.isOpened():
-                if cap:
-                    cap.release()
-                cap = cv2.VideoCapture(0)
-            if not cap or not cap.isOpened():
-                sys.stderr.write("No webcam detected or camera is in use.")
-                sys.exit(2)
-            try:
-                frame = None
-                for _ in range(4):
-                    ok, f = cap.read()
-                    if ok and f is not None and f.size > 0:
-                        frame = f
-                if frame is None:
-                    sys.stderr.write("Webcam returned an empty frame.")
-                    sys.exit(3)
-                h, w = frame.shape[:2]
-                if max(h, w) > max_dim:
-                    scale = max_dim / float(max(h, w))
-                    frame = cv2.resize(frame, (max(1, int(round(w * scale))), max(1, int(round(h * scale)))), interpolation=cv2.INTER_AREA)
-                ok, buf = cv2.imencode(".png", frame)
-                if not ok:
-                    sys.stderr.write("Failed to encode webcam frame.")
-                    sys.exit(4)
-                sys.stdout.buffer.write(buf.tobytes())
-                sys.stdout.buffer.flush()
-            finally:
-                cap.release()
-            """;
-
+        await using var camera = new NativeCamera();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            var psi = new ProcessStartInfo(pythonExe)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            psi.ArgumentList.Add("-u");
-            psi.ArgumentList.Add("-c");
-            psi.ArgumentList.Add(script);
-            psi.ArgumentList.Add(maxDimension.ToString());
-
-            using var proc = Process.Start(psi);
-            if (proc is null) return (null, "Could not start webcam capture helper.");
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
-
-            using var ms = new MemoryStream(256 * 1024);
-            Task copyOut = proc.StandardOutput.BaseStream.CopyToAsync(ms, timeout.Token);
-            Task<string> readErr = proc.StandardError.ReadToEndAsync(timeout.Token);
-            await Task.WhenAll(copyOut, readErr).ConfigureAwait(false);
-            await proc.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-
-            byte[] png = ms.ToArray();
-            if (proc.ExitCode == 0 && png.Length >= 24 && png[0] == 0x89 && png[1] == 0x50 && png[2] == 0x4E && png[3] == 0x47)
-                return (png, null);
-
-            string err = (await readErr.ConfigureAwait(false)).Trim();
-            return (null, string.IsNullOrWhiteSpace(err) ? $"Webcam capture failed (exit {proc.ExitCode})." : err);
+            await camera.StartAsync(timeout.Token).ConfigureAwait(false);
+            return (await camera.GrabAsync(maxDimension, jpeg: false, timeout.Token).ConfigureAwait(false), null);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
             return (null, "Webcam capture timed out (camera may be busy or slow to wake).");
         }
-        catch (Exception ex)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
-            return (null, $"Webcam capture failed: {ex.Message}");
+            return (null, NativeCamera.Explain(error));
         }
-    }
-
-    private static string? FindPython()
-    {
-        if (_pythonChecked) return _cachedPython;
-        _pythonChecked = true;
-        string[] candidates =
-        [
-            "python",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Python", "Python314", "python.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Python", "Python313", "python.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Python", "Python312", "python.exe"),
-        ];
-        foreach (string exe in candidates)
-        {
-            if (exe != "python" && !File.Exists(exe)) continue;
-            try
-            {
-                using var p = Process.Start(new ProcessStartInfo(exe, "--version")
-                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
-                if (p is not null && p.WaitForExit(1500) && p.ExitCode == 0)
-                {
-                    _cachedPython = exe;
-                    return exe;
-                }
-            }
-            catch { }
-        }
-        return null;
     }
 
     private static Task<T> RunOnStaAsync<T>(Func<T> work)

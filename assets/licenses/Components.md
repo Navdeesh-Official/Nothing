@@ -9,6 +9,8 @@
 - AvalonEdit is distributed under the MIT license. [AvalonEdit](https://github.com/icsharpcode/AvalonEdit)
 - The laptop edition uses the MIT-licensed Open XML SDK for Word and PowerPoint export. [Open XML SDK](https://github.com/dotnet/Open-XML-SDK)
 - The laptop edition uses PdfPig to extract selectable PDF text under the Apache 2.0 license. [PdfPig 0.1.16](https://github.com/UglyToad/PdfPig/releases/tag/v0.1.16)
+- Speech recognition uses whisper.cpp v1.9.1, including GGML, under the MIT license. The included English speech model is a converted OpenAI Whisper model, also under the MIT license. [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.1)
+- QR and barcode reading uses ZXing.Net under the Apache 2.0 license. [ZXing.Net](https://github.com/micjahn/ZXing.Net)
 - The laptop edition uses the Model Context Protocol C# SDK for its image MCP under the Apache 2.0 license. [MCP C# SDK](https://github.com/modelcontextprotocol/csharp-sdk)
 
 ## Model weights

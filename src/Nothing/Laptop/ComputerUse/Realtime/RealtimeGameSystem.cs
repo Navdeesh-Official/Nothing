@@ -382,8 +382,10 @@ internal sealed class PersistentWebcamWorker : IDisposable
     private bool _disposed;
     private string? _lastError;
 
-    public bool IsRunning => _proc is { HasExited: false } && _started;
+    public bool IsRunning => _started && (_native is not null || _proc is { HasExited: false });
     public string? LastError => _lastError;
+
+    private NativeCamera? _native;
 
     private const string WorkerScript = """
         import sys, os, json, struct, math
@@ -530,8 +532,20 @@ internal sealed class PersistentWebcamWorker : IDisposable
             string? py = FindPythonWithCv2();
             if (py is null)
             {
-                _lastError = "Python with OpenCV (cv2) not found.";
-                return false;
+                var camera = new NativeCamera();
+                using var cameraTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cameraTimeout.CancelAfter(TimeSpan.FromSeconds(10));
+                try { await camera.StartAsync(cameraTimeout.Token).ConfigureAwait(false); }
+                catch (Exception error)
+                {
+                    await camera.DisposeAsync().ConfigureAwait(false);
+                    _lastError = NativeCamera.Explain(error);
+                    return false;
+                }
+                _native = camera;
+                _started = true;
+                _lastError = null;
+                return true;
             }
 
             var psi = new ProcessStartInfo(py)
@@ -583,6 +597,12 @@ internal sealed class PersistentWebcamWorker : IDisposable
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (_native is { } camera)
+            {
+                using var frameTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                frameTimeout.CancelAfter(TimeSpan.FromSeconds(4));
+                return (await camera.GrabAsync(maxDim, jpeg: true, frameTimeout.Token).ConfigureAwait(false), RpsMove.None, RpsMove.None, null);
+            }
             if (_proc is not { HasExited: false } proc || !_started)
                 return (null, RpsMove.None, RpsMove.None, _lastError ?? "Webcam worker not running.");
 
@@ -633,6 +653,7 @@ internal sealed class PersistentWebcamWorker : IDisposable
     private void StopInternal()
     {
         _started = false;
+        if (Interlocked.Exchange(ref _native, null) is { } camera) _ = Task.Run(() => camera.DisposeAsync().AsTask());
         Process? p = Interlocked.Exchange(ref _proc, null);
         if (p is not null)
         {

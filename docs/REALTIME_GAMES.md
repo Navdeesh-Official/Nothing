@@ -33,7 +33,7 @@ Runs a **diff-gated** vision loop so unchanged frames consume almost zero API/mo
 
 Nothing follows a smart capture priority so it plays smoothly alongside your existing apps:
 1. **Open Camera window first:** If **Windows Camera**, **Photo Booth**, **OBS**, **Camo**, or **Webcam Toy** is already open, Nothing captures directly from that window via DXGI/BitBlt — zero webcam contention!
-2. **RAM-only persistent OpenCV worker:** If no camera window is open (and Python with `opencv-python` + `numpy` is installed), Nothing starts a persistent in-memory worker (~25–55 ms frame grabs) with an offline convexity-defect hand-shape fallback for RPS.
+2. **In-memory webcam:** If no camera window is open, Nothing reads the webcam through the Windows camera API. If Python with `opencv-python` + `numpy` is installed, it instead starts a persistent in-memory worker (~25–55 ms frame grabs) with an offline convexity-defect hand-shape fallback for RPS.
 3. **Manual fallback:** Works anytime via voice/text throws even without a webcam.
 
 ## Privacy Guarantee

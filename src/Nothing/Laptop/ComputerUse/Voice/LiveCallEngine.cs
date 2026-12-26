@@ -1094,20 +1094,28 @@ internal sealed class StreamingNeuralTts : IDisposable
     private readonly SemaphoreSlim _workerGate = new(1);
     private Process? _worker;
     private SafeFileHandle? _job;
-    private string? _pythonExe;
-    private bool _pythonProbed;
+    private static string? _pythonExe;
+    private static bool _pythonProbed;
     private bool _workerUnavailable;
     private int _activeStreamSeq;
     private bool _disposed;
 
-    public static readonly (string Id, string Label)[] VoiceOptions =
+    private static readonly (string Id, string Label)[] NeuralVoices =
     [
         ("en-US-AriaNeural", "Aria — Natural US (Neural)"),
         ("en-US-GuyNeural", "Guy — Warm US (Neural)"),
         ("en-US-JennyNeural", "Jenny — Friendly US (Neural)"),
         ("en-GB-LibbyNeural", "Libby — Crisp UK (Neural)"),
         ("en-IN-NeerjaNeural", "Neerja — Natural IN (Neural)"),
-        ("offline", "Windows Voice (100% offline)"),
+    ];
+
+    /// <summary>Lists the voices this PC can play. Neural voices need Python with edge-tts and av.</summary>
+    public static (string Id, string Label)[] AvailableVoices() =>
+    [
+        .. FindPython() is null ? [] : NeuralVoices,
+        ("offline", "Windows default voice (offline)"),
+        .. Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices.Select(voice =>
+            ("offline:" + voice.DisplayName, $"{voice.DisplayName.Replace("Microsoft ", "")} · {voice.Language} (offline)")),
     ];
 
     public StreamingNeuralTts(WaveOutPlayer player)
@@ -1147,14 +1155,14 @@ internal sealed class StreamingNeuralTts : IDisposable
         int mySeq = Volatile.Read(ref _activeStreamSeq);
         string chosen = string.IsNullOrWhiteSpace(voice) ? "en-US-AriaNeural" : voice.Trim();
 
-        if (!chosen.Equals("offline", StringComparison.OrdinalIgnoreCase) && !_workerUnavailable && FindPython() is { } py)
+        if (!chosen.StartsWith("offline", StringComparison.OrdinalIgnoreCase) && !_workerUnavailable && FindPython() is { } py)
         {
             bool ok = await TryStreamEdgeTtsAsync(py, text.Trim(), chosen, mySeq, cancellation).ConfigureAwait(false);
             if (ok || cancellation.IsCancellationRequested || Volatile.Read(ref _activeStreamSeq) != mySeq)
                 return;
         }
 
-        await SpeakOfflineWinRtAsync(text.Trim(), mySeq, cancellation).ConfigureAwait(false);
+        await SpeakOfflineWinRtAsync(text.Trim(), chosen, mySeq, cancellation).ConfigureAwait(false);
     }
 
     private async Task<bool> TryStreamEdgeTtsAsync(string pythonExe, string text, string voice, int mySeq, CancellationToken ct)
@@ -1224,12 +1232,14 @@ internal sealed class StreamingNeuralTts : IDisposable
         }
     }
 
-    private async Task SpeakOfflineWinRtAsync(string text, int mySeq, CancellationToken ct)
+    private async Task SpeakOfflineWinRtAsync(string text, string chosen, int mySeq, CancellationToken ct)
     {
         if (ct.IsCancellationRequested || Volatile.Read(ref _activeStreamSeq) != mySeq || _disposed) return;
         try
         {
             using var synth = new Windows.Media.SpeechSynthesis.SpeechSynthesizer();
+            if (Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices.FirstOrDefault(voice => chosen == "offline:" + voice.DisplayName) is { } picked)
+                synth.Voice = picked;
             using var stream = await synth.SynthesizeTextToStreamAsync(text).AsTask(ct).ConfigureAwait(false);
             uint len = (uint)Math.Min(stream.Size, 8 * 1024 * 1024);
             if (len < 44) return;
@@ -1356,7 +1366,7 @@ internal sealed class StreamingNeuralTts : IDisposable
         }
     }
 
-    private string? FindPython()
+    private static string? FindPython()
     {
         if (_pythonProbed) return _pythonExe;
         _pythonProbed = true;

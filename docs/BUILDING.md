@@ -13,7 +13,7 @@
 
 ## Portable Windows x64 releases
 
-With the full build prerequisites installed, run `python tools/release.py v2.4.1` from the repository root. The tag must match the project version (`<Version>` in `src/Nothing/Nothing.csproj`). The script stages a clean app, writes slim and full ZIPs into `dist/v2.3.0`, verifies archive integrity and generates `SHA256SUMS.txt`. Both packages omit user data and model weights.
+With the full build prerequisites installed, run `python tools/release.py v2.5.0` from the repository root. The tag must match the project version (`<Version>` in `src/Nothing/Nothing.csproj`). The script stages a clean app, writes slim and full ZIPs into `dist/v2.3.0`, verifies archive integrity and generates `SHA256SUMS.txt`. Both packages omit user data and model weights.
 
 ## Health Diagnostics (`--doctor`)
 
@@ -58,7 +58,7 @@ python tools/package.py install
 
 ### Adding Local GGUF Models
 
-Nothing does not commit model weights to Git. Place your preferred `.gguf` models (and `mmproj` projectors for vision models) inside `Models/` and register them in `Models/models.json`. See [CUSTOMIZATION.md](CUSTOMIZATION.md#6-local-gguf-models-modelsmodelsjson).
+The easiest way is **Settings → Model library** in the app. Nothing does not commit model weights to Git. To add files by hand, place your preferred `.gguf` models (and `mmproj` projectors for vision models) inside `Models/` and register them in `Models/models.json`. See [CUSTOMIZATION.md](CUSTOMIZATION.md#6-local-gguf-models-modelsmodelsjson).
 
 Or skip local models entirely and connect your **ChatGPT subscription** (or any API key / Ollama / LM Studio instance) straight from Settings!
 

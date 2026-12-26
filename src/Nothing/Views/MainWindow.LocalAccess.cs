@@ -146,7 +146,7 @@ public partial class MainWindow
         finally
         {
             _alertOpen = false;
-            if (!_quitting) Topmost = _compact ? true : prevTopmost;
+            if (!_quitting) Topmost = _compact ? _library is null : prevTopmost;
             if (IsVisible && !_quitting) _composer.FocusInput();
         }
     }

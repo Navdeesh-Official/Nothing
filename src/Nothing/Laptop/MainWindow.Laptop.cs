@@ -80,6 +80,14 @@ public partial class MainWindow
         deferred?.Invoke();
     }
 
+    private void UseSpeechModel(string name)
+    {
+        var settings = (_state.ComputerUse ?? Nothing.ComputerUse.ComputerUseSettings.Default) with { WhisperModel = name };
+        _state = _state with { ComputerUse = settings };
+        _store.Save(_state);
+        _computerUse?.UpdateSettings(settings);
+    }
+
     private void DisposeComputerUse()
     {
         _computerUse?.Dispose();

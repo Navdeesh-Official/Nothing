@@ -136,6 +136,30 @@ def install_redists(target_root, architectures):
                     update_binary(target / name, payload)
 
 
+def install_speech(target_root):
+    """Bundle whisper.cpp, its C++ and OpenMP runtimes, and an English speech model."""
+    engine = target_root / 'engine' / 'stt'
+    engine.mkdir(parents=True, exist_ok=True)
+    with ZipFile(fetch(MANIFEST['speech_engine'])) as archive:
+        for entry in archive.namelist():
+            name = Path(entry).name.lower()
+            if name in ('whisper-server.exe', 'whisper.dll') or (name.startswith('ggml') and name.endswith('.dll')):
+                update_binary(engine / name, archive.read(entry))
+    # The codecvt library isn't used by whisper.cpp; the app copies it beside the downloadable image engine.
+    runtime = {'msvcp140.dll', 'msvcp140_codecvt_ids.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll'}
+    redist = next(asset for asset in MANIFEST['redists'] if asset['architecture'] == 'x64')
+    with ZipFile(fetch(redist)) as archive:
+        for entry in archive.namelist():
+            path = Path(entry.lower())
+            if path.name in runtime and len(path.parts) >= 3 and path.parts[-3] == 'x64' \
+                    and path.parts[-2].startswith('microsoft.vc') and 'onecore' not in path.parts:
+                update_binary(engine / path.name, archive.read(entry))
+                runtime.discard(path.name)
+    if runtime:
+        raise RuntimeError(f'Missing speech runtime libraries: {sorted(runtime)}')
+    shutil.copyfile(fetch(MANIFEST['speech_model']), engine / MANIFEST['speech_model']['name'])
+
+
 def publish(target_root, dotnet, architectures):
     env = os.environ.copy()
     env.update(DOTNET_CLI_HOME=str(BUILD / 'dotnet-home'), NUGET_PACKAGES=str(BUILD / 'nuget'),
@@ -302,6 +326,8 @@ def install_desktop():
     copy_models(stage)
     copy_notices(stage, dotnet)
     install_image_bundle(stage, (arch,))
+    if arch == 'x64':
+        install_speech(stage)
 
     for category in ('Checkpoints', 'Styles'):
         library = location / 'Models' / 'Images' / category

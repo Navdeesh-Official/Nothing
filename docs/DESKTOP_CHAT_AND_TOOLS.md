@@ -6,7 +6,7 @@ Nothing is a full Windows 10 and 11 desktop AI suite, not only a Computer Use ag
 
 - **Streaming Markdown and code:** Headings, lists, tables, and syntax-highlighted code blocks (AvalonEdit) stream as the model responds.
 - **Collapsible Thinking:** Toggle reasoning with the lightbulb beside the composer (`Off`, `Low`, `Medium`, `High`, or `XHigh` depending on the model). Thinking is saved in a collapsible section; copying the reply copies only the clean answer.
-- **Model switching:** Switch across up to 10 local GGUF slots (`Ctrl+0`–`Ctrl+9`), Direct ChatGPT OAuth, OpenAI, Anthropic Claude, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral AI, xAI Grok, Ollama, LM Studio, or any OpenAI-compatible URL.
+- **Model switching:** Switch across your local GGUF models (`Ctrl+0`–`Ctrl+9` for the first ten), Direct ChatGPT OAuth, OpenAI, Anthropic Claude, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral AI, xAI Grok, Ollama, LM Studio, or any OpenAI-compatible URL.
 - **Chat-only model filtering:** Computer Use grounding models (`Vocaela-500M` and `Mage-VL-Cowork`) are automatically hidden from Chat model pickers and hotkeys.
 - **Multi-key failover:** Remote providers support DPAPI-encrypted extra API key pools with round-robin selection, HTTP `429` cooldown backoff, and optional fallback model failover.
 

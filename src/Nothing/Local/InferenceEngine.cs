@@ -61,6 +61,18 @@ internal sealed partial class InferenceEngine : IAsyncDisposable
         return SystemHardwareInfo.Detect(best?.FreeMiB ?? 0, best?.Name);
     }
 
+    /// <summary>Closes the running models so their files can be replaced or deleted.</summary>
+    public async Task UnloadAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            UnloadImageModelWhileLocked?.Invoke();
+            Reset();
+        }
+        finally { _gate.Release(); }
+    }
+
     public void ClearGpuFailures(string? modelFile = null)
     {
         lock (_gpuFailures)

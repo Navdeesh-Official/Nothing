@@ -342,7 +342,7 @@ internal static class AppUpdater
             }
 
             Get-CimInstance Win32_Process | Where-Object {
-                ($_.Name -eq 'Nothing.exe' -or $_.Name -eq 'llama-server.exe' -or $_.Name -eq 'sd-server.exe') -and
+                ($_.Name -eq 'Nothing.exe' -or $_.Name -eq 'llama-server.exe' -or $_.Name -eq 'sd-server.exe' -or $_.Name -eq 'whisper-server.exe') -and
                 ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($target, [System.StringComparison]::OrdinalIgnoreCase))
             } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
             Start-Sleep -Milliseconds 600
