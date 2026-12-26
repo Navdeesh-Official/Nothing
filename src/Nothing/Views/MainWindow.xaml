@@ -179,26 +179,16 @@
                                 </local:ChatTranscript.ItemsPanel>
                             </local:ChatTranscript>
                             <Grid x:Name="EmptyPanel" ClipToBounds="True">
-                                <Image Stretch="UniformToFill" Opacity=".76">
-                                    <Image.Style>
-                                        <Style TargetType="Image">
-                                            <Setter Property="Source" Value="/Nothing;component/Views/Current.jpg" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Light, Source={StaticResource Palette}}" Value="True">
-                                                    <Setter Property="Source" Value="/Nothing;component/Views/CurrentLight.jpg" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Image.Style>
-                                    <Image.OpacityMask>
+                                <local:Afterlight Opacity=".76">
+                                    <local:Afterlight.OpacityMask>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                             <GradientStop Offset="0" Color="Transparent" />
                                             <GradientStop Offset=".38" Color="Black" />
                                             <GradientStop Offset=".75" Color="#44000000" />
                                             <GradientStop Offset="1" Color="Transparent" />
                                         </LinearGradientBrush>
-                                    </Image.OpacityMask>
-                                </Image>
+                                    </local:Afterlight.OpacityMask>
+                                </local:Afterlight>
                                 <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,24">
                                     <TextBlock Text="What are we working on?" FontFamily="{StaticResource DisplayFont}"
                                                FontSize="32" TextAlignment="Center" Margin="0,0,0,18" TextWrapping="Wrap" />

@@ -3,7 +3,7 @@
 ## 2.4.0
 
 ### Added
-- **Light mode and accent colors:** Choose dark or light mode and one of six accents: White (default), Iris, Ocean, Mint, Amber or Rose. Your choice is saved.
+- **Light mode and accent colors:** Choose dark or light mode and one of six accents: White (default), Iris, Ocean, Mint, Amber or Rose. The afterlight artwork follows the accent, and your choice is saved.
 - **More custom shortcuts:** Settings, workspace, chat, Computer Use HUD and replay actions can now be assigned their own keys. Right-click a shortcut to reset it. Conflicts are checked by where each shortcut applies.
 
 ### Changed

@@ -91,7 +91,9 @@ Nothing is not just a Computer Use loop. Every build ships the complete Windows 
 | **Settings, dark with the white accent** | **Settings, light mode** |
 | ![Dark settings](site/media/app/settings-white.webp) | ![Light settings](site/media/app/settings-light-white.webp) |
 
-Choose dark or light mode and one of six accents: White (default), Iris, Ocean, Mint, Amber or Rose.
+Choose dark or light mode and one of six accents: White (default), Iris, Ocean, Mint, Amber or Rose. The afterlight artwork changes with your choice.
+
+![Nothing in all six accents, dark and light](docs/assets/accents.webp)
 
 | Shortcut editor | Computer Use settings |
 | --- | --- |

@@ -1683,6 +1683,21 @@ Run("Settings.SimplifiedTabbedUiAndHub", () =>
                 "ComputerUseSettingsWindow must be non-topmost, visible in taskbar/Alt+Tab, and minimizable");
             cuWin.Close();
 
+            foreach (bool light in new[] { false, true })
+            {
+                var original = Afterlight.Artwork(light, null);
+                foreach (var (name, pair) in Nothing.Appearance.Accents.Where(entry => entry.Key != "White"))
+                {
+                    var accent = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(light ? pair.Light : pair.Dark);
+                    byte[] strand = [200, 90, 150, 255, 0, 0, 0, 255];
+                    Afterlight.Tint(strand, accent, light);
+                    int[] want = [accent.B, accent.G, accent.R];
+                    Assert(Array.IndexOf(want, want.Max()) == Array.IndexOf(strand[..3], strand[..3].Max()), $"{name} must set the afterlight hue");
+                    Assert(strand[4] == (light ? 255 : 0), "The afterlight background must stay clear");
+                    Assert(!ReferenceEquals(Afterlight.Artwork(light, accent), original), $"{name} must recolor the afterlight");
+                }
+            }
+
             var hub = new AppSettingsWindow(owner, dismiss, "ChatGPT (gpt-6.2-sol)", "Off · http://127.0.0.1:17870/v1",
                 false, _ => { }, "Cloud (gpt-6.2-sol)", "512×512 · 4 steps", "Alt+Space", memorySummary: "2 saved");
             Assert(!hub.Topmost && hub.ShowInTaskbar && hub.ResizeMode == ResizeMode.CanMinimize,
