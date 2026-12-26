@@ -1825,6 +1825,12 @@ Run("SmartHarness.AutoRepairUrlsCalcAndRanking", () =>
     Assert(SmartHarness.TryEvaluateMath("calculate 17 multiplied by 23", out string m1) && m1 == "391", $"Expected 391, got {m1}");
     Assert(SmartHarness.TryEvaluateMath("15% of 200", out string m2) && m2 == "30", $"Expected 30, got {m2}");
     Assert(!SmartHarness.TryEvaluateMath("open calculator", out _), "Must not match non-math");
+    Assert(ReflexRouter.TryAnswerClock("What's the time?", new DateTime(2026, 1, 2, 15, 4, 0), out string clock) && clock.Contains("04"), "Time must come from the clock");
+    Assert(!ReflexRouter.TryAnswerClock("what time is my meeting", DateTime.Now, out _), "Only plain clock questions are instant");
+    foreach (string q in new[] { "What is this page about?", "who wrote this", "Summarize this page" })
+        Assert(ReflexRouter.IsPlainQuestion(q, vision: true), q + " must be answered in words");
+    foreach (string q in new[] { "can you mute the music?", "how do I export this?", "what is on screen and then open Notepad", "make a checklist", "What is in this picture?" })
+        Assert(!ReflexRouter.IsPlainQuestion(q, vision: true), q + " must reach the planner");
     Assert(SmartHarness.ParseWaitMs("2s") == 2000 && SmartHarness.ParseWaitMs("500ms") == 500, "Wait parser failed");
 
     // Ref auto-repair & editable preference

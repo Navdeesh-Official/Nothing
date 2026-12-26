@@ -555,6 +555,18 @@ internal sealed class ComputerUseAgent
             }
         }
 
+        if (!model.IsRemote && !model.IsComputerUseOnly && ReflexRouter.IsPlainQuestion(goal, model.Vision))
+        {
+            string answer = await AnswerScreenQuestionAsync(model, cpuOnly, qwenReasoning, activeHwnd, goal, settings, onStatus, cancellation).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(answer))
+            {
+                string process = UiaGroundingEngine.GetProcessName(activeHwnd);
+                _sessionMemory?.RecordTurn(goal, answer, process, activeHwnd);
+                return new(true, answer, [new(1, new("say", Text: answer), true, answer, false, DateTimeOffset.UtcNow)],
+                    TargetProcess: process, Goal: goal, LabelPlaced: true);
+            }
+        }
+
         // Tier 0.5: Cross-task persistent compiled shortcuts disabled per user preference.
         // Repetitive steps are grouped strictly in-RAM inside the active task context window via InTaskMacroMemory.
         if (keepInTaskMacros)
