@@ -199,7 +199,7 @@ public partial class ComputerUseHud : Window
         {
             if (seq < Volatile.Read(ref _appliedLiveCallSeq)) return;
             Volatile.Write(ref _appliedLiveCallSeq, seq);
-            if (update.Phase is LiveCallPhase.Idle or LiveCallPhase.Ended)
+            if (update.Phase is LiveCallPhase.Idle or LiveCallPhase.Ended or LiveCallPhase.Failed)
             {
                 _isLiveCall = false;
                 _liveCallTypeOpen = false;
@@ -220,7 +220,9 @@ public partial class ComputerUseHud : Window
                 SkydivePill.BorderBrush = BrushPillBorderIdle;
                 OrbScale.ScaleX = 1.0;
                 OrbScale.ScaleY = 1.0;
-                UpdateStatus(new(HudState.Ready, "Ready", Detail: update.Caption));
+                UpdateStatus(update.Phase == LiveCallPhase.Failed
+                    ? new(HudState.Error, update.Headline, update.Caption)
+                    : new(HudState.Ready, "Ready", Detail: update.Caption));
                 return;
             }
 

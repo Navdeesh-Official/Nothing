@@ -623,6 +623,13 @@ internal sealed class LocalVoiceEngine : IDisposable
         finally { _workerLock.Release(); }
     }
 
+    internal static string MicrophoneError(int code) => code switch
+    {
+        2 or 6 => "No microphone found. Connect one and try again.",
+        4 => "The microphone is in use by another app. Close that app and try again.",
+        _ => $"The microphone could not be opened (Windows error {code}). Check Settings → Privacy → Microphone in Windows.",
+    };
+
     public async Task UnloadAsync()
     {
         await _workerLock.WaitAsync().ConfigureAwait(false);
@@ -764,7 +771,7 @@ internal sealed class LocalVoiceEngine : IDisposable
             if (mm != 0 || _waveIn == 0)
             {
                 _captureTcs = null;
-                throw new InvalidOperationException($"Microphone unavailable (waveIn error {mm}).");
+                throw new InvalidOperationException(MicrophoneError(mm));
             }
 
             _buffers = new byte[BufferCount][];
