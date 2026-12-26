@@ -1,0 +1,13 @@
+{
+  "name": "Nothing — Desktop AI for Windows",
+  "short_name": "Nothing",
+  "description": "Open-source Windows 10/11 desktop AI assistant with local llama.cpp GGUF models, Computer Use, live voice, document chat, editable Office creation, local image generation, and MCP server.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0a0a0b",
+  "theme_color": "#101010",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "media/nothing-icon.png", "sizes": "256x256", "type": "image/png" }
+  ]
+}

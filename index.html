@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nothing — Open-Source Desktop AI Assistant for Windows 10 &amp; 11</title>
+  <meta name="description" content="Nothing is an open-source Windows 10 and 11 desktop AI assistant combining local llama.cpp GGUF models on 4 GB VRAM, Computer Use, ChatGPT OAuth, desktop chat, document Q&amp;A, editable Office creation, live voice, image generation, and a loopback MCP server." />
+  <meta name="keywords" content="Nothing AI, Windows desktop AI assistant, open source computer use, local LLM Windows, llama.cpp GUI, ChatGPT OAuth desktop app, MCP server Windows, offline AI assistant, UI Automation agent, PowerPoint AI generator, Stable Diffusion Windows, voice assistant Windows, Skydive overlay" />
+  <meta name="author" content="Navdeesh-Official" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://navdeesh-official.github.io/Nothing/" />
+
+  <!-- Open Graph / Social Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Nothing" />
+  <meta property="og:url" content="https://navdeesh-official.github.io/Nothing/" />
+  <meta property="og:title" content="Nothing v2.3.0 — Desktop AI for Windows 10 &amp; 11" />
+  <meta property="og:description" content="Run local GGUF models on 4 GB VRAM or connect your ChatGPT subscription. Chat, docs, editable Office files, Computer Use, live voice, image gen, and MCP in one MIT-licensed app." />
+  <meta property="og:image" content="https://navdeesh-official.github.io/Nothing/media/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:video" content="https://navdeesh-official.github.io/Nothing/media/nothing-launch.mp4" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Nothing v2.3.0 — Open-Source Desktop AI for Windows" />
+  <meta name="twitter:description" content="Local llama.cpp GGUF models, Computer Use, ChatGPT OAuth, Office creation, voice, image generation, and loopback MCP server. Zero telemetry." />
+  <meta name="twitter:image" content="https://navdeesh-official.github.io/Nothing/media/og-card.png" />
+
+  <meta name="theme-color" content="#101010" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="apple-touch-icon" href="media/nothing-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+
+  <!-- OFL Public Sans variable font (bundled locally, zero external font requests) -->
+  <link rel="stylesheet" href="font.css" />
+  <link rel="stylesheet" href="styles.css" />
+
+  <!-- Structured Data for Search Engines -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Nothing",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Windows 10, Windows 11 (x64, ARM64)",
+        "softwareVersion": "2.3.0",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "https://navdeesh-official.github.io/Nothing/",
+        "downloadUrl": "https://github.com/Navdeesh-Official/Nothing/releases/latest",
+        "codeRepository": "https://github.com/Navdeesh-Official/Nothing",
+        "description": "Open-source Windows desktop AI assistant combining local llama.cpp GGUF models, direct ChatGPT OAuth 2.0 PKCE, Computer Use desktop automation, desktop chat with interactive widgets, PDF and Office Q&A, PowerShell and editable Office file generation, local Stable Diffusion image generation, live voice with RAM-only navigation memory, floating overlays, and a loopback OpenAI-compatible API and MCP server.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "screenshot": [
+          "https://navdeesh-official.github.io/Nothing/media/floating-labels-and-scoreboard.png",
+          "https://navdeesh-official.github.io/Nothing/media/hud-capsule-and-orb.png",
+          "https://navdeesh-official.github.io/Nothing/media/computer-use-settings-cloud.png",
+          "https://navdeesh-official.github.io/Nothing/media/computer-use-settings-local.png",
+          "https://navdeesh-official.github.io/Nothing/media/settings-hub-and-providers.png"
+        ]
+      },
+      {
+        "@type": "VideoObject",
+        "name": "Nothing v2.3.0 Launch Film",
+        "description": "46-second 1080p walkthrough of Nothing v2.3.0 on Windows: HUD capsule, full chat & 250-page docs, Office creation, Settings Hub & MCP server, ChatGPT OAuth vs. offline local 4 GB VRAM mode, unedited 1x live task triage on GTX 1650, floating RPS scoreboard, pixel-level blackout, and Nothing --doctor.",
+        "thumbnailUrl": "https://navdeesh-official.github.io/Nothing/media/launch-poster.jpg",
+        "uploadDate": "2026-12-26T06:00:00Z",
+        "duration": "PT46S",
+        "contentUrl": "https://navdeesh-official.github.io/Nothing/media/nothing-launch.mp4"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does Nothing work without a dedicated GPU?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. You can connect your ChatGPT subscription or any cloud API for fast execution with minimal local load, or run compact local GGUF models on CPU. Nothing probes your RAM, CPU threads, and Vulkan VRAM automatically."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need an OpenAI API key to use Cloud mode?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Cloud mode signs directly into your existing ChatGPT subscription over OAuth 2.0 PKCE (S256) with tokens encrypted via Windows DPAPI. Separate API keys for OpenAI, Claude, Gemini, Groq, DeepSeek, Ollama, or LM Studio are also supported."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Are webcam frames, screenshots, or Live Call recordings saved to disk?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Live screen frames, webcam game frames, and Live Call audio buffers stay strictly in RAM and are discarded immediately. Nothing ships zero telemetry."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is Nothing only a Computer Use agent?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Nothing is a full desktop AI suite including streaming Markdown chat, collapsible thinking, interactive chart and checklist reply widgets, 250-page PDF and Office attachments, web search, approved PowerShell, editable Word and PowerPoint generation, local Stable Diffusion image generation, live voice, and a loopback MCP server."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="nav" id="siteNav">
+    <div class="nav-inner">
+      <a class="brand" href="#top" aria-label="Nothing home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M10 3H4Q3 3 3 4V10M14 21H20Q21 21 21 20V14" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="12" cy="12" r="2.2" fill="#FFFFFF"/>
+          </svg>
+        </span>
+        <span>Nothing</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#demos">Demos</a>
+        <a href="#chat">Chat</a>
+        <a href="#tools">Tools</a>
+        <a href="#computer-use">Computer Use</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#mcp">API &amp; MCP</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm hide-mobile" href="https://github.com/Navdeesh-Official/Nothing" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="#download">Download</a>
+        <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="mobileMenu" aria-label="Toggle menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 7h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="mobile-menu" id="mobileMenu" aria-label="Mobile navigation">
+    <a href="#demos">Demos</a>
+    <a href="#chat">Chat &amp; Widgets</a>
+    <a href="#tools">Tools &amp; Office</a>
+    <a href="#computer-use">Computer Use</a>
+    <a href="#overlays">Overlays &amp; Voice</a>
+    <a href="#privacy">Privacy &amp; Security</a>
+    <a href="#mcp">Local API &amp; MCP</a>
+    <a href="#download">Download v2.3.0</a>
+    <a href="https://github.com/Navdeesh-Official/Nothing" target="_blank" rel="noopener">GitHub Repository</a>
+  </div>
+
+  <main id="main">
+    <!-- 1. HERO -->
+    <section class="hero" id="top">
+      <canvas class="hero-canvas" id="hero-webgl" aria-hidden="true"></canvas>
+      <div class="hero-scrim" aria-hidden="true"></div>
+
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <h1 class="ts-title" id="heroHeadline">Desktop AI for<br />Windows 10 &amp; 11.</h1>
+            <p class="hero-lead">
+              Chat with documents, build editable Office decks, generate images, talk over your screen, or automate Windows apps. Run locally on 4 GB VRAM or with your ChatGPT subscription.
+            </p>
+            <div class="hero-cta">
+              <a class="btn btn-primary" href="https://github.com/Navdeesh-Official/Nothing/releases/latest">
+                Download v2.3.0
+              </a>
+              <a class="btn btn-secondary" href="#demos" id="heroWatchBtn">
+                Watch launch film
+              </a>
+            </div>
+            <div class="hero-facts">
+              <span>MIT open source</span>
+              <span>Native .NET 10 WPF</span>
+              <span>Zero telemetry</span>
+            </div>
+          </div>
+          <div aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE HUD COMMAND PREVIEW -->
+    <section class="hud-strip" aria-label="Interactive Nothing command capsule preview">
+      <div class="wrap">
+        <div class="hero-stage">
+          <div class="hud-preview" id="hudPreview" data-mode="drive">
+            <button class="hud-orb-btn" id="hudOrbToggle" type="button" aria-label="Cycle HUD preview mode">
+              <span class="hud-orb-dot" aria-hidden="true"></span>
+            </button>
+            <div class="hud-input" id="hudInputText">Fill out the onboarding form for Jordan Patel and submit it</div>
+            <span class="hud-badge" id="hudModeBadge">Local Fast · Drive</span>
+            <button class="hud-send" id="hudNextBtn" type="button" aria-label="Preview next command">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 19V5M5 12l7-7 7 7"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="hud-mode-row" role="tablist" aria-label="Interactive Nothing mode preview">
+            <button class="mode-chip active" type="button" data-hud-mode="drive" role="tab" aria-selected="true">Computer Use</button>
+            <button class="mode-chip" type="button" data-hud-mode="chat" role="tab" aria-selected="false">Chat &amp; Docs</button>
+            <button class="mode-chip" type="button" data-hud-mode="office" role="tab" aria-selected="false">Office Deck</button>
+            <button class="mode-chip" type="button" data-hud-mode="voice" role="tab" aria-selected="false">Live Voice</button>
+            <button class="mode-chip" type="button" data-hud-mode="image" role="tab" aria-selected="false">Image Gen</button>
+          </div>
+          <p class="hud-caption" id="hudCaption">UIA3 + CDP + OCR + Set-of-Mark grounding. Double-tap Esc anytime to interrupt input.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUIET ARCHITECTURAL LEDGER -->
+    <section class="ledger-strip" aria-label="Release summary">
+      <div class="wrap">
+        <div class="ledger-grid">
+          <div class="ledger-item">
+            <div class="ledger-val tabular">144 MiB</div>
+            <div class="ledger-label">Full Windows x64 zip with Vulkan &amp; CPU llama.cpp</div>
+          </div>
+          <div class="ledger-item">
+            <div class="ledger-val tabular">250 pages</div>
+            <div class="ledger-label">PDF, Word, PowerPoint &amp; ODT chat attachment limit</div>
+          </div>
+          <div class="ledger-item">
+            <div class="ledger-val tabular">4 GB VRAM</div>
+            <div class="ledger-label">Local Fast mode verified on a GTX 1650 laptop</div>
+          </div>
+          <div class="ledger-item">
+            <div class="ledger-val tabular">0 bytes</div>
+            <div class="ledger-label">Telemetry sent or live webcam frames written to disk</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. VIDEO THEATER & 1X LOCAL HARDWARE PROOF -->
+    <section class="section" id="demos">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">See it run.</h2>
+          <p>
+            Open the launch film straight in the browser with instant playback, or inspect the upcoming 1× real-world Computer Use recordings captured offline in Local Fast mode on an entry-level 4 GB VRAM laptop.
+          </p>
+        </div>
+
+        <div class="theater-shell">
+          <div>
+            <div class="video-stage">
+              <div class="video-topbar">
+                <div class="video-topbar-left">
+                  <span class="live-dot" aria-hidden="true"></span>
+                  <span class="video-title-live" id="theaterTitle">v2.3.0 Product Launch Film</span>
+                </div>
+                <span class="speed-pill" id="theaterSpeed">Product overview + 1× cut-in</span>
+              </div>
+
+              <div class="video-frame">
+                <video id="theaterVideo" controls playsinline preload="metadata" poster="media/launch-poster.jpg">
+                  <source id="theaterSource" src="media/nothing-launch.mp4" type="video/mp4" />
+                  Your browser does not support HTML5 video.
+                </video>
+                <div class="video-overlay-controls">
+                  <button class="audio-toggle" id="audioToggleBtn" type="button" aria-label="Toggle video sound">Sound off</button>
+                </div>
+              </div>
+
+              <div class="video-summary-bar" id="theaterSummary">
+                HUD capsule &amp; idle orb, full chat &amp; 250-page docs, editable Office decks, Settings Hub &amp; MCP server, Local vs. ChatGPT OAuth, unedited 1× live task triage on a 4 GB GTX 1650, floating RPS scoreboard, pixel-level blackout, and Nothing --doctor.
+              </div>
+            </div>
+
+            <!-- Transparent Test Laptop Specification Ledger -->
+            <div class="specs-card" aria-label="Local 1x demo hardware specifications">
+              <div class="specs-card-head">
+                <h3>1× local test machine specs</h3>
+                <span class="muted" style="font-size:0.8rem;">Local · Fast Mode · Unedited 1×</span>
+              </div>
+              <dl class="specs-list">
+                <div class="specs-row">
+                  <dt>Laptop model</dt>
+                  <dd>Victus by HP Gaming Laptop 15-fb0xxx</dd>
+                </div>
+                <div class="specs-row">
+                  <dt>Processor (CPU)</dt>
+                  <dd>AMD Ryzen 5 5600H (6 cores / 12 threads, 3.30 GHz base)</dd>
+                </div>
+                <div class="specs-row">
+                  <dt>Graphics (GPU)</dt>
+                  <dd>NVIDIA GeForce GTX 1650 (4 GB VRAM) + AMD Radeon Graphics (512 MB)</dd>
+                </div>
+                <div class="specs-row">
+                  <dt>Memory (RAM)</dt>
+                  <dd>16 GB DDR4 (15.3 GB usable)</dd>
+                </div>
+                <div class="specs-row">
+                  <dt>Storage &amp; display</dt>
+                  <dd>1 TB WD Green SN3000 NVMe SSD · 1920 × 1080 @ 144 Hz</dd>
+                </div>
+                <div class="specs-row">
+                  <dt>OS &amp; local profile</dt>
+                  <dd>Windows 11 Home (Build 26300) · Qwen3.8-4B-Distill + Vocaela-500M</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div class="clip-sidebar" id="clipSidebar" aria-label="Demo playlist">
+            <!-- Populated by app.js from demos-config.js -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. FULL DESKTOP CHAT, INTERACTIVE WIDGETS & 250-PAGE DOCS -->
+    <section class="section section-surface" id="chat">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">Full desktop chat, not just an agent.</h2>
+          <p>
+            Press <span class="mono">Ctrl+I</span> to expand from the compact overlay into a streaming Markdown workspace with collapsible reasoning, syntax-highlighted code, interactive reply widgets, and 250-page document reading.
+          </p>
+        </div>
+
+        <div class="split-2">
+          <div class="tab-stack" role="tablist" aria-label="Chat capabilities">
+            <button class="tab-row-btn active" type="button" data-chat-tab="widgets" role="tab" aria-selected="true">
+              <h3>Interactive reply widgets</h3>
+              <p>Charts, sortable tables, metric cards, steps, timelines, checklists, tabs, and option pickers rendered inline inside replies. Checked items persist with the chat.</p>
+            </button>
+            <button class="tab-row-btn" type="button" data-chat-tab="thinking" role="tab" aria-selected="false">
+              <h3>Streaming Markdown &amp; thinking</h3>
+              <p>Headings, lists, and AvalonEdit-backed code blocks stream live. Reasoning stays tucked inside a collapsible section while Copy grabs only the clean answer.</p>
+            </button>
+            <button class="tab-row-btn" type="button" data-chat-tab="docs" role="tab" aria-selected="false">
+              <h3>Ask about 250-page files</h3>
+              <p>Attach PDFs, DOCX, PPTX, ODT, RTF, Markdown, CSV, JSON, or images up to 100 MB. Nothing reads selectable text and rendered visual pages across batches.</p>
+            </button>
+            <button class="tab-row-btn" type="button" data-chat-tab="providers" role="tab" aria-selected="false">
+              <h3>Any model or provider</h3>
+              <p>Switch across 10 local GGUF slots (<span class="mono">Ctrl+0</span>–<span class="mono">9</span>), ChatGPT OAuth, OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, Ollama, and LM Studio.</p>
+            </button>
+          </div>
+
+          <div class="workbench" id="chatWorkbench">
+            <div class="wb-bar">
+              <div class="wb-dots">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span id="wbTitle">Nothing · Full Chat (Interactive Replies)</span>
+              </div>
+              <span class="mono muted" style="font-size:0.74rem;" id="wbModel">local · Qwen3.5-4B</span>
+            </div>
+            <div class="wb-body" id="wbBody">
+              <!-- Populated interactively by app.js -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. AGENTIC TOOLS, EDITABLE OFFICE DECKS & LOCAL IMAGE GEN -->
+    <section class="section" id="tools">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">Agentic tools that produce real files.</h2>
+          <p>
+            Toggle Web search, PowerShell, and Create files right beside the composer (<span class="mono">Ctrl+T</span>). Nothing chains multiple tools in a single reply and saves outputs directly into your Workspace.
+          </p>
+        </div>
+
+        <div class="tools-layout">
+          <div class="tool-panel tool-panel-wide">
+            <div>
+              <h3>Editable PowerPoint, Word, and HTML creation</h3>
+              <p style="margin-top:10px;">
+                Built with OpenXML and PdfPig. Ask for a presentation, report, brief, handout, or standalone HTML page. Bar, line, area, pie, donut, and scatter charts include embedded Excel data workbooks, and every table, diagram, and flowchart stays fully editable in Office.
+              </p>
+              <div class="theme-swatches" aria-label="Included Office themes" style="margin-top:18px;">
+                <span class="theme-pill">Studio</span>
+                <span class="theme-pill">Midnight</span>
+                <span class="theme-pill">Botanical</span>
+                <span class="theme-pill">Editorial</span>
+                <span class="theme-pill">Ocean</span>
+                <span class="theme-pill">Ember</span>
+                <span class="theme-pill">Violet</span>
+                <span class="theme-pill">Monochrome</span>
+              </div>
+            </div>
+            <div class="media-frame">
+              <img src="media/settings-hub-and-providers.png" alt="Nothing Settings Hub and AI Models and Providers manager" loading="lazy" />
+              <div class="media-caption">Unified monochrome Settings Hub managing models, Computer Use, memory, image generation, Local API, MCP, and shortcuts.</div>
+            </div>
+          </div>
+
+          <div class="tool-panel">
+            <h3>Live web search with source cards</h3>
+            <p>
+              Uses public DuckDuckGo or Bing Search RSS with no paid search key. Every query keeps its own expandable source card inside chat history and copied replies include reference links.
+            </p>
+            <div style="margin-top:6px;">
+              <div class="search-preview-card">
+                <div class="search-preview-title">UI Automation Overview — Microsoft Learn</div>
+                <div class="search-preview-url">learn.microsoft.com/windows/win32/winauto</div>
+                <div class="muted" style="font-size:0.82rem;">Sample card layout: title, domain, snippet, and source links saved alongside the conversation.</div>
+              </div>
+              <div class="search-preview-card">
+                <div class="search-preview-title">llama.cpp Vulkan Backend Documentation</div>
+                <div class="search-preview-url">github.com/ggml-org/llama.cpp</div>
+                <div class="muted" style="font-size:0.82rem;">Click "Show all results" inside the app to inspect additional hits before opening.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tool-panel">
+            <h3>Approval-gated PowerShell &amp; local image gen</h3>
+            <p>
+              PowerShell commands show the exact command and working folder inside a review dialog before running under your Windows account.
+            </p>
+            <p>
+              Beside the composer, toggle local <strong>stable-diffusion.cpp</strong> (Vulkan) for 512 × 512 four-step <strong>DreamShaper 8 LCM</strong> generation, detail presets, custom <span class="mono">.safetensors</span> checkpoints, bundled LoRA styles (Cubism, Post-impressionism, Ukiyo-e), image-to-image, and mask inpainting.
+            </p>
+            <div class="code-card" style="margin-top:4px;">
+              <div class="code-card-head">
+                <span>Approval preview · PowerShell</span>
+                <span>Requires user click</span>
+              </div>
+              <pre>Get-ChildItem "$env:USERPROFILE\Documents\Nothing Workspace"</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. COMPUTER USE: CLOUD VS LOCAL, SMART/FAST, 3-TIER SECURITY & POSTURE -->
+    <section class="section section-surface" id="computer-use">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">Cloud or offline local.</h2>
+          <p>
+            Pick Cloud ChatGPT OAuth or 100% offline local inference. Tune Smart vs. Fast local profiles, choose how strictly Nothing asks before mutating actions, and switch between Drive, Dry Run, and Tutor (Guide only) modes anytime.
+          </p>
+        </div>
+
+        <div class="control-bar" aria-label="Interactive Computer Use configuration preview">
+          <div class="seg-group">
+            <span class="seg-label">Engine</span>
+            <div class="seg" role="tablist" aria-label="Engine mode">
+              <button type="button" class="active" data-cu-engine="local" role="tab" aria-selected="true">Local · On-device</button>
+              <button type="button" data-cu-engine="cloud" role="tab" aria-selected="false">Cloud · ChatGPT</button>
+            </div>
+          </div>
+
+          <div class="seg-group">
+            <span class="seg-label">Local profile</span>
+            <div class="seg" role="tablist" aria-label="Local profile">
+              <button type="button" class="active" data-cu-profile="fast" role="tab" aria-selected="true">Fast</button>
+              <button type="button" data-cu-profile="smart" role="tab" aria-selected="false">Smart</button>
+            </div>
+          </div>
+
+          <div class="seg-group">
+            <span class="seg-label">Security</span>
+            <div class="seg" role="tablist" aria-label="Security tier">
+              <button type="button" class="active" data-cu-sec="smart" role="tab" aria-selected="true">Smart</button>
+              <button type="button" data-cu-sec="asking" role="tab" aria-selected="false">Asking</button>
+              <button type="button" data-cu-sec="turbo" role="tab" aria-selected="false">Turbo</button>
+            </div>
+          </div>
+
+          <div class="seg-group">
+            <span class="seg-label">Posture</span>
+            <div class="seg" role="tablist" aria-label="Execution posture">
+              <button type="button" class="active" data-cu-posture="drive" role="tab" aria-selected="true">Drive</button>
+              <button type="button" data-cu-posture="dryrun" role="tab" aria-selected="false">Dry Run</button>
+              <button type="button" data-cu-posture="tutor" role="tab" aria-selected="false">Tutor</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="engine-explainer">
+          <div class="engine-detail-box">
+            <h3 id="cuDetailTitle">Local · Fast mode on your GPU</h3>
+            <p id="cuDetailDesc">Prioritizes speed with Qwen3.8-4B-Distill and an optional Vocaela-500M visual sidecar, falling back cleanly to MiniCPM5-2B or Qwen3.8-2B when VRAM is tight.</p>
+            <ul class="spec-bullets" id="cuDetailList">
+              <li>Multi-tier grounding: Windows UIA3, Chrome/Edge CDP, OCR fallback, and Set-of-Mark vision.</li>
+              <li>Security tier <strong>Smart</strong>: asks before payments, deletes, credential interactions, and shell commands.</li>
+              <li>Execution posture <strong>Drive</strong>: acts with double-tap Esc hardware override and undo stack.</li>
+              <li>Bilingual English and Hinglish zero-LLM instant commands for volume, brightness, tabs, and app launch.</li>
+            </ul>
+          </div>
+
+          <div class="media-frame">
+            <img id="cuSettingsImg" src="media/computer-use-settings-local.png" alt="Nothing Computer Use Settings — Local On-Device Mode" />
+            <div class="media-caption" id="cuSettingsCaption">Real UI capture: Hardware-adaptive Local mode inspecting live RAM, CPU threads, and Vulkan VRAM.</div>
+          </div>
+        </div>
+
+        <div class="hardware-callout">
+          <img src="media/hero-hardware.webp" alt="Precision obsidian machined aluminum and smoked glass prism representing Nothing local desktop engine" loading="lazy" />
+          <div class="hardware-callout-scrim" aria-hidden="true"></div>
+          <div class="hardware-callout-copy">
+            <h3>Built for everyday Windows laptops, not H100 clusters.</h3>
+            <p>
+              Layer-split across dedicated and integrated GPUs, compact &lt;3,600-character static prompts for KV-cache hits, zero-VLM pixel-polarity chess tracking, and automatic HTTP 500 / context-overflow recovery keep small local models reliable.
+            </p>
+            <a class="btn btn-primary btn-sm" href="#demos">Inspect test hardware specs</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. SKYDIVE OVERLAYS, LIVE VOICE, UI GRAPH & REAL-TIME GAMES -->
+    <section class="section" id="overlays">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">Lives quietly over your desktop.</h2>
+          <p>
+            Collapse the HUD capsule into an idle orb with zero stale pills. Pin notes, counters, timers, checklists, and live Rock-Paper-Scissors scoreboards — and move any label once to save its preferred screen anchor.
+          </p>
+        </div>
+
+        <div class="anchor-layout">
+          <div>
+            <div class="monitor-stage" aria-label="Interactive 9-anchor floating label preview">
+              <div class="monitor-hud-mini">HUD capsule stays clear at top center</div>
+              <div class="monitor-floating-label" id="floatingPreviewLabel" style="top:50%; left:50%; transform:translate(-50%,-50%);">
+                Export Q4 report before 5:00 PM
+              </div>
+            </div>
+            <p class="muted" style="font-size:0.84rem; margin:12px 0 0;">
+              Click any anchor below to preview where new floating labels appear. Inside Nothing, right-click any label or say <em>"Put labels in the bottom right"</em>.
+            </p>
+          </div>
+
+          <div>
+            <h3 style="margin:0 0 8px; font-size:1.2rem; font-weight:630;">Remembered label positions</h3>
+            <p class="muted" style="margin:0; font-size:0.9rem;">Default is Center so labels never block the top bar or HUD capsule.</p>
+            <div class="anchor-grid" id="anchorGrid">
+              <button class="anchor-btn" type="button" data-anchor="tl">Top left</button>
+              <button class="anchor-btn" type="button" data-anchor="tc">Top center</button>
+              <button class="anchor-btn" type="button" data-anchor="tr">Top right</button>
+              <button class="anchor-btn" type="button" data-anchor="ml">Left side</button>
+              <button class="anchor-btn active" type="button" data-anchor="cc">Center</button>
+              <button class="anchor-btn" type="button" data-anchor="mr">Right side</button>
+              <button class="anchor-btn" type="button" data-anchor="bl">Bottom left</button>
+              <button class="anchor-btn" type="button" data-anchor="bc">Bottom center</button>
+              <button class="anchor-btn" type="button" data-anchor="br">Bottom right</button>
+            </div>
+
+            <div class="media-frame" style="margin-top:22px;">
+              <img src="media/hud-capsule-and-orb.png" alt="Expanded Nothing Computer Use HUD capsule and compact idle orb" loading="lazy" />
+            </div>
+          </div>
+        </div>
+
+        <div class="media-frame" style="margin-top:34px;">
+          <img src="media/floating-labels-and-scoreboard.png" alt="Floating labels, permanent Rock-Paper-Scissors live scoreboard, focus timer, and checklist widgets" loading="lazy" />
+          <div class="media-caption">Real-time camera &amp; screen games: Rock-Paper-Scissors vs. AI or 2-player referee, diff-gated pushup/goal counters, timers, and checklists — RAM-only frames, zero saved images.</div>
+        </div>
+
+        <div class="graph-strip">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:10px;">
+            <h3 style="margin:0; font-size:1.2rem; font-weight:630;">Live Voice Call &amp; RAM-only UI Navigation Graph</h3>
+            <span class="mono muted" style="font-size:0.78rem;">Parakeet TDT 0.6B · Whisper · ScreenVocabularyCorrector</span>
+          </div>
+          <p style="margin:8px 0 0; color:var(--secondary); font-size:0.93rem; max-width:74ch;">
+            Speak naturally with barge-in and adaptive TTS echo gating. Visible non-sensitive screen terms align speech-to-text phonetically so on-screen names stay accurate, and every page transition (AI clicks and your own clicks) stays in RAM until the call ends.
+          </p>
+          <div class="graph-nodes">
+            <div class="graph-node">
+              <strong>Page 01 · Dashboard</strong>
+              <span>User clicked "Settings". Edge recorded in session RAM.</span>
+            </div>
+            <span class="graph-arrow" aria-hidden="true">-&gt;</span>
+            <div class="graph-node">
+              <strong>Page 02 · /settings</strong>
+              <span>Discovered controls indexed: Billing, Export CSV.</span>
+            </div>
+            <span class="graph-arrow" aria-hidden="true">-&gt;</span>
+            <div class="graph-node">
+              <strong>1-hop recall</strong>
+              <span>"Go back and click Export CSV" jumps straight there. Wiped on call end.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. PRIVACY, SECURITY BLACKOUT & DOCTOR DIAGNOSTICS -->
+    <section class="section privacy-band" id="privacy">
+      <img class="privacy-bg" src="media/optical-refraction.webp" alt="" aria-hidden="true" loading="lazy" />
+      <div class="privacy-scrim" aria-hidden="true"></div>
+      <div class="wrap privacy-inner">
+        <div class="section-head">
+          <h2 class="ts-title">Privacy enforced in pixels.</h2>
+          <p>
+            Before frames ever reach OCR, Set-of-Mark, local vision, cloud APIs, or MCP, Nothing blacks out recognized password managers, credential prompts, lock screens, and sensitive URLs to solid BGRA 0,0,0,255.
+          </p>
+        </div>
+
+        <div class="split-2">
+          <div class="blackout-demo">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px;">
+              <strong style="font-size:0.94rem;">Sensitive-window blackout preview</strong>
+              <button class="btn btn-secondary btn-sm" id="blackoutToggleBtn" type="button" aria-pressed="true">Blackout: ON</button>
+            </div>
+
+            <div class="blackout-window masked" id="blackoutWindow">
+              <div class="sensitive-content">
+                <div style="font-weight:600; margin-bottom:10px;">Example Password Manager (Simulated)</div>
+                <div class="muted" style="font-size:0.84rem; margin-bottom:6px;">Account: demo-vault@example.com</div>
+                <div class="mono" style="font-size:0.84rem; padding:8px 10px; background:#0b0c0e; border-radius:6px; border:1px solid var(--line);">Vault key: ••••••••••••••••</div>
+              </div>
+              <div class="blackout-stamp">
+                <div>Masked solid black · BGRA (0, 0, 0, 255)</div>
+                <div style="color:var(--muted); margin-top:6px;">Redacted before OCR, Set-of-Mark, cloud API &amp; MCP</div>
+              </div>
+            </div>
+
+            <ul class="spec-bullets" style="margin-top:18px;">
+              <li><strong>Prompt-injection containment:</strong> external UIA, CDP DOM, OCR, and tool text are wrapped inside <span class="mono">&lt;untrusted_data&gt;</span> tags so on-screen instructions cannot bypass confirmations.</li>
+              <li><strong>Windows DPAPI encryption:</strong> API keys, multi-key pools, and ChatGPT OAuth tokens use <span class="mono">DataProtectionScope.CurrentUser</span>.</li>
+              <li><strong>No third-party relays or telemetry:</strong> OAuth PKCE (<span class="mono">S256</span>) talks straight to <span class="mono">auth.openai.com</span>. Zero analytics.</li>
+            </ul>
+          </div>
+
+          <div class="terminal-box" aria-label="Verified Nothing Doctor diagnostics output">
+            <div class="terminal-head">
+              <span>Nothing.exe --doctor (verified on test laptop)</span>
+              <span class="ok-tag">9 OK · 2 warn · 0 fail</span>
+            </div>
+            <pre class="terminal-body"><span class="ok-tag">[OK]</span>   Windows &amp; DPI: Windows 11 build 26300 (X64), DPI 125%.
+<span class="warn-tag">[WARN]</span> Screen Capture: DXGI ready (warm 39.8 ms, cold 402 ms).
+<span class="ok-tag">[OK]</span>   Sensitive-Window Blackout: Enabled (ON).
+<span class="ok-tag">[OK]</span>   UIA3 Grounding: Responsive in 168.4 ms (CoalescedEvents=True).
+<span class="warn-tag">[WARN]</span> Browser CDP: No port open on 127.0.0.1:9222-9224 (optional).
+<span class="ok-tag">[OK]</span>   OCR Language Packs: 1 pack ready (en-GB).
+<span class="ok-tag">[OK]</span>   Microphone &amp; STT: 1 mic found; STT=ParakeetOnnx.
+<span class="ok-tag">[OK]</span>   TTS Voices: 3 local Windows OneCore voices ready.
+<span class="ok-tag">[OK]</span>   Local Engine (llama.cpp): Vulkan OK, CPU OK, vulkan-1.dll OK.
+<span class="ok-tag">[OK]</span>   ChatGPT OAuth: DPAPI token file present (contents unread).
+<span class="ok-tag">[OK]</span>   Loopback Port 17870: Active on 127.0.0.1 only.</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. LOCAL API & MCP SERVER -->
+    <section class="section" id="mcp">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">Loopback API &amp; MCP server.</h2>
+          <p>
+            Expose local LLMs, image generation, and opt-in Computer Use tools on <span class="mono">http://127.0.0.1:17870</span> with separate DPAPI bearer keys, strict Origin/Host checks, and a human-only <strong>Allow Once</strong> gate on external desktop mutations.
+          </p>
+        </div>
+
+        <div class="split-2">
+          <div>
+            <ul class="spec-bullets" style="gap:14px;">
+              <li><strong>OpenAI-compatible REST (<span class="mono">/v1</span>):</strong> <span class="mono">GET /v1/models</span>, streaming <span class="mono">POST /v1/chat/completions</span> (including vision data URLs), and <span class="mono">POST /v1/images/generations</span>.</li>
+              <li><strong>Image MCP (<span class="mono">/mcp</span>):</strong> <span class="mono">list_image_options</span> and <span class="mono">generate_image</span> with img2img and mask inpainting support over Streamable HTTP.</li>
+              <li><strong>Computer Use MCP (<span class="mono">/mcp/computer-use</span>):</strong> Disabled by default. Exposes blackout-filtered <span class="mono">capture_screen</span>, <span class="mono">list_apps</span>, <span class="mono">get_app_state</span>, <span class="mono">annotate</span>, <span class="mono">click_ref</span>, <span class="mono">type_text</span>, <span class="mono">press_key</span>, <span class="mono">scroll</span>, <span class="mono">wait</span>, and <span class="mono">undo_last</span>.</li>
+              <li><strong>Multi-key failover:</strong> Remote providers support DPAPI-encrypted extra key pools with SHA-256 round-robin rotation and HTTP 429 cooldown backoff.</li>
+            </ul>
+          </div>
+
+          <div>
+            <div class="mcp-tabs" role="tablist" aria-label="Client configuration snippets">
+              <button class="mcp-tab active" type="button" data-mcp-tab="claude" role="tab" aria-selected="true">Claude Code</button>
+              <button class="mcp-tab" type="button" data-mcp-tab="codex" role="tab" aria-selected="false">Codex</button>
+              <button class="mcp-tab" type="button" data-mcp-tab="cursor" role="tab" aria-selected="false">Cursor / OpenCode</button>
+              <button class="mcp-tab" type="button" data-mcp-tab="hermes" role="tab" aria-selected="false">Hermes YAML</button>
+              <button class="mcp-tab" type="button" data-mcp-tab="curl" role="tab" aria-selected="false">cURL /v1</button>
+            </div>
+
+            <div class="code-card">
+              <div class="code-card-head">
+                <span id="mcpLabel">Claude Code · mcp.json</span>
+                <button class="copy-btn" id="mcpCopyBtn" type="button">Copy</button>
+              </div>
+              <pre id="mcpCode"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. HONEST COMPARISON MATRIX -->
+    <section class="section section-surface" id="compare">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">How Nothing compares.</h2>
+          <p>Different tools solve different problems. This matrix lists verified capabilities as shipped in Nothing v2.3.0.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="cmp-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Nothing v2.3.0</th>
+                <th>Cloud-only agents</th>
+                <th>CLI / Script frameworks</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Offline local GGUF inference (Vulkan / CPU)</td>
+                <td class="yes">Built in (llama.cpp)</td>
+                <td class="no">No</td>
+                <td class="partial">Bring your own server</td>
+              </tr>
+              <tr>
+                <td>Direct ChatGPT subscription OAuth PKCE</td>
+                <td class="yes">Yes (DPAPI encrypted)</td>
+                <td class="partial">Vendor locked</td>
+                <td class="partial">Varies</td>
+              </tr>
+              <tr>
+                <td>Native Windows UIA3 + CDP + OCR + Set-of-Mark</td>
+                <td class="yes">All 4 tiers</td>
+                <td class="partial">Mostly screenshot only</td>
+                <td class="partial">1–2 tiers</td>
+              </tr>
+              <tr>
+                <td>Full chat, 250-page docs &amp; editable Office decks</td>
+                <td class="yes">Built in</td>
+                <td class="partial">Chat only / cloud upload</td>
+                <td class="no">No</td>
+              </tr>
+              <tr>
+                <td>Local Stable Diffusion + LoRA + inpainting</td>
+                <td class="yes">Built in (Vulkan)</td>
+                <td class="no">No</td>
+                <td class="no">No</td>
+              </tr>
+              <tr>
+                <td>Pixel-level sensitive-window blackout</td>
+                <td class="yes">Yes (BGRA 0,0,0,255)</td>
+                <td class="no">No</td>
+                <td class="no">Rare</td>
+              </tr>
+              <tr>
+                <td>Floating overlays, live voice &amp; RAM UI graph</td>
+                <td class="yes">Built in</td>
+                <td class="partial">Limited voice</td>
+                <td class="no">No</td>
+              </tr>
+              <tr>
+                <td>Open-source license &amp; zero telemetry</td>
+                <td class="yes">MIT</td>
+                <td class="no">Proprietary</td>
+                <td class="yes">Usually open source</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. DOWNLOAD & RELEASE TIMELINE -->
+    <section class="section" id="download">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">Download Nothing v2.3.0.</h2>
+          <p>Extract anywhere on Windows 10 or 11 (x64) and run <span class="mono">Nothing.exe</span>. No weights or personal data are bundled.</p>
+        </div>
+
+        <div class="dl-grid">
+          <div class="dl-card featured">
+            <div style="display:flex; justify-content:space-between; align-items:baseline; gap:12px;">
+              <h3>Full Windows x64 package</h3>
+              <span class="dl-size">144 MiB</span>
+            </div>
+            <p class="muted" style="margin:0; font-size:0.93rem;">
+              Self-contained desktop app, native Win32 launcher, pinned <span class="mono">llama.cpp</span> (Vulkan GPU &amp; CPU), VC++ runtime, licenses, and <span class="mono">Models/models.example.json</span>. Recommended for both offline local GGUF models and Cloud ChatGPT.
+            </p>
+            <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:auto; padding-top:8px;">
+              <a class="btn btn-primary" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/Nothing-v2.3.0-win-x64.zip">Download Full ZIP</a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+            </div>
+          </div>
+
+          <div class="dl-card">
+            <div style="display:flex; justify-content:space-between; align-items:baseline; gap:12px;">
+              <h3>Slim Windows x64 package</h3>
+              <span class="dl-size">94 MiB</span>
+            </div>
+            <p class="muted" style="margin:0; font-size:0.93rem;">
+              Self-contained desktop app, native launcher, licenses, and <span class="mono">Models/models.example.json</span> without bundled <span class="mono">llama.cpp</span> binaries. Smallest download for ChatGPT OAuth or remote API users.
+            </p>
+            <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:auto; padding-top:8px;">
+              <a class="btn btn-secondary" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/Nothing-v2.3.0-win-x64-slim.zip">Download Slim ZIP</a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/Navdeesh-Official/Nothing/releases/latest">All releases</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="code-card" style="margin-top:20px;">
+          <div class="code-card-head">
+            <span>Run from source (.NET 10 SDK) &amp; verify download checksum</span>
+            <button class="copy-btn" id="srcCopyBtn" type="button">Copy</button>
+          </div>
+          <pre id="srcCode">Get-FileHash .\Nothing-v2.3.0-win-x64.zip -Algorithm SHA256
+git clone https://github.com/Navdeesh-Official/Nothing.git
+cd Nothing
+dotnet run --project src/Nothing -c Release</pre>
+        </div>
+
+        <div class="timeline" style="margin-top:64px;" aria-label="Recent release timeline">
+          <div class="tl-row">
+            <div>
+              <div class="tl-ver">v2.3.0</div>
+              <div class="tl-date">Latest release</div>
+            </div>
+            <p>Local Smart/Fast profiles, 3-tier security (Smart / Asking / Turbo), screen-context STT (<span class="mono">ScreenVocabularyCorrector</span>), zero-VLM pixel-polarity chess tracking, resilient local structured inference, and <span class="mono">IsComputerUseOnly</span> chat picker separation.</p>
+          </div>
+          <div class="tl-row">
+            <div>
+              <div class="tl-ver">v2.2.0</div>
+              <div class="tl-date">Dec 25, 2026</div>
+            </div>
+            <p>Pixel-level sensitive-window blackout, <span class="mono">&lt;untrusted_data&gt;</span> prompt-injection containment, Drive / Dry Run / Tutor execution postures, opt-in <span class="mono">/mcp/computer-use</span> server, multi-key 429 failover, Doctor diagnostics, background CDP, Realtime WebSocket voice, and Hinglish instant commands.</p>
+          </div>
+          <div class="tl-row">
+            <div>
+              <div class="tl-ver">v2.1.0 – v2.1.1</div>
+              <div class="tl-date">Dec 25, 2026</div>
+            </div>
+            <p>Sensitive field redaction, immediate Stop cancellation, DXGI layered overlay support, Guide only mode, batch form filling up to five fields, unambiguous routine triggers, and secret masking in live-call history.</p>
+          </div>
+          <div class="tl-row">
+            <div>
+              <div class="tl-ver">v2.0.0 – v2.0.2</div>
+              <div class="tl-date">Dec 23, 2026</div>
+            </div>
+            <p>Unified open-source Windows desktop release: Direct ChatGPT OAuth 2.0 PKCE, hardware-adaptive local sizing, centered &amp; remembered Skydive labels, Rock-Paper-Scissors referee, and RAM-only Live Call working memory.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 11. FAQ -->
+    <section class="section section-surface" id="faq">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="ts-title">Frequently asked questions.</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>Does Nothing work without a dedicated GPU?</summary>
+            <p>Yes. Connect your ChatGPT subscription (or any cloud API) for fast cloud responses with minimal local load, or run compact local GGUF models on CPU. Nothing probes your RAM, CPU threads, and Vulkan VRAM automatically.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Is Nothing only for Computer Use automation?</summary>
+            <p>No. Alongside Computer Use, Nothing includes full streaming Markdown chat, collapsible thinking, interactive chart and checklist widgets, 250-page PDF and Office attachments, web search, approval-gated PowerShell, editable Word/PowerPoint/HTML creation, local Stable Diffusion image generation, live voice calls, and an OpenAI-compatible loopback API and MCP server.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Do I need an OpenAI API key to use Cloud mode?</summary>
+            <p>No. Cloud mode signs directly into your existing ChatGPT subscription using standard OAuth 2.0 PKCE (S256), encrypting tokens with Windows DPAPI. Separate API keys for OpenAI, Anthropic Claude, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, Ollama, and LM Studio are also supported.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Are webcam frames, screenshots, or Live Call recordings saved to disk?</summary>
+            <p>No. Live screen frames, webcam game frames, and Live Call audio buffers stay strictly in memory and are discarded immediately. Nothing ships zero analytics or telemetry.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How does Nothing stay safe while controlling my PC?</summary>
+            <p>Switch between Smart, Asking, and Turbo security tiers, or use Tutor (Guide only) and Dry Run postures to stop input injection completely. Double-tap Esc interrupts guarded runs instantly, external text is fenced inside &lt;untrusted_data&gt; tags, and external Computer Use MCP mutations always require a human-only Allow Once click.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How do I play Rock-Paper-Scissors if another app is using my webcam?</summary>
+            <p>Leave Windows Camera, OBS, Photo Booth, or Camo open. Nothing captures directly from that window to avoid webcam hardware locks, with a RAM-only OpenCV fallback and voice throws if no camera is available.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <a class="brand" href="#top" style="margin-bottom:12px;">
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M10 3H4Q3 3 3 4V10M14 21H20Q21 21 21 20V14" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="12" cy="12" r="2.2" fill="#FFFFFF"/>
+              </svg>
+            </span>
+            <span>Nothing</span>
+          </a>
+          <p class="muted" style="font-size:0.87rem; max-width:34ch; margin:0;">
+            Open-source Windows 10 &amp; 11 desktop AI assistant. Built with .NET 10 WPF, llama.cpp, and stable-diffusion.cpp under the MIT License.
+          </p>
+        </div>
+        <div>
+          <h4>Product</h4>
+          <ul>
+            <li><a href="#demos">Demos &amp; 1× Hardware</a></li>
+            <li><a href="#chat">Chat &amp; Documents</a></li>
+            <li><a href="#tools">Tools &amp; Office Decks</a></li>
+            <li><a href="#computer-use">Computer Use</a></li>
+            <li><a href="#mcp">Local API &amp; MCP</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Documentation</h4>
+          <ul>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture</a></li>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/blob/main/docs/DESKTOP_CHAT_AND_TOOLS.md" target="_blank" rel="noopener">Chat &amp; Tools Guide</a></li>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/blob/main/docs/MCP_AND_LOCAL_API.md" target="_blank" rel="noopener">MCP &amp; Local API</a></li>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/blob/main/docs/PRIVACY_AND_SAFETY.md" target="_blank" rel="noopener">Privacy &amp; Safety</a></li>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/blob/main/docs/BUILDING.md" target="_blank" rel="noopener">Building from Source</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Community</h4>
+          <ul>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing" target="_blank" rel="noopener">GitHub Repository</a></li>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/releases/latest" target="_blank" rel="noopener">Latest Releases</a></li>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/issues" target="_blank" rel="noopener">Report an Issue</a></li>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a></li>
+            <li><a href="https://github.com/Navdeesh-Official/Nothing/blob/main/SECURITY.md" target="_blank" rel="noopener">Security Policy</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>MIT License · Nothing (Navdeesh-Official)</span>
+        <span>Motion with GSAP · Public Sans (OFL) · WebGL shader inspired by ThreeUI</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- GSAP 3.15 (free Standard No-Charge License via Webflow) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/gsap.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/ScrollTrigger.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/Flip.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/SplitText.min.js"></script>
+  <script defer src="demos-config.js"></script>
+  <script defer src="webgl-mercury.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
