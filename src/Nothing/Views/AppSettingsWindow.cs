@@ -18,6 +18,7 @@ internal enum AppSettingsSection
     Updates,
     ReloadModels,
     OpenModelsFolder,
+    ModelLibrary,
 }
 
 /// <summary>
@@ -135,6 +136,10 @@ internal sealed class AppSettingsWindow : Window
             accent.SelectionChanged += Change;
             body.Children.Add(Card(row));
         }
+
+        body.Children.Add(SectionRow(
+            "\uE896", "Model library", "Download models for chat, speech and images", "Open…",
+            () => Pick(AppSettingsSection.ModelLibrary), "NothingHubModelLibrary"));
 
         body.Children.Add(SectionRow(
             "\uE753", "AI Models & Providers", providersSummary, "Manage…",

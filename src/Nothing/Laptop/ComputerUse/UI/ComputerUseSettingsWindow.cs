@@ -402,13 +402,11 @@ internal sealed class ComputerUseSettingsWindow : Window
         _whisperCombo = new ComboBox
         {
             Style = Theme("FieldCombo"),
-            ItemsSource = new[]
-            {
-                new Option<string>("parakeet", "English · Parakeet TDT (Recommended)"),
-                new Option<string>("small.en", "English · Whisper small.en"),
-                new Option<string>("small", "Multilingual · Whisper small"),
-                new Option<string>("tiny", "Fastest · Whisper tiny"),
-            },
+            ItemsSource = new[] { new Option<string>("parakeet", "Automatic (Recommended)") }
+                .Concat(new ModelLibrary(AppPaths.Discover()).SpeechModels().Select(ModelLibrary.SpeechName)
+                    .Append(current.WhisperModel).Where(name => name is not ("parakeet" or "auto" or "")).Distinct()
+                    .Select(name => new Option<string>(name, name.EndsWith(".en") ? $"English · Whisper {name[..^3]}" : $"Many languages · Whisper {name}")))
+                .ToArray(),
         };
         var micOptions = new List<Option<string?>> { new(null, "System default microphone") };
         foreach (string dev in LocalVoiceEngine.ListAudioInputDevices())

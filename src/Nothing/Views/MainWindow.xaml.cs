@@ -373,7 +373,7 @@ public partial class MainWindow : Window
                 .WithRemoteProviders(_state.Providers)
                 .WithChatGptSubscription(_engine.ChatGptAuth.Current, _state.ComputerUse?.CloudThinkingLevel);
             _catalogNotice = SelectedModel is null
-                ? "Connect ChatGPT in Settings → Computer Use, add an API provider, or place GGUF models in Models/models.json."
+                ? "No model yet. Open Settings → Model library to download one, or connect ChatGPT or an API provider."
                 : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
@@ -521,6 +521,7 @@ public partial class MainWindow : Window
             }
         }
         if (_catalog.Slots.Length > 0) menu.Items.Add(new Separator());
+        Menu(menu, "Model library…", "", () => ShowModelLibrary());
         Menu(menu, "Settings…", "", ShowAppSettings);
         Menu(menu, "AI providers…", "", ShowProviderSettings);
         Menu(menu, "Reload models", "", () => ReloadCatalog(warm: true));
@@ -683,6 +684,7 @@ public partial class MainWindow : Window
 
         switch (picked)
         {
+            case AppSettingsSection.ModelLibrary: ShowModelLibrary(); break;
             case AppSettingsSection.Providers: ShowProviderSettings(); break;
             case AppSettingsSection.Memory: ShowMemorySettings(); break;
             case AppSettingsSection.LocalApi: ShowLocalAccessSettings(); break;
@@ -695,6 +697,38 @@ public partial class MainWindow : Window
             case AppSettingsSection.Shortcuts: ShowShortcutSettings(); break;
 #endif
         }
+    }
+
+    private ModelDownloads? _downloads;
+    private ModelLibraryWindow? _library;
+
+    private void ShowModelLibrary(string tab = "Discover")
+    {
+        if (_quitting) return;
+        if (_library is null)
+        {
+            var library = new ModelLibrary(_paths);
+            _library = new(library, _downloads ??= new(Dispatcher), new(
+                () => _catalog, () => SelectedModel, SelectModel, () => ReloadCatalog(warm: false),
+                async () =>
+                {
+                    await _engine.UnloadAsync();
+#if NOTHING_LAPTOP
+                    if (_computerUse is { } computerUse) await computerUse.SharedVoice.UnloadAsync();
+#endif
+                },
+#if NOTHING_LAPTOP
+                () => (_state.ComputerUse ?? Nothing.ComputerUse.ComputerUseSettings.Default).WhisperModel, UseSpeechModel, RefreshControls
+#else
+                () => "auto", _ => { }, RefreshControls
+#endif
+                ), _engine.DetectHardwareProfile(), HuggingFace.EngineSupport(_paths.Server(vulkan: false)), _shortcuts[ShortcutAction.Dismiss]);
+            _library.Closed += (_, _) => _library = null;
+            _library.Show();
+        }
+        _library.Show(tab);
+        if (_library.WindowState == WindowState.Minimized) _library.WindowState = WindowState.Normal;
+        _library.Activate();
     }
 
     private void ShowUpdateSettings()
@@ -986,6 +1020,8 @@ public partial class MainWindow : Window
         PrepareForSessionEnd();
         _imagePreview?.Close();
         _notification?.Close();
+        _downloads?.StopAll();
+        _library?.Close();
         Hide();
 #if NOTHING_LAPTOP
         DisposeComputerUse();

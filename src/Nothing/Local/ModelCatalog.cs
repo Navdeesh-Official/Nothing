@@ -153,7 +153,7 @@ internal sealed class ModelCatalog
         var slots = new List<ModelSlot>(document.Slots.Count);
         foreach ((string key, CatalogSlot? entry) in document.Slots)
         {
-            if (!int.TryParse(key, out int number) || number is < 0 or > 9 || entry is not { Enabled: true } ||
+            if (!int.TryParse(key, out int number) || number is < 0 or > ModelLibrary.LastSlot || entry is not { Enabled: true } ||
                 string.IsNullOrWhiteSpace(entry.Name) || string.IsNullOrWhiteSpace(entry.File))
                 continue;
 
@@ -170,7 +170,7 @@ internal sealed class ModelCatalog
 
 #if NOTHING_LAPTOP
         int inferSsdSlot = Enumerable.Range(0, 10).FirstOrDefault(number => slots.All(slot => slot.Slot != number), -1);
-        if (inferSsdSlot >= 0) slots.Add(InferSsdQwen.CreateSlot(inferSsdSlot));
+        if (inferSsdSlot >= 0 && InferSsdQwen.CreateSlot(inferSsdSlot) is { MissingFile: null } inferSsd) slots.Add(inferSsd);
 #endif
         return new(slots.OrderBy(slot => slot.Slot).ToArray(),
             int.TryParse(document.DefaultSlot, out int defaultSlot) ? defaultSlot : null,

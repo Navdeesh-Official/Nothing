@@ -77,7 +77,7 @@ internal sealed class LocalVoiceEngine : IDisposable
 
     public static (SttBackend Backend, string? ExePath, string? ModelPath) DetectPreferredBackend(string? preferredModel = null, string? appBaseDir = null)
     {
-        string baseDir = appBaseDir ?? AppContext.BaseDirectory;
+        string baseDir = appBaseDir ?? AppPaths.Discover().Root;
         string[] nativeCandidates =
         [
             Path.Combine(baseDir, "engine", "stt", "whisper-server.exe"),
@@ -123,7 +123,7 @@ internal sealed class LocalVoiceEngine : IDisposable
             File.Exists(Path.Combine(dir, "joiner.int8.onnx")) &&
             File.Exists(Path.Combine(dir, "tokens.txt"));
 
-        string baseDir = appBaseDir ?? AppContext.BaseDirectory;
+        string baseDir = appBaseDir ?? AppPaths.Discover().Root;
         string[] localDirs =
         [
             Path.Combine(baseDir, "Models", "stt", "parakeet-tdt-0.6b-v2-int8"),
@@ -181,16 +181,20 @@ internal sealed class LocalVoiceEngine : IDisposable
         string[] names = !string.IsNullOrWhiteSpace(preferredModel)
             ? [$"ggml-{preferredModel.Trim()}.bin", "ggml-base.en.bin", "ggml-tiny.en.bin", "ggml-base.bin", "ggml-small.bin"]
             : ["ggml-base.en.bin", "ggml-tiny.en.bin", "ggml-base.bin", "ggml-small.bin"];
-        foreach (string dir in dirs)
+        foreach (string name in names)
         {
-            if (!Directory.Exists(dir)) continue;
-            foreach (string name in names)
+            string stem = Path.GetFileNameWithoutExtension(name);
+            foreach (string dir in dirs)
             {
+                if (!Directory.Exists(dir)) continue;
                 string full = Path.Combine(dir, name);
                 if (File.Exists(full)) return full;
+                if (Directory.EnumerateFiles(dir, stem + "-q*.bin").Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } quantized)
+                    return quantized;
             }
         }
-        return null;
+        return dirs.Where(Directory.Exists).SelectMany(dir => Directory.EnumerateFiles(dir, "ggml-*.bin"))
+            .Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
     }
 
     public static string[] ListAudioInputDevices()
@@ -241,6 +245,13 @@ internal sealed class LocalVoiceEngine : IDisposable
     {
         try
         {
+            if (DetectPreferredBackend(preferredWhisperModel) is { Backend: SttBackend.NativeWhisperServer, ExePath: { } exe, ModelPath: { } model })
+            {
+                await _workerLock.WaitAsync(cancellation).ConfigureAwait(false);
+                try { EnsureNativeSttServer(exe, model); }
+                finally { _workerLock.Release(); }
+                return;
+            }
             if (ShouldPreferParakeet(preferredWhisperModel) && !_parakeetUnavailable &&
                 FindParakeetPython(out string? pDir) is { } pPy && pDir is not null)
             {
@@ -321,6 +332,13 @@ internal sealed class LocalVoiceEngine : IDisposable
     public async Task<string?> TryTranscribeInterimFastAsync(byte[] pcm, string preferredWhisperModel, CancellationToken cancellation)
     {
         if (pcm.Length < SampleRate * 4 / 5) return null; // need >= 0.4s audio
+        if (_nativeSttProcess is { HasExited: false } && _nativeSttModelPath is { } nativeModel)
+        {
+            if (_workerLock.CurrentCount == 0) return null;
+            string exe = _nativeSttProcess.StartInfo.FileName;
+            string? partial = await TryTranscribeNativeServerAsync(exe, nativeModel, pcm, cancellation).ConfigureAwait(false);
+            return string.IsNullOrWhiteSpace(partial) ? null : CleanTranscript(partial);
+        }
         bool wantParakeet = ShouldPreferParakeet(preferredWhisperModel) && !_parakeetUnavailable && _parakeetWorker is { HasExited: false };
         bool wantFaster = !wantParakeet && !_fasterWhisperUnavailable && _fasterWorker is { HasExited: false };
         if (!wantParakeet && !wantFaster) return null;
@@ -605,6 +623,13 @@ internal sealed class LocalVoiceEngine : IDisposable
         finally { _workerLock.Release(); }
     }
 
+    public async Task UnloadAsync()
+    {
+        await _workerLock.WaitAsync().ConfigureAwait(false);
+        try { StopNativeSttServer(); }
+        finally { _workerLock.Release(); }
+    }
+
     private bool EnsureNativeSttServer(string exePath, string modelPath)
     {
         if (_nativeSttProcess is { HasExited: false } && _nativeSttModelPath == modelPath) return true;
@@ -629,11 +654,20 @@ internal sealed class LocalVoiceEngine : IDisposable
             psi.ArgumentList.Add("127.0.0.1");
             psi.ArgumentList.Add("--port");
             psi.ArgumentList.Add(port.ToString(CultureInfo.InvariantCulture));
+            if (!Path.GetFileName(modelPath).Contains(".en", StringComparison.OrdinalIgnoreCase))
+            {
+                psi.ArgumentList.Add("--language");
+                psi.ArgumentList.Add("auto");
+            }
             psi.ArgumentList.Add("--no-gpu"); // strictly 0 extra VRAM
             psi.Environment["CUDA_VISIBLE_DEVICES"] = "-1";
 
             var proc = new Process { StartInfo = psi };
+            proc.OutputDataReceived += (_, _) => { };
+            proc.ErrorDataReceived += (_, _) => { };
             proc.Start();
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
             _nativeSttJob = EngineProcess.SetLifetime(proc);
             _nativeSttProcess = proc;
             _nativeSttPort = port;

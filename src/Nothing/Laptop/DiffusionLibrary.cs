@@ -12,7 +12,9 @@ internal sealed class DiffusionLibrary(AppPaths paths)
     public string Root => Path.Combine(paths.Models, "Images");
     public string Checkpoints => Path.Combine(Root, "Checkpoints");
     public string Styles => Path.Combine(Root, "Styles");
-    public string Server => Path.Combine(paths.Root, "engine", "image", "win-x64", "sd-server.exe");
+    public string DownloadedEngine => Path.Combine(Root, "Engine");
+    public string Server => Path.Combine(paths.Root, "engine", "image", "win-x64", "sd-server.exe") is var bundled && File.Exists(bundled)
+        ? bundled : Path.Combine(DownloadedEngine, "sd-server.exe");
     public string Output => Path.Combine(paths.Data, "ImageEngine");
 
     public string[] Files(bool style)
@@ -31,7 +33,7 @@ internal sealed class DiffusionLibrary(AppPaths paths)
 
     public string? Validate(ImageSettings settings, int? inputs = null)
     {
-        if (!File.Exists(Server)) return "The local image engine is missing from this installation.";
+        if (!File.Exists(Server)) return "Image generation isn't installed yet. Open Settings → Model library → Images to download it.";
         if (Resolve(settings.Checkpoint) is null) return $"Couldn't find {settings.Checkpoint} in the image model folder.";
         if (settings.Style is not null && Resolve(settings.Style, true) is null) return $"Couldn't find the {settings.Style} style adapter.";
         if (!Enum.IsDefined(settings.Type) || !Enum.IsDefined(settings.Encoding)) return "Choose an image type and export format.";

@@ -37,6 +37,8 @@ def build_archives(tag, launcher=None):
         (stage / 'Models').mkdir()
         shutil.copyfile(package.ASSETS / 'models.example.json', stage / 'Models/models.example.json')
 
+        package.install_speech(stage)
+
         for suffix in ('-slim', ''):
             if not suffix:
                 package.install_engines(stage, ['x64'])
@@ -44,7 +46,9 @@ def build_archives(tag, launcher=None):
             archive = Path(shutil.make_archive(str(output / name), 'zip', stage))
             with ZipFile(archive) as bundle:
                 required = {'Nothing.exe', 'app/x64/Nothing.exe', 'app/x64/coreclr.dll',
-                            'app/x64/System.IO.Hashing.dll', 'Models/models.example.json', 'LICENSE'}
+                            'app/x64/System.IO.Hashing.dll', 'Models/models.example.json', 'LICENSE',
+                            'engine/stt/whisper-server.exe', 'engine/stt/vcomp140.dll',
+                            f"engine/stt/{package.MANIFEST['speech_model']['name']}"}
                 if not suffix:
                     required.update(f'engine/win-x64/{kind}/llama-server.exe' for kind in ('cpu', 'vulkan'))
                 missing = required.difference(bundle.namelist())
