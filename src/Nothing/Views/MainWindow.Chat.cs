@@ -528,7 +528,7 @@ public partial class MainWindow
         if (!IsVisible || WindowState == WindowState.Minimized)
         {
             if (state == ReplyState.Complete)
-                Notify($"{(run.Image is null ? "Reply" : "Image")} ready. Press {ShortcutText(ShortcutAction.Overlay)} to see it.", 3200);
+                Notify($"{(run.Image is null ? "Reply" : "Image")} ready. {OpenHint} to see it.", 3200);
             else if (state == ReplyState.Failed) Notify("Couldn't finish reply", 2100, warning: true);
         }
         if (run.Image is null && (run.Model != SelectedModel || run.CpuOnly != _state.CpuOnly)) ScheduleWarmup();

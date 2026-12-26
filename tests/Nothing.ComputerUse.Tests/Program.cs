@@ -5089,6 +5089,13 @@ Run("Labels.RemoveAllNaturalPhrasings", () =>
     if (staErr is not null) throw staErr;
 });
 
+Run("Overlay.LeavesRoomForComposer", () =>
+{
+    Assert(MainWindow.QuickFeedLimit(1040, 160) == 480, "A tall screen keeps the full transcript height");
+    foreach (double other in new double[] { 140, 240, 330 })
+        Assert(MainWindow.QuickFeedLimit(472, other) + other <= 472 - 26, $"Overlay must fit a short screen with {other} px of controls");
+});
+
 Run("Overlay.StaysOpenAndShowsReply", () =>
 {
     string root = Path.Combine(Path.GetTempPath(), "nothing-overlay-" + Guid.NewGuid().ToString("N"));

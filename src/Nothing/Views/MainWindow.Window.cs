@@ -17,7 +17,12 @@ public partial class MainWindow
         SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(ResizeFrame);
         SizeChanged += (_, _) =>
         {
-            if (_compact) { if (IsVisible) Desktop.KeepOnScreen(this); }
+            if (_compact)
+            {
+                if (!IsVisible) return;
+                FitQuickFeed(Desktop.WorkspaceSize(Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle)));
+                Desktop.KeepOnScreen(this);
+            }
             else Sidebar.Width = ActualWidth < 720 ? 166 : 218;
         };
         StateChanged += (_, _) =>
@@ -38,11 +43,21 @@ public partial class MainWindow
         ShowInTaskbar = !compact;
         ResizeMode = compact ? ResizeMode.NoResize : ResizeMode.CanResize;
         MinimizeButton.Visibility = MaximizeButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        QuickFeed.MaxHeight = Math.Clamp(work.Height * 0.56, 160, 480);
+        QuickFeed.MaxHeight = QuickFeedLimit(work.Height, 0);
         FullFeed.Content = null;
         QuickFeed.Content = null;
         (compact ? QuickFeed : FullFeed).Content = Feed;
         RefreshQuickFeed();
+        RefreshImageLimit();
+    }
+
+    internal static double QuickFeedLimit(double workHeight, double otherHeight) =>
+        Math.Max(60, Math.Min(Math.Clamp(workHeight * 0.56, 160, 480), workHeight - 26 - otherHeight));
+
+    // The composer and its attachments keep their full height; the transcript scrolls in what is left.
+    private void FitQuickFeed(Size work)
+    {
+        QuickFeed.MaxHeight = QuickFeedLimit(work.Height, ActualHeight - QuickFeed.ActualHeight);
         RefreshImageLimit();
     }
 
@@ -82,13 +97,15 @@ public partial class MainWindow
     private void MinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void MaximizeClick(object sender, RoutedEventArgs e) => ToggleMaximized();
 
+    private string OpenHint => _hotkeys.OpenGesture is { } keys ? $"Press {keys} or use the tray icon" : "Use the tray icon";
+
     private void CloseToTray()
     {
         HideNothing();
         if (_quitting || _state.TrayHintShown || _generation is not null) return;
         _state = _state with { TrayHintShown = true };
         _store.Save(_state);
-        Notify($"Nothing is still running. Press {ShortcutText(ShortcutAction.Overlay)} or use the tray icon to open it.", 5200);
+        Notify($"Nothing is still running. {OpenHint} to open it.", 5200);
     }
 
     // The window has no system frame, so the edges are reported to Windows here.
