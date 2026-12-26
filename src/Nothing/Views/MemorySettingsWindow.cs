@@ -167,7 +167,7 @@ internal sealed class MemorySettingsWindow : Window
         addBtn.Click += (_, _) => CommitAdd();
         _addBox.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Return)
+            if (Shortcuts.Pressed(ShortcutAction.SaveMemory, e))
             {
                 e.Handled = true;
                 CommitAdd();
@@ -323,8 +323,8 @@ internal sealed class MemorySettingsWindow : Window
                 cancel.Click += (_, _) => { _editingId = null; Refresh(); };
                 editBox.KeyDown += (_, args) =>
                 {
-                    if (args.Key == Key.Return) { args.Handled = true; CommitEdit(); }
-                    else if (args.Key == Key.Escape) { args.Handled = true; _editingId = null; Refresh(); }
+                    if (Shortcuts.Pressed(ShortcutAction.SaveMemory, args)) { args.Handled = true; CommitEdit(); }
+                    else if (Shortcuts.Pressed(ShortcutAction.Dismiss, args)) { args.Handled = true; _editingId = null; Refresh(); }
                 };
                 _entriesPanel.Children.Add(ItemBox(editRow));
                 editBox.Loaded += (_, _) => { editBox.Focus(); editBox.CaretIndex = editBox.Text.Length; };

@@ -79,8 +79,9 @@ Open **Settings → Keyboard shortcuts** to customize global bindings:
 | `Ctrl+Space` | Show / hide compact overlay |
 | `Ctrl+I` | Switch between compact overlay and full chat |
 | `Ctrl+Shift+S` | Capture desktop screenshot and attach |
-| `Ctrl+D` | Computer Use HUD / voice toggle |
-| `Ctrl+Alt+L` *(customizable)* | Start / stop Live Voice Call |
+| `Alt+Space` | Show or hide the Computer Use HUD |
+| `Ctrl+Alt+V` | Start or end Live Call |
+| `Ctrl+D` | Voice input inside the Computer Use HUD |
 | `Ctrl+0` – `Ctrl+9` | Switch local model slots |
 | `Ctrl+N` | New chat |
 | `Ctrl+Shift+Delete` | Delete active chat |

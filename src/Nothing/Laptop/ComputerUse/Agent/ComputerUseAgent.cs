@@ -1477,6 +1477,21 @@ internal sealed class ComputerUseAgent
         Action<HudStatusUpdate>? onStatus = null)
     {
         nint hwnd = snap?.Hwnd ?? UiaGroundingEngine.ForegroundWindowHandle();
+        // Unreferenced typing targets the focused control. Never clear or paste into a
+        // different application if focus changed between grounding and execution.
+        if (action.Action == "type" && string.IsNullOrWhiteSpace(action.Ref) && _actuator.Posture == ExecutionPosture.Drive)
+        {
+            if (hwnd == 0 || !ElementRefTable.IsWindowAlive(hwnd) ||
+                UiaGroundingEngine.GetProcessName(hwnd).Equals("Nothing", StringComparison.OrdinalIgnoreCase))
+                return new(false, "Focus an external text field first.", StateMayHaveChanged: false);
+            if (UiaGroundingEngine.ForegroundWindowHandle() != hwnd && !_actuator.BackgroundMode)
+            {
+                ActionActuator.FocusOwnerWindow(hwnd);
+                await Task.Delay(60, cancellation).ConfigureAwait(false);
+            }
+            if (UiaGroundingEngine.ForegroundWindowHandle() != hwnd)
+                return new(false, "The target lost focus before typing.", StateMayHaveChanged: false);
+        }
         ToolExecutionResult res = action.Action switch
         {
             "inspect_context" => new(true, "Refreshed screen map.", false,

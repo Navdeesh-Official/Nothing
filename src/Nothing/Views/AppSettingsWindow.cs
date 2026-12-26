@@ -21,7 +21,7 @@ internal enum AppSettingsSection
 }
 
 /// <summary>
-/// Unified monochrome Settings Hub giving one-click access to every Nothing setting
+/// Unified Settings Hub giving one-click access to every Nothing setting
 /// without hunting across nested menus or scattered windows.
 /// </summary>
 internal sealed class AppSettingsWindow : Window
@@ -41,7 +41,9 @@ internal sealed class AppSettingsWindow : Window
         bool? interactiveReplies = null,
         Action<bool>? setInteractiveReplies = null,
         string? memorySummary = null,
-        string? updatesSummary = null)
+        string? updatesSummary = null,
+        Appearance? appearance = null,
+        Action<Appearance>? setAppearance = null)
     {
         Owner = owner;
         Title = "Settings";
@@ -55,7 +57,7 @@ internal sealed class AppSettingsWindow : Window
         ShowInTaskbar = true;
         Topmost = false;
         Width = Math.Min(560, SystemParameters.WorkArea.Width - 24);
-        Height = Math.Min(660, SystemParameters.WorkArea.Height - 28);
+        Height = Math.Min(780, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
 
         var layout = new DockPanel { LastChildFill = true };
@@ -72,7 +74,7 @@ internal sealed class AppSettingsWindow : Window
         minBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         DockPanel.SetDock(minBtn, Dock.Right);
         titleRow.Children.Add(minBtn);
-        titleRow.Children.Add(new TextBlock { Text = "Settings", FontWeight = FontWeights.SemiBold, FontSize = 22 });
+        titleRow.Children.Add(new TextBlock { Text = "Settings", FontWeight = FontWeights.SemiBold, FontSize = 27 });
         titleRow.MouseLeftButtonDown += (_, args) =>
         {
             if (args.ButtonState == MouseButtonState.Pressed)
@@ -83,7 +85,7 @@ internal sealed class AppSettingsWindow : Window
         header.Children.Add(titleRow);
         header.Children.Add(new TextBlock
         {
-            Text = "Simple controls for models, Computer Use, memory, and preferences.",
+            Text = "Models, tools and desktop preferences",
             Style = Theme("MutedText"),
             Margin = new Thickness(0, 3, 0, 0),
         });
@@ -110,6 +112,29 @@ internal sealed class AppSettingsWindow : Window
 
         // Body
         var body = new StackPanel { Margin = new Thickness(0, 0, 4, 0) };
+
+        if (appearance is not null && setAppearance is not null)
+        {
+            var row = new DockPanel();
+            var mode = new ComboBox { Style = Theme("FieldCombo"), ItemsSource = new[] { "Dark", "Light" }, SelectedIndex = appearance.Light ? 1 : 0, Width = 100 };
+            var accent = new ComboBox
+            {
+                Style = Theme("FieldCombo"), ItemsSource = Appearance.Accents.Keys, SelectedItem = appearance.Accent,
+                Width = 104, Margin = new Thickness(8, 0, 0, 0),
+            };
+            AutomationProperties.SetName(mode, "Color mode");
+            AutomationProperties.SetName(accent, "Accent color");
+            DockPanel.SetDock(accent, Dock.Right);
+            DockPanel.SetDock(mode, Dock.Right);
+            row.Children.Add(accent);
+            row.Children.Add(mode);
+            row.Children.Add(new TextBlock { Text = "Appearance", FontWeight = FontWeights.SemiBold, FontSize = 14 });
+            void Change(object sender, SelectionChangedEventArgs args) =>
+                setAppearance(new Appearance(mode.SelectedIndex == 1, accent.SelectedItem as string ?? "White"));
+            mode.SelectionChanged += Change;
+            accent.SelectionChanged += Change;
+            body.Children.Add(Card(row));
+        }
 
         body.Children.Add(SectionRow(
             "\uE753", "AI Models & Providers", providersSummary, "Manage…",
@@ -216,7 +241,7 @@ internal sealed class AppSettingsWindow : Window
         {
             Text = glyph,
             Style = Theme("Glyph"),
-            FontSize = 16,
+            FontSize = 18,
             Foreground = Brush("Secondary"),
             Width = 28,
             VerticalAlignment = VerticalAlignment.Center,
@@ -239,7 +264,7 @@ internal sealed class AppSettingsWindow : Window
         {
             Text = subtitle,
             Style = Theme("MutedText"),
-            FontSize = 11.4,
+            FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 2, 0, 0),
         });
@@ -272,7 +297,7 @@ internal sealed class AppSettingsWindow : Window
         Background = Brush("Panel"),
         BorderBrush = Brush("Line"),
         BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(10),
+        CornerRadius = new CornerRadius(14),
         Padding = new Thickness(13, 10, 13, 10),
         Margin = new Thickness(0, 0, 0, 8),
         Child = child,

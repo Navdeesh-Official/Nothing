@@ -156,7 +156,7 @@ internal sealed class ProviderSettingsWindow : Window
         AutomationProperties.SetName(_list, "Configured AI providers");
         _list.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Delete && _selectedIndex >= 0)
+            if (Shortcuts.Pressed(ShortcutAction.DeleteProvider, e) && _selectedIndex >= 0)
             {
                 e.Handled = true;
                 DeleteSelected();

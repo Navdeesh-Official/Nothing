@@ -17,19 +17,19 @@ public partial class ComputerUseHud : Window
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_TOPMOST = 0x00000008;
 
-    private static readonly SolidColorBrush BrushIdle = Freeze(Color.FromRgb(0x3E, 0x3E, 0x3E));
-    private static readonly SolidColorBrush BrushWhite = Freeze(Color.FromRgb(0xF5, 0xF5, 0xF5));
-    private static readonly SolidColorBrush BrushActive = Freeze(Color.FromRgb(0xE5, 0xE5, 0xE5));
-    private static readonly SolidColorBrush BrushGreen = Freeze(Color.FromRgb(0xBE, 0xBE, 0xBE));
-    private static readonly SolidColorBrush BrushRed = Freeze(Color.FromRgb(0x7D, 0x7D, 0x7D));
-    private static readonly SolidColorBrush BrushAmber = Freeze(Color.FromRgb(0xCC, 0xCC, 0xCC));
+    private SolidColorBrush BrushIdle => (SolidColorBrush)FindResource("Line");
+    private SolidColorBrush BrushWhite => (SolidColorBrush)FindResource("Ink");
+    private SolidColorBrush BrushActive => (SolidColorBrush)FindResource("Accent");
+    private SolidColorBrush BrushGreen => (SolidColorBrush)FindResource("Good");
+    private SolidColorBrush BrushRed => (SolidColorBrush)FindResource("Danger");
+    private SolidColorBrush BrushAmber => (SolidColorBrush)FindResource("Warning");
     private static readonly SolidColorBrush BrushPillBorderIdle = Freeze(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush BrushPillBorderGreen = Freeze(Color.FromArgb(0x70, 0xBE, 0xBE, 0xBE));
-    private static readonly SolidColorBrush BrushPillBorderActive = Freeze(Color.FromArgb(0x78, 0xE5, 0xE5, 0xE5));
-    private static readonly SolidColorBrush BrushPillBorderAmber = Freeze(Color.FromArgb(0x78, 0xCC, 0xCC, 0xCC));
-    private static readonly SolidColorBrush BrushPillBorderRed = Freeze(Color.FromArgb(0x88, 0x7D, 0x7D, 0x7D));
-    private static readonly SolidColorBrush BrushMicIdle = Freeze(Color.FromRgb(0xDD, 0xDD, 0xDD));
-    private static readonly SolidColorBrush BrushMicBgOn = Freeze(Color.FromArgb(46, 0x7D, 0x7D, 0x7D));
+    private static readonly SolidColorBrush BrushPillBorderGreen = Freeze(Color.FromArgb(0x70, 0x81, 0xE5, 0xC1));
+    private static readonly SolidColorBrush BrushPillBorderActive = Freeze(Color.FromArgb(0x78, 0xC6, 0xBC, 0xFF));
+    private static readonly SolidColorBrush BrushPillBorderAmber = Freeze(Color.FromArgb(0x78, 0xFF, 0xD2, 0x80));
+    private static readonly SolidColorBrush BrushPillBorderRed = Freeze(Color.FromArgb(0x88, 0xFF, 0x88, 0x98));
+    private SolidColorBrush BrushMicIdle => (SolidColorBrush)FindResource("Secondary");
+    private static readonly SolidColorBrush BrushMicBgOn = Freeze(Color.FromArgb(46, 0xFF, 0x88, 0x98));
     private static readonly SolidColorBrush BrushLightRedBg = Freeze(Color.FromArgb(36, 0x64, 0x64, 0x64));
     private static readonly SolidColorBrush BrushRimGreen = Freeze(Color.FromArgb(0xD8, 0xDA, 0xDA, 0xDA));
     private static readonly SolidColorBrush BrushRimActive = Freeze(Color.FromArgb(0xDC, 0xEE, 0xEE, 0xEE));
@@ -113,6 +113,7 @@ public partial class ComputerUseHud : Window
     internal ComputerUseHud(ComputerUseSettings settings)
     {
         InitializeComponent();
+        RefreshShortcutHints();
         _speed = settings.MouseSpeed;
         _posture = settings.Posture;
         _securityLevel = settings.EffectiveSecurityLevel;
@@ -127,6 +128,14 @@ public partial class ComputerUseHud : Window
             ApplyCaptureAffinity();
         };
         Deactivated += (_, _) => InputDeactivated?.Invoke();
+    }
+
+    internal void RefreshShortcutHints()
+    {
+        MicButton.ToolTip = $"Voice / Steer ({Shortcuts.Current[ShortcutAction.HudMic].Label})";
+        CallButton.ToolTip = $"Start Live Call ({Shortcuts.Current[ShortcutAction.LiveCall].Label})";
+        EndCallButton.ToolTip = $"End Live Call ({Shortcuts.Current[ShortcutAction.LiveCall].Label})";
+        RunButton.ToolTip = $"Run ({Shortcuts.Current[ShortcutAction.Send].Label})";
     }
 
     internal void ApplySettings(ComputerUseSettings settings)
@@ -256,7 +265,7 @@ public partial class ComputerUseHud : Window
                 TypeInCallButton.Visibility = Visibility.Visible;
                 MuteCallButton.Visibility = Visibility.Visible;
                 EndCallButton.Visibility = Visibility.Visible;
-                const string tip = "Nothing Live Call · Drag orb to move · Double-click to mute · Ctrl+Alt+V to end";
+                string tip = $"Nothing Live Call · Drag orb to move · Double-click to mute · {Shortcuts.Current[ShortcutAction.LiveCall].Label} to end";
                 SkydiveOrbDock.ToolTip = tip;
                 CapsuleBorder.ToolTip = tip;
             }
@@ -656,7 +665,7 @@ public partial class ComputerUseHud : Window
     private void OpenOptionsMenu(UIElement target)
     {
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom, MinWidth = 220 };
-        var callItem = new MenuItem { Header = _isLiveCall ? "End Live Call" : "Start Live Call", InputGestureText = "Ctrl+Alt+V" };
+        var callItem = new MenuItem { Header = _isLiveCall ? "End Live Call" : "Start Live Call", InputGestureText = Shortcuts.Current[ShortcutAction.LiveCall].Label };
         callItem.Click += (_, _) => LiveCallToggleRequested?.Invoke();
         menu.Items.Add(callItem);
         menu.Items.Add(new Separator());
@@ -860,7 +869,7 @@ public partial class ComputerUseHud : Window
 
     private void SteerKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Return && Keyboard.Modifiers == ModifierKeys.None)
+        if (Shortcuts.Pressed(ShortcutAction.Send, e))
         {
             e.Handled = true;
             SendSteering();
@@ -879,33 +888,55 @@ public partial class ComputerUseHud : Window
         SteerRequested?.Invoke(text);
     }
 
+    private bool TryHudAction(KeyEventArgs e)
+    {
+        var option = Shortcuts.Options.FirstOrDefault(o =>
+            o.Scope == ShortcutScope.Hud && Shortcuts.Pressed(o.Action, e));
+        Button? button = option?.Action switch
+        {
+            ShortcutAction.HudOptions => OptionsButton,
+            ShortcutAction.HudPause => PauseResumeButton,
+            ShortcutAction.HudStop => StopButton,
+            ShortcutAction.HudSave => SaveRoutineBtn,
+            ShortcutAction.HudUndo => UndoBtn,
+            ShortcutAction.HudCopy => CopyResultButton,
+            ShortcutAction.HudMute => MuteCallButton,
+            _ => null,
+        };
+        if (button is not { IsVisible: true, IsEnabled: true }) return false;
+        e.Handled = true;
+        if (!e.IsRepeat) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        return true;
+    }
+
     private void HudKeyDown(object sender, KeyEventArgs e)
     {
-        if (SteerBox.IsFocused)
+        if (TryHudAction(e)) return;
+        if (SteerBox.IsFocused && !Shortcuts.Pressed(ShortcutAction.Dismiss, e))
         {
-            if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
+            if (Shortcuts.Pressed(ShortcutAction.HudSelect, e))
             {
                 SteerBox.SelectAll();
                 e.Handled = true;
             }
             return;
         }
-        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control && InputBox.IsKeyboardFocusWithin)
+        if (Shortcuts.Pressed(ShortcutAction.HudSelect, e) && InputBox.IsKeyboardFocusWithin)
         {
             InputBox.SelectAll();
             e.Handled = true;
         }
-        else if (e.Key == Key.Return && Keyboard.Modifiers == ModifierKeys.None)
+        else if (Shortcuts.Pressed(ShortcutAction.Send, e))
         {
             e.Handled = true;
             SubmitCurrent();
         }
-        else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control)
+        else if (Shortcuts.Pressed(ShortcutAction.HudMic, e))
         {
             e.Handled = true;
             MicToggleRequested?.Invoke();
         }
-        else if (e.Key == Key.Escape)
+        else if (Shortcuts.Pressed(ShortcutAction.Dismiss, e))
         {
             e.Handled = true;
             // During an active task, a single Esc must NOT kill the run — only Escx2 or the Stop button stops it.
@@ -929,6 +960,7 @@ public partial class ComputerUseHud : Window
         ResultCard.Visibility = Visibility.Collapsed;
         InputBox.ScrollToHome();
         ApplyNonActivatingStyle();
+        RestoreEphemeralFocusRequested?.Invoke();
         SubmitRequested?.Invoke(text);
     }
 

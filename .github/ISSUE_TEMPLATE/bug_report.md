@@ -14,7 +14,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Open Nothing HUD (Ctrl+D / Alt+Space)
+        1. Open Nothing HUD (Alt+Space)
         2. Run ...
         3. Observe ...
     validations:

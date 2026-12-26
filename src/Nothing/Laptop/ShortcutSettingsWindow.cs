@@ -32,8 +32,8 @@ internal sealed class ShortcutSettingsWindow : Window
         FontFamily = (FontFamily)FindResource("UiFont");
         ShowInTaskbar = true;
         Topmost = false;
-        Width = Math.Min(540, SystemParameters.WorkArea.Width - 24);
-        Height = Math.Min(610, SystemParameters.WorkArea.Height - 28);
+        Width = Math.Min(590, SystemParameters.WorkArea.Width - 24);
+        Height = Math.Min(740, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
 
         var layout = new DockPanel { LastChildFill = true };
@@ -53,7 +53,7 @@ internal sealed class ShortcutSettingsWindow : Window
         header.Children.Add(title);
         header.Children.Add(new TextBlock
         {
-            Text = "Select a binding and press the new shortcut.", Style = Style("MutedText"), Margin = new Thickness(0, 5, 0, 0),
+            Text = "Click to record. Right-click to reset one shortcut.", Style = Style("MutedText"), Margin = new Thickness(0, 5, 0, 0),
         });
         DockPanel.SetDock(header, Dock.Top);
         layout.Children.Add(header);
@@ -105,6 +105,8 @@ internal sealed class ShortcutSettingsWindow : Window
             string? heading = option.Action switch
             {
                 ShortcutAction.Overlay => "System-wide", ShortcutAction.View => "Chat and composer",
+                ShortcutAction.Settings => "Tools and settings", ShortcutAction.HudMic => "Computer Use",
+                ShortcutAction.Previous => "Action replay", ShortcutAction.SaveMemory => "Settings dialogs",
                 ShortcutAction.Model0 => "Models", _ => null,
             };
             if (heading is not null)
@@ -125,6 +127,13 @@ internal sealed class ShortcutSettingsWindow : Window
             {
                 _recording = option.Action;
                 input.Focus();
+                DrawBindings();
+            };
+            input.MouseRightButtonUp += (_, args) =>
+            {
+                args.Handled = true;
+                _recording = null;
+                _draft[option.Action] = option.Default;
                 DrawBindings();
             };
             _buttons.Add(option.Action, input);

@@ -599,7 +599,11 @@ internal sealed record RoutineStep(
     string? ExpectedWindowContains = null,
     string? ExpectedElementName = null,
     ScreenRect? RelativeBounds = null,
-    string? CdpSelector = null);
+    string? CdpSelector = null,
+    string[]? Items = null,
+    int? DurationSec = null,
+    string? Anchor = null,
+    int[]? CheckIndices = null);
 
 internal sealed record RoutineDefinition(
     string Name,

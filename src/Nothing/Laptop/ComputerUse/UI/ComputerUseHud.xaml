@@ -122,7 +122,7 @@
                     <!-- Soft translucent outer state glow (zero shader blur!) -->
                     <Ellipse x:Name="OrbOuterHalo" Width="54" Height="54" Opacity="0.38">
                         <Ellipse.Fill>
-                            <SolidColorBrush Color="#1A1A1A" />
+                            <SolidColorBrush Color="#39305C" />
                         </Ellipse.Fill>
                     </Ellipse>
                     <!-- Layered dark-slate glass petal ring A -->
@@ -144,20 +144,20 @@
                     <!-- Rich obsidian core sphere with luminous rim -->
                     <Ellipse x:Name="OrbCoreSphere" Width="28" Height="28" Stroke="#D0F5F5F5" StrokeThickness="1.05">
                         <Ellipse.Fill>
-                            <SolidColorBrush Color="#1A1A1A" />
+                            <SolidColorBrush Color="#39305C" />
                         </Ellipse.Fill>
                     </Ellipse>
                     <!-- Crisp sculpted luminous monochrome cursor emblem matching AiCursorWindow -->
                     <Path x:Name="OrbCoreGlyph"
                           Data="M 1.4,0.8 C 0.8,0.4 0.1,0.9 0.2,1.6 L 2.2,11.6 C 2.4,12.4 3.4,12.6 3.9,12.0 L 6.3,9.0 C 6.6,8.7 7.0,8.5 7.5,8.5 L 11.2,8.1 C 12.0,8.0 12.3,7.0 11.6,6.5 Z"
-                          Fill="#F6F6F6" Stroke="#44000000" StrokeThickness="0.5"
+                          Fill="{StaticResource Ink}" Stroke="#44000000" StrokeThickness="0.5"
                           HorizontalAlignment="Center" VerticalAlignment="Center"
                           Margin="2,1,0,0" />
                 </Grid>
 
                 <!-- Tucked dark obsidian glass micro-pill right beneath the orb -->
                 <Border x:Name="SkydivePill" Margin="0,-7,0,0" Height="30" HorizontalAlignment="Center"
-                        CornerRadius="15" Background="#F40D0D0D" BorderBrush="#38FFFFFF" BorderThickness="1"
+                        CornerRadius="15" Background="{StaticResource Panel}" BorderBrush="#38FFFFFF" BorderThickness="1"
                         Padding="10,0,4,0" MaxWidth="370">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <StackPanel x:Name="WaveformPanel" Orientation="Horizontal" VerticalAlignment="Center"
@@ -170,15 +170,15 @@
                         </StackPanel>
 
                         <TextBlock x:Name="StatusLabel" Text="Listening" FontWeight="SemiBold" FontSize="11.5"
-                                   Foreground="#F6F6F6" VerticalAlignment="Center" MaxWidth="205"
+                                   Foreground="{StaticResource Ink}" VerticalAlignment="Center" MaxWidth="205"
                                    TextTrimming="CharacterEllipsis" />
 
                         <StackPanel x:Name="LiveCenter" Orientation="Horizontal" VerticalAlignment="Center">
                             <Border x:Name="GroundingPill" Visibility="Collapsed" Margin="6,0,0,0">
-                                <TextBlock x:Name="GroundingText" FontSize="10" Foreground="#D8D8D8" />
+                                <TextBlock x:Name="GroundingText" FontSize="10" Foreground="{StaticResource Muted}" />
                             </Border>
                             <Border x:Name="LatencyPill" Visibility="Collapsed" Margin="5,0,0,0">
-                                <TextBlock x:Name="LatencyText" FontSize="10" Foreground="#BBBBBB" />
+                                <TextBlock x:Name="LatencyText" FontSize="10" Foreground="{StaticResource Muted}" />
                             </Border>
                         </StackPanel>
                         <Button x:Name="PauseResumeButton" Style="{StaticResource OrbIconButton}" Visibility="Collapsed"
@@ -210,7 +210,7 @@
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="EndDisc" Width="22" Height="22" CornerRadius="11"
                                             Background="#24FFFFFF" BorderBrush="#34FFFFFF" BorderThickness="1">
-                                        <Rectangle Width="7" Height="7" RadiusX="1.5" RadiusY="1.5" Fill="#F6F6F6" />
+                                        <Rectangle Width="7" Height="7" RadiusX="1.5" RadiusY="1.5" Fill="{StaticResource Ink}" />
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
@@ -229,7 +229,7 @@
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="StopDisc" Width="22" Height="22" CornerRadius="11"
                                             Background="#24FFFFFF" BorderBrush="#34FFFFFF" BorderThickness="1">
-                                        <Rectangle Width="7" Height="7" RadiusX="1.5" RadiusY="1.5" Fill="#F6F6F6" />
+                                        <Rectangle Width="7" Height="7" RadiusX="1.5" RadiusY="1.5" Fill="{StaticResource Ink}" />
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
@@ -245,10 +245,10 @@
             </StackPanel>
 
             <!-- MODE B: Sleek monochrome command capsule (when idle / typing / finished) -->
-            <Border x:Name="CapsuleBorder" Height="46" HorizontalAlignment="Center" Width="488"
-                    CornerRadius="23" Background="#F50B0B0B" BorderThickness="1"
-                    BorderBrush="#404040" MouseLeftButtonDown="DragCapsule">
-                <Grid Margin="8,0,8,0">
+            <Border x:Name="CapsuleBorder" Height="60" HorizontalAlignment="Center" Width="524"
+                    CornerRadius="19" Background="{StaticResource Panel}" BorderThickness="1"
+                    BorderBrush="{StaticResource Line}" MouseLeftButtonDown="DragCapsule">
+                <Grid Margin="13,0,13,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -256,11 +256,13 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Left: Nothing Signature Monochrome Aperture Indicator -->
-                    <Border x:Name="OrbBorder" Width="28" Height="28" CornerRadius="14" Margin="1,0,9,0"
-                            Background="#161616" BorderBrush="#2EFFFFFF" BorderThickness="1"
+                    <Border x:Name="OrbBorder" Width="32" Height="32" CornerRadius="16" Margin="1,0,9,0"
+                            Background="{StaticResource Panel}" BorderBrush="#2EFFFFFF" BorderThickness="1"
                             Cursor="SizeAll" ToolTip="Drag capsule · Double-click to toggle view">
                         <Grid>
-                            <Ellipse x:Name="OrbDot" Width="8" Height="8" Fill="#F6F6F6" />
+                            <Path Data="{StaticResource Aperture}" Stroke="{StaticResource Accent}" StrokeThickness="1.6"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" Width="24" Height="24" />
+                            <Ellipse x:Name="OrbDot" Width="5" Height="5" Fill="{StaticResource Accent}" />
                         </Grid>
                     </Border>
 
@@ -271,14 +273,14 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="InputBox" Grid.Column="0" Background="Transparent" BorderThickness="0"
-                                 Foreground="#FFFFFF" CaretBrush="#FFFFFF" SelectionBrush="#70E5E5E5" SelectionOpacity="0.6"
+                                 Foreground="{StaticResource Ink}" CaretBrush="{StaticResource Ink}" SelectionBrush="#70E5E5E5" SelectionOpacity="0.6"
                                  IsInactiveSelectionHighlightEnabled="True"
                                  FontFamily="{StaticResource UiFont}" FontSize="13" VerticalContentAlignment="Center"
                                  Padding="4,0,4,0" AcceptsReturn="False"
                                  PreviewMouseLeftButtonDown="InputMouseDown" TextChanged="InputTextChanged"
                                  AutomationProperties.Name="Computer Use command" />
-                        <TextBlock x:Name="InputPlaceholder" Grid.Column="0" Text="Ask, guide, or do anything on screen…" FontSize="13"
-                                   Foreground="#838383" VerticalAlignment="Center" Margin="6,0,0,0"
+                        <TextBlock x:Name="InputPlaceholder" Grid.Column="0" Text="What should I do on screen?" FontSize="13"
+                                   Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="6,0,0,0"
                                    IsHitTestVisible="False" />
                         <Button x:Name="ClearInputButton" Grid.Column="1" Style="{StaticResource OrbIconButton}"
                                 Width="22" Height="22" Content="&#xE711;" FontSize="10" Visibility="Collapsed"
@@ -302,9 +304,9 @@
                         <Button x:Name="RunButton" Width="28" Height="28" Cursor="Hand" ToolTip="Run (Enter)" Click="RunClick">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border x:Name="Disc" Width="28" Height="28" CornerRadius="14" Background="#FFFFFF">
+                                    <Border x:Name="Disc" Width="28" Height="28" CornerRadius="14" Background="{StaticResource Accent}">
                                         <TextBlock Text="&#xE74A;" FontFamily="{StaticResource IconFont}" FontSize="11.5"
-                                                   Foreground="#0C0C0C" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                   Foreground="{StaticResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
@@ -323,14 +325,14 @@
 
             <!-- Live Mid-Task Steering Strip -->
             <Border x:Name="SteerStrip" Visibility="Collapsed" HorizontalAlignment="Center" Width="370"
-                    Margin="0,5,0,0" Padding="9,3" Background="#F00D0D0D" BorderBrush="#313131"
+                    Margin="0,5,0,0" Padding="9,3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
                     BorderThickness="1" CornerRadius="12">
                 <DockPanel LastChildFill="True">
                     <Button DockPanel.Dock="Right" Content="Steer" Style="{StaticResource CapsulePillBtn}"
                             Height="22" Padding="8,0" FontSize="10.5" Margin="6,0,0,0" Click="SteerClick" />
                     <Grid VerticalAlignment="Center">
                         <TextBox x:Name="SteerBox" Background="Transparent" BorderThickness="0"
-                                 Foreground="#F6F6F6" CaretBrush="#FFFFFF" SelectionBrush="#70E5E5E5" SelectionOpacity="0.6"
+                                 Foreground="{StaticResource Ink}" CaretBrush="{StaticResource Ink}" SelectionBrush="#70E5E5E5" SelectionOpacity="0.6"
                                  IsInactiveSelectionHighlightEnabled="True" FontSize="11.5"
                                  VerticalContentAlignment="Center" AcceptsReturn="False"
                                  PreviewMouseLeftButtonDown="SteerMouseDown" TextChanged="SteerTextChanged"
@@ -344,28 +346,28 @@
 
             <!-- Slim Live Caption / Early Step Pill (Hex-style Live Text) -->
             <Border x:Name="SubtleHintPill" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,5,0,0"
-                    Background="#E80D0D0D" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="11" Padding="11,4">
+                    Background="#FB191926" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="11" Padding="11,4">
                 <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto">
-                    <TextBlock x:Name="DetailLine" Text="" Foreground="#F1F1F1" FontSize="11.2" LineHeight="15"
+                    <TextBlock x:Name="DetailLine" Text="" Foreground="{StaticResource Ink}" FontSize="11.2" LineHeight="15"
                                TextWrapping="Wrap" MaxWidth="460" />
                 </ScrollViewer>
             </Border>
 
             <!-- Tier-1 / Tier-2 Safety Approval Card -->
             <Border x:Name="ApprovalCard" Visibility="Collapsed" HorizontalAlignment="Center" Width="440"
-                    Margin="0,6,0,0" Padding="14,11" Background="#F6131313" BorderBrush="#B8CCCCCC"
+                    Margin="0,6,0,0" Padding="14,11" Background="{StaticResource Panel}" BorderBrush="#B8CCCCCC"
                     BorderThickness="1" CornerRadius="16">
                 <StackPanel>
                     <TextBlock x:Name="ApprovalTitle" Text="Approval required" FontWeight="SemiBold"
-                               Foreground="#BDBDBD" FontSize="12.5" Margin="0,0,0,4" />
-                    <TextBlock x:Name="ApprovalReason" Text="" Foreground="#F1F1F1" FontSize="11.5"
+                               Foreground="{StaticResource Muted}" FontSize="12.5" Margin="0,0,0,4" />
+                    <TextBlock x:Name="ApprovalReason" Text="" Foreground="{StaticResource Ink}" FontSize="11.5"
                                TextWrapping="Wrap" Margin="0,0,0,6" />
-                    <Border Background="#0D0D0D" BorderBrush="#33CCCCCC" BorderThickness="1" CornerRadius="8"
+                    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8"
                             Padding="9,6" Margin="0,0,0,7">
                         <TextBlock x:Name="ApprovalPreview" Text="" FontFamily="{StaticResource MonoFont}"
-                                   FontSize="10.5" Foreground="#D6D6D6" TextWrapping="Wrap" />
+                                   FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
                     </Border>
-                    <TextBlock x:Name="Tier2Text" Text="" FontSize="10.5" Foreground="#BEBEBE"
+                    <TextBlock x:Name="Tier2Text" Text="" FontSize="10.5" Foreground="{StaticResource Muted}"
                                TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="DenyBtn" Content="Deny" Style="{StaticResource CapsulePillBtn}"
@@ -373,18 +375,18 @@
                         <Button x:Name="AllowAppBtn" Content="Allow for this app" Style="{StaticResource CapsulePillBtn}"
                                 Margin="0,0,6,0" Click="AllowAppClick" />
                         <Button x:Name="AllowBtn" Content="Allow Once" Style="{StaticResource CapsulePillBtn}"
-                                Background="#B5B5B5" BorderBrush="#B5B5B5" Foreground="#111111" Click="AllowClick" />
+                                Background="{StaticResource Accent}" BorderBrush="{StaticResource Accent}" Foreground="{StaticResource AccentInk}" Click="AllowClick" />
                     </StackPanel>
                 </StackPanel>
             </Border>
 
             <!-- Detached Result / Answer Card -->
             <Border x:Name="ResultCard" Visibility="Collapsed" HorizontalAlignment="Center" Width="500"
-                    Margin="0,6,0,0" Padding="14,11" Background="#F60F0F0F" BorderBrush="#3B3B3B"
+                    Margin="0,6,0,0" Padding="14,11" Background="#F60F0F0F" BorderBrush="{StaticResource Line}"
                     BorderThickness="1" CornerRadius="16">
                 <StackPanel>
                     <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
-                        <TextBlock x:Name="ResultText" Text="" Foreground="#F1F1F1" FontSize="12.2"
+                        <TextBlock x:Name="ResultText" Text="" Foreground="{StaticResource Ink}" FontSize="12.2"
                                    LineHeight="18" TextWrapping="Wrap" />
                     </ScrollViewer>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,9,0,0">
@@ -392,7 +394,7 @@
                                 Margin="0,0,6,0" Visibility="Collapsed" Click="UndoClick" />
                         <Button x:Name="SaveRoutineBtn" Content="Save as Routine" Style="{StaticResource CapsulePillBtn}"
                                 Margin="0,0,6,0" Visibility="Collapsed" Click="SaveRoutineClick" />
-                        <Button Content="Copy" Style="{StaticResource CapsulePillBtn}" Margin="0,0,6,0" Click="CopyResultClick" />
+                        <Button x:Name="CopyResultButton" Content="Copy" Style="{StaticResource CapsulePillBtn}" Margin="0,0,6,0" Click="CopyResultClick" />
                         <Button Content="Dismiss" Style="{StaticResource CapsulePillBtn}" Click="DismissResultClick" />
                     </StackPanel>
                 </StackPanel>

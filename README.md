@@ -40,23 +40,31 @@ See the **[v2.3.0 changelog](CHANGELOG.md#230)** for Local Smart/Fast profiles, 
 
 ---
 
-## Watch Nothing in Action (Autoplaying Preview · Instant HD Play)
-
-The animated preview below plays directly inside GitHub with zero clicks. **Click it to open the instant-play 1080p HD theater** on the product website (note: the v2.3.0 master film is silent by design).
+## Watch the film
 
 <p align="center">
-  <a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos">
-    <img src="docs/assets/nothing-launch-preview.gif" alt="Nothing v2.3.0 autoplaying launch film preview — click to open instant-play 1080p theater" width="840" />
-  </a>
+  <a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><img src="site/media/studio.jpg" alt="Watch the Nothing launch film: open-source desktop AI for Windows" width="840" /></a>
 </p>
 
-<p align="center">
-  <a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><strong>▶ Open Instant-Play 1080p Theater</strong></a> •
-  <a href="docs/assets/nothing-v2.3-launch.mp4">Download v2.3.0 MP4 (4.5 MiB)</a> •
-  <a href="docs/assets/nothing-v2.0.0-launch.mp4">Legacy v2.0.0 MP4</a>
-</p>
+<p align="center"><a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><strong>Watch in 1080p with sound (1:00)</strong></a></p>
 
-### Live 1× Unedited Local Fast Mode Demos (4 GB VRAM Laptop)
+The interface in the film is redrawn for close-ups. The Computer Use form scene is a real recording at 1×. The film and the screenshots below show the current development build, so the latest release may look different.
+
+## Unedited demos at 1× speed
+
+### Saved routines on a Windows VM
+
+These replay saved routines locally. They do not measure how fast a model plans a new task.
+
+| Create a guest pass | Update a task board |
+| --- | --- |
+| [<img src="site/media/live-form.jpg" alt="Computer Use fills a six-field guest pass form" width="420" />](https://navdeesh-official.github.io/Nothing/?play=form#demos) | [<img src="site/media/live-tasks.jpg" alt="Computer Use adds and completes tasks, then exports them" width="420" />](https://navdeesh-official.github.io/Nothing/?play=tasks#demos) |
+| **Write in Notepad** | **Start a rehearsal timer** |
+| [<img src="site/media/live-note.jpg" alt="Computer Use writes a checklist in Windows Notepad" width="420" />](https://navdeesh-official.github.io/Nothing/?play=note#demos) | [<img src="site/media/live-focus.jpg" alt="A five-minute timer and floating checklist" width="420" />](https://navdeesh-official.github.io/Nothing/?play=focus#demos) |
+
+**Recorded on:** Windows Server 2022 VM, Intel Xeon Platinum 8559C (8 logical processors), 32 GB RAM, no dedicated GPU, 1600 × 1200 virtual display.
+
+### Local model runs on a 4 GB VRAM laptop
 
 All four recordings below ran **100% locally at unedited 1× real-time speed** on the entry-level laptop listed under the previews — no speed-up, no cloud API, no edits between steps. Click any GIF to play the crisp 1080p MP4 immediately in the theater.
 
@@ -104,6 +112,14 @@ Nothing is not just a Computer Use loop. Every build ships the complete Windows 
 ---
 
 ## Screenshots
+
+| Full chat | Overlay |
+| --- | --- |
+| ![Local chat with an exhibition schedule](site/media/conversation.png) | ![Compact overlay with a prompt](site/media/overlay.png) |
+| **Settings, dark with the white accent** | **Settings, light mode** |
+| ![Dark settings](site/media/settings.png) | ![Light settings](site/media/light.png) |
+
+Choose dark or light mode and one of six accents: White (default), Iris, Ocean, Mint, Amber or Rose.
 
 ### Skydive Overlays, Permanent Widgets & Live RPS Scoreboard
 Centered floating labels by default, pinned notes, dual-player **Rock-Paper-Scissors** live scoreboard (`−` / `+`, round badge, reset, pause, next round, `×` close), focus timer, and interactive checklists.
@@ -215,7 +231,12 @@ See **[docs/MCP_AND_LOCAL_API.md](docs/MCP_AND_LOCAL_API.md)** for Claude Code, 
 | `Ctrl+I` | Switch between compact overlay and full chat |
 | `Ctrl+T` | Focus tool switches (PowerShell, Web search, Create files) |
 | `Ctrl+Shift+S` | Capture desktop screenshot and attach |
-| `Ctrl+D` | Toggle Computer Use HUD / voice |
+| `Alt+Space` | Show / hide the Computer Use HUD (`Ctrl+Shift+Space` is the fallback) |
+| `Ctrl+Alt+V` | Start / end Live Call |
+| `Ctrl+D` | Voice input inside the Computer Use HUD |
+| `Ctrl+B` | Show / hide the chat sidebar |
+| `Ctrl+,` | Open settings |
+| `Ctrl+Shift+K` | Edit shortcuts |
 | `Ctrl+0` – `Ctrl+9` | Switch local model slot |
 | `Ctrl+N` | New chat |
 | `Ctrl+Shift+Delete` | Delete active chat |
@@ -223,7 +244,7 @@ See **[docs/MCP_AND_LOCAL_API.md](docs/MCP_AND_LOCAL_API.md)** for Claude Code, 
 | `Ctrl+Q` | Quit Nothing |
 | `Esc` | Dismiss / cancel (double-tap `Esc` interrupts Computer Use) |
 
-All global shortcuts can be customized in **Settings → Keyboard shortcuts**.
+Change these in **Settings → Keyboard shortcuts**. Click a shortcut to record a new one, or right-click it to reset it. More actions are listed there without a default key.
 
 ---
 

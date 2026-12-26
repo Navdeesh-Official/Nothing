@@ -25,6 +25,8 @@ internal sealed record WorkspaceState(int? PreferredSlot, Guid? ActiveChat, bool
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ComputerUseSettings? ComputerUse { get; init; }
 
+    public Appearance? Appearance { get; init; }
+
     public bool AutoCheckUpdates { get; init; } = true;
 
     public IEnumerable<Photo> StoredPhotos()

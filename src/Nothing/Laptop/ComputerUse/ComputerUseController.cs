@@ -61,6 +61,8 @@ internal sealed class ComputerUseController : IDisposable
     private bool _disposed;
 
     public LocalVoiceEngine SharedVoice => _voice;
+    public void RefreshShortcutHints() => _hud.RefreshShortcutHints();
+
     public RoutineStore Routines => _routines;
     public FormProfileStore ProfileStore => _profileStore;
     public AppMemoryStore? AppMemory => _appMemory;

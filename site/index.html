@@ -2,22 +2,63 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nothing — Desktop AI for Windows</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>
+      Nothing — Open-source desktop AI for Windows | Local chat &amp; Computer
+      Use
+    </title>
     <meta
       name="description"
-      content="Open-source desktop AI for Windows 10 and 11. Chat with documents, create Office files and images, talk live and automate apps. Run locally or connect ChatGPT."
+      content="Run local GGUF models on Windows 10 and 11, talk to documents, create editable Office files and automate desktop apps. See real-time Computer Use demos."
     />
     <link rel="canonical" href="https://navdeesh-official.github.io/Nothing/" />
     <meta property="og:title" content="Nothing — Desktop AI for Windows" />
     <meta
+      property="og:description"
+      content="From a quick question to a finished deck. Chat locally, talk live and automate Windows apps."
+    />
+    <meta
       property="og:image"
       content="https://navdeesh-official.github.io/Nothing/media/og-card.png"
     />
+    <meta
+      property="og:url"
+      content="https://navdeesh-official.github.io/Nothing/"
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#050508" />
     <link rel="icon" href="favicon.svg" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="font.css" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="preload" as="image" href="media/current.webp" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Nothing",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Windows 10, Windows 11",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "license": "https://opensource.org/license/mit",
+        "downloadUrl": "https://github.com/Navdeesh-Official/Nothing/releases/latest/download/NothingSetup.exe",
+        "screenshot": "https://navdeesh-official.github.io/Nothing/media/chat.png",
+        "url": "https://navdeesh-official.github.io/Nothing/"
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoObject",
+        "name": "Nothing: open-source desktop AI for Windows",
+        "description": "A one-minute film of local chat, documents, Computer Use, Live Call, themes and custom shortcuts in Nothing.",
+        "thumbnailUrl": "https://navdeesh-official.github.io/Nothing/media/studio.jpg",
+        "contentUrl": "https://navdeesh-official.github.io/Nothing/media/studio.mp4",
+        "uploadDate": "2026-12-26",
+        "duration": "PT1M"
+      }
+    </script>
     <script defer src="vendor/gsap.min.js"></script>
     <script defer src="vendor/ScrollTrigger.min.js"></script>
     <script defer src="demos-config.js"></script>
@@ -26,328 +67,211 @@
   <body>
     <header>
       <a class="brand" href="#overview"
-        ><img src="favicon.svg" alt="" width="34" height="34" />Nothing</a
+        ><img src="favicon.svg" width="34" height="34" alt="" />Nothing</a
       >
-      <nav id="links">
-        <a href="#overview">Overview</a>
-        <a href="#features">Features</a>
-        <a href="#demos">Demos</a>
-        <a href="https://github.com/Navdeesh-Official/Nothing">GitHub ↗</a>
+      <nav>
+        <a href="#tour">Tour</a><a href="#features">Features</a
+        ><a href="#demos">Demos</a
+        ><a href="https://github.com/Navdeesh-Official/Nothing">GitHub ↗</a>
       </nav>
       <a
-        class="pill small"
+        class="get"
         href="https://github.com/Navdeesh-Official/Nothing/releases/latest/download/NothingSetup.exe"
-        >Download
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3v13m-6-6 6 6 6-6M4 17v4h16v-4" />
-        </svg>
-      </a>
-      <button
-        id="menu"
-        aria-controls="links"
-        aria-expanded="false"
-        aria-label="Menu"
+        >Download ↓</a
       >
-        <span></span>
-      </button>
     </header>
     <main>
-      <section id="overview" aria-label="Nothing product tour">
+      <section id="overview">
+        <div class="silk"></div>
+        <div class="intro">
+          <h1>Nothing</h1>
+          <p>Open-source desktop AI for Windows.</p>
+          <div class="actions">
+            <a
+              class="primary"
+              href="https://github.com/Navdeesh-Official/Nothing/releases/latest/download/NothingSetup.exe"
+              ><span class="windows"></span>Download for Windows</a
+            >
+            <button data-play="launch">
+              <span class="play"></span>Watch film
+            </button>
+          </div>
+        </div>
+        <a class="float" href="#tour"
+          ><img src="media/overlay.png" alt="Tour the Nothing desktop overlay"
+        /></a>
+        <a class="scroll" href="#tour">Explore ↓</a>
+      </section>
+      <section id="tour" aria-label="Desktop tour">
         <div class="stage">
-          <div class="land"></div>
-          <div class="intro">
-            <div class="version">Open source <span>/</span> v2.3.0</div>
-            <h1>Nothing</h1>
-            <p>Your desktop AI for Windows.</p>
-            <div class="actions">
-              <a
-                class="pill"
-                href="https://github.com/Navdeesh-Official/Nothing/releases/latest/download/NothingSetup.exe"
-              >
-                <svg viewBox="0 0 20 20" aria-hidden="true" class="solid">
-                  <path
-                    d="M1 1h8.4v8.4H1zM10.6 1H19v8.4h-8.4zM1 10.6h8.4V19H1zm9.6 0H19V19h-8.4z"
-                  />
-                </svg>
-                Download for Windows
-              </a>
-              <button class="film">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10.8" />
-                  <path class="solid" d="M9.5 7.5v9l7-4.5z" /></svg
-                >Watch film
-              </button>
-            </div>
+          <div class="depth">
+            <img src="media/chat.png" alt="Full chat with the tool composer" />
+            <img
+              src="media/conversation.png"
+              alt="Local Qwen response with an exhibition schedule"
+            />
+            <img
+              src="media/live-form.jpg"
+              alt="A guest pass created through Computer Use"
+            />
+            <img
+              src="media/settings.png"
+              alt="Appearance and workspace settings"
+            />
           </div>
-          <div class="visual">
-            <div class="tile">
-              <img src="media/glass.webp" alt="" fetchpriority="high" />
-            </div>
-          </div>
-          <div class="tour">
+          <div class="captions">
             <article>
-              <div>
-                <h2>One shortcut away.</h2>
-                <p>
-                  Press Ctrl + Space to bring Nothing over any window. Ask a
-                  quick question, then press Ctrl + I to expand into a full
-                  conversation.
-                </p>
-              </div>
-              <button
-                class="plane"
-                data-originals="media/hud-capsule-and-orb.png"
-              >
-                <img
-                  src="media/scene-0.webp"
-                  alt="View original screenshot of the compact overlay and idle orb"
-                />
-              </button>
+              <small>Desktop chat</small>
+              <h2>Room to think.</h2>
+              <p>
+                Ask a quick question over any app. Press <kbd>Ctrl + I</kbd> to
+                open the full workspace with chat history, files and tools.
+              </p>
             </article>
             <article>
-              <div>
-                <h2>Pick your model.</h2>
-                <p>
-                  Run GGUF models offline on your CPU or a GPU with as little as
-                  4 GB of VRAM. Switch to your ChatGPT subscription or connect
-                  another provider.
-                </p>
-              </div>
-              <button
-                class="plane"
-                data-originals="media/settings-hub-and-providers.png"
-              >
-                <img
-                  src="media/scene-1.webp"
-                  alt="View original screenshot of the Settings and AI Models windows"
-                />
-              </button>
+              <small>Local inference</small>
+              <h2>On your PC.</h2>
+              <p>
+                Run GGUF models with llama.cpp on CPU or Vulkan. This exhibition
+                schedule came from Qwen 2.5 1.5B on CPU.
+              </p>
             </article>
             <article>
-              <div>
-                <h2>Talk while you work.</h2>
-                <p>
-                  Ask about the screen in a live voice call. Interrupt
-                  mid-answer, pin a checklist or start a timer. Nothing
-                  remembers where you clicked until the call ends.
-                </p>
-              </div>
-              <button
-                class="plane"
-                data-originals="media/floating-labels-and-scoreboard.png"
-              >
-                <img
-                  src="media/scene-2.webp"
-                  alt="View original screenshot of the floating labels, scoreboard, timer and checklist"
-                />
-              </button>
+              <small>Computer Use</small>
+              <h2>From words to actions.</h2>
+              <p>
+                Press <kbd>Alt + Space</kbd> to open Computer Use. Ask for
+                guidance or let Nothing fill fields and click through apps.
+              </p>
+              <button data-play="form">Play guest pass routine ↗</button>
             </article>
             <article>
-              <div>
-                <h2>Hand off a task.</h2>
-                <p>
-                  Ask Computer Use to fill a form or update a task board. Follow
-                  along in Tutor mode, preview a dry run or let it drive.
-                  Double-tap Esc to take over.
-                </p>
-              </div>
-              <button
-                class="plane"
-                data-originals="media/computer-use-settings-cloud.png media/computer-use-settings-local.png"
-              >
-                <img
-                  src="media/scene-3.webp"
-                  alt="View original screenshot of the cloud and local Computer Use settings"
-                />
-              </button>
+              <small>Personalization</small>
+              <h2>Make it yours.</h2>
+              <p>
+                Start with white on dark. Choose light mode or one of five more
+                accent colors. Assign shortcuts for your everyday tools.
+              </p>
+              <button data-still="keys">View shortcut settings ↗</button>
             </article>
           </div>
-          <div class="controls">
-            <button id="next">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 2v19M4 13l8 8 8-8" /></svg
-              ><span>Scroll to explore</span>
-            </button>
-            <div id="steps" aria-label="Tour chapters"></div>
-            <button id="motion" aria-label="Pause motion">
-              <svg viewBox="0 0 24 24" aria-hidden="true" class="solid">
-                <path d="M6 4h4v16H6zm8 0h4v16h-4z" />
-              </svg>
-            </button>
-          </div>
+          <div class="steps" aria-label="Tour controls"></div>
         </div>
       </section>
-      <section id="features" class="block">
-        <h2 class="reveal">From a question<br />to a finished file.</h2>
-        <div class="feature-grid reveal">
-          <div class="choices">
-            <details name="tools" open>
-              <summary>Chat with documents</summary>
+      <section class="section" id="features">
+        <small>Inside Nothing</small>
+        <h2>What are we working on?</h2>
+        <div class="library">
+          <div>
+            <details open data-image="conversation">
+              <summary>Documents &amp; Office</summary>
               <p>
-                Drop in a PDF, slide deck or report of up to 250 pages. Ask
-                about a figure buried in the appendix. Explore the answer in a
-                sortable table or an interactive chart.
+                Attach a PDF, ask about a passage and turn your notes into an
+                editable PowerPoint deck, Word document or Excel workbook.
               </p>
             </details>
-            <details name="tools">
-              <summary>Create editable files</summary>
+            <details data-image="overlay">
+              <summary>Voice &amp; memory</summary>
               <p>
-                Turn your findings into a PowerPoint deck, Word report or
-                standalone HTML page. Charts come with embedded Excel data, so
-                you can revise the numbers in Office.
+                Dictate a prompt or start a Live Call with Ctrl + Alt + V. Use
+                screen context as you work and review saved memories in
+                Settings.
               </p>
             </details>
-            <details name="tools">
-              <summary>Generate images locally</summary>
+            <details data-image="chat">
+              <summary>Images &amp; research</summary>
               <p>
-                Make an illustration from a prompt, restyle a photo or mask just
-                the area you want to change. Stable Diffusion runs on your PC
-                with support for custom checkpoints and LoRA styles.
+                Search the web from chat or use local Stable Diffusion with
+                downloaded weights. Choose which tools are available for a
+                conversation.
               </p>
             </details>
-            <details name="tools">
-              <summary>Connect your tools</summary>
+            <details data-image="cloud">
+              <summary>Models &amp; providers</summary>
               <p>
-                Use Nothing’s local models from an OpenAI-compatible client.
-                Connect an MCP client to generate images, or enable Computer Use
-                and approve each request yourself.
+                Connect a ChatGPT subscription for Computer Use. In chat, choose
+                a local model, Ollama, LM Studio or an API provider such as
+                OpenAI or Anthropic.
+              </p>
+            </details>
+            <details data-image="computer">
+              <summary>Automation &amp; MCP</summary>
+              <p>
+                Save a workflow as a routine, review its steps and replay it.
+                Connect compatible clients through the loopback MCP server or
+                local API.
+              </p>
+            </details>
+            <details data-image="light">
+              <summary>Light mode &amp; shortcuts</summary>
+              <p>
+                Open Settings with Ctrl + comma. Pair light or dark surfaces
+                with White, Iris, Ocean, Mint, Amber or Rose. Ctrl + Shift + K
+                opens the shortcut editor.
               </p>
             </details>
           </div>
-          <div class="examples">
-            <figure>
-              <figcaption>“How did ridership change this winter?”</figcaption>
-              <div class="paper">
-                <small>Mountain railway · Monthly passengers</small>
-                <strong>Up 42% since December</strong>
-                <div class="chart">
-                  <span>10,000</span><span>12,300</span><span>14,200</span>
-                </div>
-                <div class="months">
-                  <span>Dec</span><span>Jan</span><span>Feb</span>
-                </div>
-              </div>
-            </figure>
-            <figure hidden>
-              <figcaption>“Turn this into a board presentation.”</figcaption>
-              <div class="paper deck">
-                <small>Winter report.pptx</small
-                ><strong>Mountain<br />railway</strong>
-              </div>
-            </figure>
-            <figure hidden>
-              <figcaption>“A moonlit alpine landscape in the fog.”</figcaption>
-              <img
-                src="media/summit.webp"
-                alt="Illustrative black and white mountain landscape"
-              />
-            </figure>
-            <figure hidden>
-              <figcaption>Local endpoints</figcaption>
-              <pre>
-http://127.0.0.1:17870
-
-OpenAI API    /v1
-Image MCP     /mcp
-Computer Use  /mcp/computer-use</pre
-              >
-            </figure>
-          </div>
+          <button id="preview" aria-label="Enlarge app screenshot">
+            <img
+              loading="lazy"
+              src="media/conversation.png"
+              alt="Desktop chat"
+            />
+          </button>
         </div>
       </section>
-      <section id="demos" class="block">
-        <div class="reveal">
-          <h2>Watch Nothing work.</h2>
-          <p class="bodycopy">
-            Four unedited demos, recorded locally at 1× speed in Fast mode.
-            Every step runs on the laptop below, including model loading.
-          </p>
+      <section class="section" id="demos">
+        <small>Computer Use</small>
+        <h2>Watch it work.</h2>
+        <p>Recorded locally at 1× speed. Every run plays unedited.</p>
+        <div class="switch">
+          <button aria-pressed="true">Windows VM · Saved routines</button
+          ><button aria-pressed="false">HP Victus · Local Fast</button>
         </div>
-        <div class="theater reveal">
-          <video
-            playsinline
-            muted
-            controls
-            preload="none"
-            poster="media/cu-onboarding-poster.jpg"
-            aria-label="Local demo"
-          ></video>
+        <div class="screen">
+          <button id="poster" aria-label="Play selected demo">
+            <img loading="lazy" src="media/live-form.jpg" alt="" /><span
+              class="play"
+            ></span>
+          </button>
           <div id="playlist"></div>
         </div>
-        <section class="hardware reveal">
-          <h3>Test laptop</h3>
+        <p id="machine"></p>
+        <details>
+          <summary>Full recording specifications</summary>
           <dl></dl>
-        </section>
+        </details>
       </section>
-      <section id="questions" class="block reveal">
-        <h2>Before you install.</h2>
-        <div>
-          <details>
-            <summary>What do I need to run Nothing?</summary>
-            <p>
-              A Windows 10 or 11 x64 PC. Choose Full in the installer for local
-              engines or Slim for cloud use. The app checks your hardware to
-              suggest local models. You can use the CPU if you don’t have a
-              dedicated GPU.
-            </p>
-          </details>
-          <details>
-            <summary>What stays on my PC?</summary>
-            <p>
-              Local inference runs on your machine. Live call audio buffers and
-              the call’s navigation history stay in memory. Nothing sends no
-              telemetry. When you choose a cloud model, the provider receives
-              the inputs needed for your request.
-            </p>
-          </details>
-          <details>
-            <summary>Can I control what it sees?</summary>
-            <p>
-              Nothing blacks out recognized sensitive windows, including
-              password managers and credential prompts, before screen analysis.
-              Choose Asking mode for more control over actions.
-            </p>
-          </details>
-          <details>
-            <summary>Is Nothing free?</summary>
-            <p>
-              The app is free and open source under the MIT license. You can run
-              local models offline. Cloud services may require a subscription or
-              charge for API usage.
-            </p>
-          </details>
-        </div>
-      </section>
-      <section class="end">
-        <div class="reveal">
-          <img src="media/glass.webp" alt="" />
-          <h2>Get Nothing.</h2>
-          <a
-            class="pill"
-            href="https://github.com/Navdeesh-Official/Nothing/releases/latest/download/NothingSetup.exe"
-            >Download for Windows ↓</a
+      <section class="section" id="install">
+        <h2>Bring Nothing to Windows.</h2>
+        <p>Free and open source for Windows 10 and 11.</p>
+        <a
+          class="primary"
+          href="https://github.com/Navdeesh-Official/Nothing/releases/latest/download/NothingSetup.exe"
+          >Download latest release ↓</a
+        >
+        <p>
+          Tour and film show the development build.
+          <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"
+            >Release notes ↗</a
           >
-          <p>Windows 10 &amp; 11 · x64</p>
-        </div>
+        </p>
       </section>
     </main>
     <footer>
-      <a class="brand" href="#overview"
-        ><img src="favicon.svg" alt="" width="34" height="34" />Nothing</a
-      >
-      <a href="media/launch-original.mp4">Original film</a>
-      <a href="https://github.com/Navdeesh-Official/Nothing#quick-start"
-        >Quick start ↗</a
-      >
-      <a href="https://github.com/Navdeesh-Official/Nothing/releases"
-        >Releases ↗</a
-      >
-      <a href="https://github.com/Navdeesh-Official/Nothing">GitHub ↗</a>
+      <a href="#overview">Nothing ↑</a
+      ><a href="https://github.com/Navdeesh-Official/Nothing/tree/main/docs"
+        >Documentation ↗</a
+      ><a href="https://github.com/Navdeesh-Official/Nothing">GitHub ↗</a
+      ><button data-play="archive">Original film</button>
     </footer>
-    <dialog aria-label="Media viewer">
-      <button id="close" aria-label="Close">×</button>
-      <video playsinline muted controls aria-label="Launch film"></video>
-      <div id="still"></div>
+    <dialog aria-labelledby="caption">
+      <div>
+        <span id="caption"></span
+        ><button aria-label="Close" id="close">×</button>
+      </div>
+      <video controls playsinline></video>
+      <img alt="" />
     </dialog>
   </body>
 </html>

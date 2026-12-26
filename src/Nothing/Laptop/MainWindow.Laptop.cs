@@ -86,6 +86,34 @@ public partial class MainWindow
         _computerUse = null;
     }
 
+    private readonly Dictionary<ToolAccess, ToggleButton> _tools = [];
+
+    private static void ToggleTool(ToggleButton button)
+    {
+        if (button.IsEnabled && button.IsVisible) button.IsChecked = button.IsChecked != true;
+    }
+
+    private async Task DictateAsync()
+    {
+        if (_computerUse is null) return;
+        var voice = _computerUse.SharedVoice;
+        if (voice.IsRecording) { voice.StopRecording(); return; }
+        string model = (_state.ComputerUse ?? Nothing.ComputerUse.ComputerUseSettings.Default).WhisperModel;
+        SetNotice("Listening…");
+        try
+        {
+            string spoken = await Task.Run(() => voice.RecordAndTranscribeAsync(model, true, msg => Dispatcher.BeginInvoke(() => SetNotice(msg)), CancellationToken.None));
+            if (!string.IsNullOrWhiteSpace(spoken))
+            {
+                _composer.InputText = string.IsNullOrWhiteSpace(_composer.InputText)
+                    ? spoken : _composer.InputText.TrimEnd() + " " + spoken;
+                _composer.FocusInput();
+            }
+            SetNotice(null);
+        }
+        catch (Exception ex) { SetNotice($"Voice error: {ex.Message}"); }
+    }
+
     private void InitializeLaptopTools()
     {
         _workspaceTools = new();
@@ -107,26 +135,7 @@ public partial class MainWindow
         };
         AutomationProperties.SetName(micChatBtn, "Voice input for chat");
         AutomationProperties.SetAutomationId(micChatBtn, "NothingChatMic");
-        micChatBtn.Click += async (_, _) =>
-        {
-            if (_computerUse is null) return;
-            var voice = _computerUse.SharedVoice;
-            if (voice.IsRecording) { voice.StopRecording(); return; }
-            string model = (_state.ComputerUse ?? Nothing.ComputerUse.ComputerUseSettings.Default).WhisperModel;
-            SetNotice("Listening…");
-            try
-            {
-                string spoken = await Task.Run(() => voice.RecordAndTranscribeAsync(model, true, msg => Dispatcher.BeginInvoke(() => SetNotice(msg)), CancellationToken.None));
-                if (!string.IsNullOrWhiteSpace(spoken))
-                {
-                    _composer.InputText = string.IsNullOrWhiteSpace(_composer.InputText)
-                        ? spoken : _composer.InputText.TrimEnd() + " " + spoken;
-                    _composer.FocusInput();
-                }
-                SetNotice(null);
-            }
-            catch (Exception ex) { SetNotice($"Voice error: {ex.Message}"); }
-        };
+        micChatBtn.Click += async (_, _) => await DictateAsync();
         toggles.Children.Add(micChatBtn);
         _composer.ToolButtons.Content = toggles;
 
@@ -173,6 +182,7 @@ public partial class MainWindow
 
     private void RefreshLaptopShortcutHints()
     {
+        _computerUse?.RefreshShortcutHints();
         if (_cuButton is not null)
             _cuButton.ToolTip = $"Computer Use HUD ({_shortcuts[ShortcutAction.ComputerUse].Label})";
     }
@@ -186,6 +196,7 @@ public partial class MainWindow
         AutomationProperties.SetName(button, name);
         AutomationProperties.SetAutomationId(button, automationId);
         UpdateHint();
+        _tools[tool] = button;
         button.Checked += Change;
         button.Unchecked += Change;
         return button;

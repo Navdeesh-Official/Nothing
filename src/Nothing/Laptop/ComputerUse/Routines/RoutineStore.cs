@@ -64,7 +64,7 @@ internal sealed partial class RoutineStore : IWorkflowMemory
     {
         if (element is { IsPassword: true } or { IsRedacted: true }) return false;
         string?[] fields = [action.Text, action.Arg, action.Arg2, action.Url, action.Target, action.Query, action.Selector];
-        return fields.All(value => value is null ||
+        return fields.Concat(action.Items ?? []).All(value => value is null ||
             (!value.Contains(PrivacyRedactor.Mask) && PrivacyRedactor.RedactSecrets(value) == value));
     }
 
@@ -75,7 +75,7 @@ internal sealed partial class RoutineStore : IWorkflowMemory
         foreach (AgentStepRecord rec in trace.Where(r => r.Succeeded))
         {
             ComputerUseAction a = rec.Action;
-            if (a.Action is "drill_down" or "done" or "ask" or "ask_user" or "say" or "checklist" or "callout" or "clear_label" or "guide" or "annotate") continue;
+            if (a.Action is "drill_down" or "done" or "ask" or "ask_user" or "say" or "callout" or "clear_label" or "guide" or "annotate") continue;
             if (a.Action == "see" && a.Op is not ("copy_region" or "lens")) continue;
             if (a.Action == "web" && a.Op is "forms" or "extract" or "extract_text") continue;
             SemanticElement? el = !string.IsNullOrWhiteSpace(a.Ref) ? refs.Get(a.Ref) : null;
@@ -105,7 +105,8 @@ internal sealed partial class RoutineStore : IWorkflowMemory
                 Arg: a.Arg ?? a.Target,
                 Arg2: a.Arg2 ?? a.Text,
                 RelativeBounds: relBounds,
-                CdpSelector: a.Selector));
+                CdpSelector: a.Selector,
+                Items: a.Items, DurationSec: a.DurationSec, Anchor: a.Anchor, CheckIndices: a.CheckIndices));
         }
 
         return new RoutineDefinition(
@@ -164,6 +165,7 @@ internal sealed partial class RoutineStore : IWorkflowMemory
         var vars = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (RoutineStep s in routine.Steps)
         {
+            foreach (string item in s.Items ?? []) CollectVars(item, vars);
             CollectVars(s.Text, vars);
             CollectVars(s.Url, vars);
             CollectVars(s.Arg, vars);
@@ -187,6 +189,7 @@ internal sealed partial class RoutineStore : IWorkflowMemory
         }
         var updated = routine.Steps.Select(s => s with
         {
+            Items = s.Items?.Select(item => Sub(item) ?? "").ToArray(),
             Text = Sub(s.Text),
             Url = Sub(s.Url),
             Arg = Sub(s.Arg),
@@ -306,6 +309,7 @@ internal sealed partial class RoutineStore : IWorkflowMemory
 
             var action = new ComputerUseAction(
                 Action: s.Action,
+                Items: s.Items, DurationSec: s.DurationSec, Anchor: s.Anchor, CheckIndices: s.CheckIndices,
                 Ref: resolvedRef,
                 X: fallbackX,
                 Y: fallbackY,
@@ -362,6 +366,10 @@ internal sealed partial class RoutineStore : IWorkflowMemory
             if (s.TargetName is not null) sb.AppendLine($"    name: {Quote(s.TargetName)}");
             if (s.TargetAutomationId is not null) sb.AppendLine($"    automation_id: {Quote(s.TargetAutomationId)}");
             if (s.Text is not null) sb.AppendLine($"    text: {Quote(s.Text)}");
+            if (s.Items is not null) sb.AppendLine($"    items: {JsonSerializer.Serialize(s.Items)}");
+            if (s.DurationSec is not null) sb.AppendLine($"    duration_sec: {s.DurationSec}");
+            if (s.Anchor is not null) sb.AppendLine($"    anchor: {Quote(s.Anchor)}");
+            if (s.CheckIndices is not null) sb.AppendLine($"    check_indices: {JsonSerializer.Serialize(s.CheckIndices)}");
             if (s.Keys is not null) sb.AppendLine($"    keys: {Quote(s.Keys)}");
             if (s.OsTool is not null) sb.AppendLine($"    os_tool: {Quote(s.OsTool)}");
             if (s.Arg is not null) sb.AppendLine($"    arg: {Quote(s.Arg)}");
