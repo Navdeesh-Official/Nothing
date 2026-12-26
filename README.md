@@ -146,15 +146,18 @@ One monochrome hub for AI models, Computer Use, persistent memory, image generat
 
 ## Quick Start
 
-### Option A — Ready-to-Run Windows Release (Recommended)
+### Option A — Single-Click Installer &amp; Live Auto-Updates (Recommended)
 
 Download from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/releases/latest)**:
 
 | Package | Size | What's inside | Best for |
 | --- | ---: | --- | --- |
-| **`Nothing-v2.3.0-win-x64.zip`** | **144 MiB** | Self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU & CPU) + VC++ runtime + licenses + `Models/models.example.json` | Cloud ChatGPT **and** offline local GGUF models |
-| **`Nothing-v2.3.0-win-x64-slim.zip`** | **94 MiB** | Self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
-| **`SHA256SUMS.txt`** | — | SHA-256 digests for both archives | Verifying download integrity |
+| **`NothingSetup.exe`** | Single file | Monochrome per-user Windows installer (**no admin prompt**), Start Menu &amp; Desktop shortcuts, Windows Installed Apps uninstall entry, Full/Slim picker, SHA-256 verification, and offline ZIP auto-detection | First-time installs &amp; seamless upgrades |
+| **`Nothing-v2.3.0-win-x64.zip`** | **144 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
+| **`Nothing-v2.3.0-win-x64-slim.zip`** | **94 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
+| **`SHA256SUMS.txt`** | — | SHA-256 digests for release assets | Verifying download integrity |
+
+**Live in-app updates:** Open **Settings → Software updates** inside Nothing to check GitHub Releases automatically, verify `SHA256SUMS.txt`, swap binaries cleanly while keeping your **`Data/`** and **`Models/`** untouched, and restart automatically.
 
 Extract anywhere on Windows 10/11 (x64) and run **`Nothing.exe`**. No weights or personal data are bundled. Verify checksums in PowerShell:
 

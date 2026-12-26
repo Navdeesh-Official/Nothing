@@ -34,7 +34,7 @@
 
   <!-- OFL Public Sans variable font (bundled locally, zero external font requests) -->
   <link rel="stylesheet" href="font.css" />
-  <link rel="stylesheet" href="styles.css?v=2.3.1" />
+  <link rel="stylesheet" href="styles.css?v=2.4.0" />
 
   <!-- Structured Data for Search Engines -->
   <script type="application/ld+json">
@@ -142,6 +142,7 @@
 
   <nav class="chapter-rail" id="chapterRail" aria-label="Page chapters">
     <a class="ch-tick active" href="#top" data-ch="top"><span class="ch-label">Overview</span></a>
+    <a class="ch-tick" href="#spatial" data-ch="spatial"><span class="ch-label">3D Tour</span></a>
     <a class="ch-tick" href="#demos" data-ch="demos"><span class="ch-label">Demos</span></a>
     <a class="ch-tick" href="#chat" data-ch="chat"><span class="ch-label">Chat &amp; Docs</span></a>
     <a class="ch-tick" href="#tools" data-ch="tools"><span class="ch-label">Tools</span></a>
@@ -291,6 +292,74 @@
           <div class="ledger-item">
             <div class="ledger-val tabular" data-count="0" data-suffix=" bytes">0 bytes</div>
             <div class="ledger-label">Telemetry sent or live webcam frames written to disk</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1B. IMMERSIVE 3D SCROLL-DRIVEN SPATIAL SHOWCASE -->
+    <section class="spatial-section" id="spatial" aria-label="Interactive 3D software architecture tour">
+      <div class="spatial-sticky" id="spatialSticky">
+        <div class="spatial-ambient" aria-hidden="true"></div>
+        <div class="wrap spatial-grid">
+          <div class="spatial-hud">
+            <h2 class="spatial-title" id="spTitle">One unified desktop slab.</h2>
+            <p class="spatial-desc" id="spDesc">
+              Scroll to pull Nothing apart in 3D space — inspecting every real layer from the unified Settings Hub and hardware-adaptive llama.cpp engine to live 1× automation and floating overlays.
+            </p>
+            <div class="spatial-progress-row">
+              <div class="spatial-bar" aria-hidden="true"><div class="spatial-bar-fill" id="spBarFill"></div></div>
+              <span class="spatial-step-meta" id="spStepPill">Layer 1 of 5</span>
+            </div>
+            <div class="spatial-jumps" role="tablist" aria-label="3D tour chapters">
+              <button type="button" class="sp-jump active" data-sp="0" role="tab" aria-selected="true">Stack</button>
+              <button type="button" class="sp-jump" data-sp="0.28" role="tab" aria-selected="false">Explode</button>
+              <button type="button" class="sp-jump" data-sp="0.54" role="tab" aria-selected="false">Engines</button>
+              <button type="button" class="sp-jump" data-sp="0.76" role="tab" aria-selected="false">Overlays</button>
+              <button type="button" class="sp-jump" data-sp="0.96" role="tab" aria-selected="false">Blackout</button>
+            </div>
+            <p class="spatial-hint">Scroll slowly or move your cursor to tilt the 3D stack.</p>
+          </div>
+
+          <div class="spatial-viewport" id="spatialViewport">
+            <div class="spatial-rig" id="spatialRig">
+              <div class="sp-plane" data-layer="0">
+                <div class="sp-plane-bezel">
+                  <span class="sp-plane-tag">Settings Hub · API &amp; MCP · Providers</span>
+                  <img src="media/settings-hub-and-providers.png" alt="Nothing Settings Hub and Multi-Provider Manager" loading="eager" />
+                </div>
+              </div>
+              <div class="sp-plane" data-layer="1">
+                <div class="sp-plane-bezel">
+                  <span class="sp-plane-tag">Local Engine · llama.cpp Vulkan · 4 GB VRAM</span>
+                  <img src="media/computer-use-settings-local.png" alt="Nothing Local On-Device Mode" loading="eager" />
+                </div>
+              </div>
+              <div class="sp-plane" data-layer="2">
+                <div class="sp-plane-bezel">
+                  <span class="sp-plane-tag">Cloud Engine · Direct ChatGPT OAuth 2.0 PKCE</span>
+                  <img src="media/computer-use-settings-cloud.png" alt="Nothing Cloud ChatGPT Mode" loading="eager" />
+                </div>
+              </div>
+              <div class="sp-plane" data-layer="3">
+                <div class="sp-plane-bezel">
+                  <span class="sp-plane-tag">Live 1× Execution · UIA3 + Row Disambiguation</span>
+                  <img src="media/cu-tasks-poster.jpg" alt="Nothing 1x Local Fast task triage" loading="eager" />
+                </div>
+              </div>
+              <div class="sp-plane" data-layer="4">
+                <div class="sp-plane-bezel">
+                  <span class="sp-plane-tag">Floating Overlays · Timers, Checklists &amp; RPS</span>
+                  <img src="media/floating-labels-and-scoreboard.png" alt="Nothing floating labels and live RPS scoreboard" loading="eager" />
+                </div>
+              </div>
+              <div class="sp-shutter" id="spShutter" aria-hidden="true">
+                <div class="sp-shutter-core">
+                  <span class="sp-shutter-code">Masked to pure black (BGRA 0,0,0,255)</span>
+                  <span class="sp-shutter-sub">Sensitive windows disappear before OCR, vision, cloud &amp; MCP ever see the frame.</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -826,31 +895,44 @@
       <div class="wrap">
         <div class="section-head">
           <h2 class="ts-title">Download Nothing v2.3.0.</h2>
-          <p>Extract anywhere on Windows 10 or 11 (x64) and run <span class="mono">Nothing.exe</span>. No weights or personal data are bundled.</p>
+          <p>Install in one click with built-in SHA-256 verification and live in-app updates via <span class="mono">Settings → Software updates</span> — or grab a portable ZIP for Windows 10/11 (x64).</p>
         </div>
 
-        <div class="dl-grid">
-          <div class="dl-card featured">
+        <div class="dl-hero-card featured spotlight-card">
+          <div class="dl-hero-copy">
+            <h3>NothingSetup.exe — Single-Click Windows Installer</h3>
+            <p class="muted" style="margin:6px 0 0; font-size:0.95rem;">
+              Installs per-user with no admin prompt, creates Start Menu &amp; Desktop shortcuts, registers in Windows Installed Apps, lets you pick Full or Slim, verifies <span class="mono">SHA256SUMS.txt</span>, preserves <span class="mono">Data/</span> &amp; <span class="mono">Models/</span> on upgrades, and pairs with live in-app updates (<span class="mono">Settings → Software updates</span>).
+            </p>
+          </div>
+          <div class="dl-hero-actions">
+            <a class="btn btn-primary" href="https://github.com/Navdeesh-Official/Nothing/releases/latest/download/NothingSetup.exe">Download NothingSetup.exe</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+          </div>
+        </div>
+
+        <div class="dl-grid" style="margin-top:16px;">
+          <div class="dl-card">
             <div style="display:flex; justify-content:space-between; align-items:baseline; gap:12px;">
-              <h3>Full Windows x64 package</h3>
+              <h3>Full Portable ZIP</h3>
               <span class="dl-size">144 MiB</span>
             </div>
             <p class="muted" style="margin:0; font-size:0.93rem;">
-              Self-contained desktop app, native Win32 launcher, pinned <span class="mono">llama.cpp</span> (Vulkan GPU &amp; CPU), VC++ runtime, licenses, and <span class="mono">Models/models.example.json</span>. Recommended for both offline local GGUF models and Cloud ChatGPT.
+              Self-contained desktop app, native Win32 launcher, pinned <span class="mono">llama.cpp</span> (Vulkan GPU &amp; CPU), VC++ runtime, licenses, and <span class="mono">Models/models.example.json</span>.
             </p>
             <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:auto; padding-top:8px;">
-              <a class="btn btn-primary" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/Nothing-v2.3.0-win-x64.zip">Download Full ZIP</a>
-              <a class="btn btn-secondary btn-sm" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+              <a class="btn btn-secondary" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/Nothing-v2.3.0-win-x64.zip">Download Full ZIP</a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/SHA256SUMS.txt">Verify SHA-256</a>
             </div>
           </div>
 
           <div class="dl-card">
             <div style="display:flex; justify-content:space-between; align-items:baseline; gap:12px;">
-              <h3>Slim Windows x64 package</h3>
+              <h3>Slim Portable ZIP</h3>
               <span class="dl-size">94 MiB</span>
             </div>
             <p class="muted" style="margin:0; font-size:0.93rem;">
-              Self-contained desktop app, native launcher, licenses, and <span class="mono">Models/models.example.json</span> without bundled <span class="mono">llama.cpp</span> binaries. Smallest download for ChatGPT OAuth or remote API users.
+              Self-contained app without bundled <span class="mono">llama.cpp</span> binaries. Smallest download for ChatGPT OAuth or remote API users.
             </p>
             <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:auto; padding-top:8px;">
               <a class="btn btn-secondary" href="https://github.com/Navdeesh-Official/Nothing/releases/download/v2.3.0/Nothing-v2.3.0-win-x64-slim.zip">Download Slim ZIP</a>
@@ -1005,8 +1087,8 @@ dotnet run --project src/Nothing -c Release</pre>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/Flip.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/SplitText.min.js"></script>
-  <script defer src="demos-config.js?v=2.3.1"></script>
-  <script defer src="webgl-mercury.js?v=2.3.1"></script>
-  <script defer src="app.js?v=2.3.1"></script>
+  <script defer src="demos-config.js?v=2.4.0"></script>
+  <script defer src="webgl-mercury.js?v=2.4.0"></script>
+  <script defer src="app.js?v=2.4.0"></script>
 </body>
 </html>
