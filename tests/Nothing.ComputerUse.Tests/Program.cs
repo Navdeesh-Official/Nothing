@@ -5110,6 +5110,27 @@ Run("LocalCompact.RowDisambiguationAndTextDiff", () =>
         "Checklist targeting Notepad must NOT be treated as overlay-only");
 });
 
+Run("Updater.SemVerChecksumsAndZipSlip", () =>
+{
+    Assert(AppUpdater.IsNewerVersion("v2.3.1", "2.3.0"), "v2.3.1 > 2.3.0");
+    Assert(AppUpdater.IsNewerVersion("2.10.0", "2.3.9"), "2.10.0 > 2.3.9");
+    Assert(!AppUpdater.IsNewerVersion("v2.3.0", "2.3.0"), "equal version must not be newer");
+    Assert(!AppUpdater.IsNewerVersion("2.2.9", "2.3.0"), "older version must not be newer");
+    Assert(!AppUpdater.IsNewerVersion("v2.4.0-alpha.1", "2.3.0"), "prereleases skipped for auto-update");
+
+    const string sampleSums = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Nothing-v2.4.0-win-x64.zip\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *Nothing-v2.4.0-win-x64-slim.zip\n";
+    Assert(AppUpdater.ParseExpectedSha256(sampleSums, "Nothing-v2.4.0-win-x64.zip") == new string('A', 64), "full SHA-256 parse");
+    Assert(AppUpdater.ParseExpectedSha256(sampleSums, "Nothing-v2.4.0-win-x64-slim.zip") == new string('B', 64), "binary '*' SHA-256 parse");
+    Assert(AppUpdater.ParseExpectedSha256(sampleSums, "missing.zip") is null, "missing archive returns null");
+
+    Assert(AppUpdater.IsSafeUpdateEntryPath("app/x64/Nothing.dll"), "app binary safe");
+    Assert(AppUpdater.IsSafeUpdateEntryPath("Models/models.example.json"), "example model config safe");
+    Assert(!AppUpdater.IsSafeUpdateEntryPath("Data/chats.json"), "must block overwriting user Data/");
+    Assert(!AppUpdater.IsSafeUpdateEntryPath("Models/Qwen3.5-4B.gguf"), "must block overwriting user Models/");
+    Assert(!AppUpdater.IsSafeUpdateEntryPath("../evil.exe"), "must block zip-slip ..");
+    Assert(!AppUpdater.IsSafeUpdateEntryPath("C:/Windows/System32/bad.dll"), "must block absolute drive path");
+});
+
 if (args.Contains("--desktop") || args.Contains("--uia-endurance"))
     Run("Upgrade.DesktopSetup", () => DesktopBenchmarks.Run(Run, args.Contains("--uia-endurance")));
 if (args.Contains("--browser"))

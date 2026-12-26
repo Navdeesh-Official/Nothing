@@ -117,6 +117,21 @@ public partial class MainWindow : Window
         ApplyMode(true, Desktop.ActiveScreen());
         if (!background) Reveal(true);
         ScheduleWarmup();
+        if (_state.AutoCheckUpdates)
+            _ = CheckUpdatesSilentlyAsync();
+    }
+
+    private async Task CheckUpdatesSilentlyAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(9));
+            if (_quitting) return;
+            UpdateCheckResult res = await AppUpdater.CheckForUpdateAsync(_paths.Root);
+            if (!_quitting && res.UpdateAvailable && res.Latest is { } info)
+                _ = Dispatcher.BeginInvoke(() => SetNotice($"Nothing v{info.VersionText} is available — open Settings → Software updates."));
+        }
+        catch { }
     }
 
     internal void Reveal(bool? compact = null)
@@ -604,6 +619,7 @@ public partial class MainWindow : Window
         string memorySummary = _state.MemoryDisabled
             ? "Paused · click to enable or manage"
             : _memory.SummaryText();
+        string updatesSummary = $"Nothing v{AppUpdater.GetCurrentVersion()} · {AppUpdater.DetectInstalledEdition(_paths.Root)} · SHA-256 verified live updates";
         var dialog = new AppSettingsWindow(
             this,
             _shortcuts[ShortcutAction.Dismiss],
@@ -623,7 +639,8 @@ public partial class MainWindow : Window
             hkSummary,
             ir,
             setIr,
-            memorySummary);
+            memorySummary,
+            updatesSummary);
 
         AppSettingsSection picked = AppSettingsSection.None;
         if (ShowSettingsDialog(dialog, refocusComposer: false) == true)
@@ -636,6 +653,7 @@ public partial class MainWindow : Window
             case AppSettingsSection.Providers: ShowProviderSettings(); break;
             case AppSettingsSection.Memory: ShowMemorySettings(); break;
             case AppSettingsSection.LocalApi: ShowLocalAccessSettings(); break;
+            case AppSettingsSection.Updates: ShowUpdateSettings(); break;
             case AppSettingsSection.ReloadModels: ReloadCatalog(warm: true); break;
             case AppSettingsSection.OpenModelsFolder: OpenModelsFolder(); break;
 #if NOTHING_LAPTOP
@@ -644,6 +662,23 @@ public partial class MainWindow : Window
             case AppSettingsSection.Shortcuts: ShowShortcutSettings(); break;
 #endif
         }
+    }
+
+    private void ShowUpdateSettings()
+    {
+        if (_alertOpen || _quitting) return;
+        var dialog = new UpdateWindow(
+            this,
+            _paths.Root,
+            _shortcuts[ShortcutAction.Dismiss],
+            _state.AutoCheckUpdates,
+            enabled =>
+            {
+                if (_state.AutoCheckUpdates == enabled) return;
+                _state = _state with { AutoCheckUpdates = enabled };
+                _store.Save(_state);
+            });
+        ShowSettingsDialog(dialog, refocusComposer: true);
     }
 
     private void ShowMemorySettings()

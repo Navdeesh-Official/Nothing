@@ -51,6 +51,19 @@ def build_archives(tag, launcher=None):
                 if missing or bundle.testzip() is not None:
                     raise RuntimeError(f'Invalid archive {name}, missing {missing}')
             sums.append(f'{package.digest(archive)}  {archive.name}')
+
+        # Also publish the single-click self-contained WPF installer (NothingSetup.exe)
+        setup_out = Path(tmp) / 'setup'
+        setup_out.mkdir(parents=True, exist_ok=True)
+        package.run(
+            dotnet / 'dotnet.exe', 'publish',
+            package.ROOT / 'src/Nothing.Setup/Nothing.Setup.csproj',
+            '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
+            '-o', setup_out,
+        )
+        setup_exe = output / 'NothingSetup.exe'
+        shutil.copyfile(setup_out / 'NothingSetup.exe', setup_exe)
+        sums.append(f'{package.digest(setup_exe)}  {setup_exe.name}')
     (output / 'SHA256SUMS.txt').write_text('\n'.join(sums) + '\n', encoding='ascii', newline='\n')
 
 

@@ -15,6 +15,7 @@ internal enum AppSettingsSection
     Images,
     LocalApi,
     Shortcuts,
+    Updates,
     ReloadModels,
     OpenModelsFolder,
 }
@@ -39,7 +40,8 @@ internal sealed class AppSettingsWindow : Window
         string? shortcutsSummary = null,
         bool? interactiveReplies = null,
         Action<bool>? setInteractiveReplies = null,
-        string? memorySummary = null)
+        string? memorySummary = null,
+        string? updatesSummary = null)
     {
         Owner = owner;
         Title = "Settings";
@@ -136,6 +138,11 @@ internal sealed class AppSettingsWindow : Window
             body.Children.Add(SectionRow(
                 "\uE765", "Keyboard shortcuts", shortcutsSummary, "Edit…",
                 () => Pick(AppSettingsSection.Shortcuts), "NothingHubShortcuts"));
+
+        if (updatesSummary is not null)
+            body.Children.Add(SectionRow(
+                "\uE895", "Software updates", updatesSummary, "Check…",
+                () => Pick(AppSettingsSection.Updates), "NothingHubUpdates"));
 
         // Quick toggles card
         var quick = new StackPanel();
