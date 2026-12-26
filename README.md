@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://navdeesh-official.github.io/Nothing/">
-    <img src="docs/assets/og-card.png" alt="Nothing v2.3.0 — Open-source Desktop AI for Windows 10 and 11" width="900" />
+    <img src="docs/assets/og-card.png" alt="Nothing: open-source Desktop AI for Windows 10 and 11" width="900" />
   </a>
 </p>
 
@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://navdeesh-official.github.io/Nothing/"><strong>Product Website</strong></a> •
-  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>Download v2.3.0</strong></a> •
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>Download v2.4.0</strong></a> •
   <a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><strong>Watch Film</strong></a> •
   <a href="#complete-feature-suite">Capabilities</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -36,59 +36,31 @@
 
 If you are looking for an open-source Windows alternative to cloud-only desktop agents, **ChatGPT desktop**, **Anthropic Computer Use**, or **Operator** — with full chat, document Q&A, PowerPoint creation, local Stable Diffusion, voice, and privacy controls included — Nothing puts it in a single 144 MiB self-contained download with zero telemetry.
 
-See the **[v2.3.0 changelog](CHANGELOG.md#230)** for Local Smart/Fast profiles, 3-tier security (`Smart` / `Asking` / `Turbo`), screen-context STT, zero-VLM chess tracking, and inference hardening.
+See **[what is new in v2.4.0](CHANGELOG.md#240)**: a redesigned app, light mode, six accent colors and custom shortcuts.
 
 ---
 
 ## Watch the film
 
 <p align="center">
-  <a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><img src="site/media/studio.jpg" alt="Watch the Nothing launch film: open-source desktop AI for Windows" width="840" /></a>
+  <a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><img src="docs/assets/film.webp" alt="The Nothing film: local chat, documents, Computer Use, Live Call, themes and shortcuts" width="840" /></a>
 </p>
 
 <p align="center"><a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><strong>Watch in 1080p with sound (1:00)</strong></a></p>
 
-The interface in the film is redrawn for close-ups. The Computer Use form scene is a real recording at 1×. The film and the screenshots below show the current development build, so the latest release may look different.
+The interface in the film is redrawn for close-ups. The Computer Use form scene is a real recording at 1×.
 
-## Unedited demos at 1× speed
+## Computer Use at 1× speed
 
-### Saved routines on a Windows VM
-
-These replay saved routines locally. They do not measure how fast a model plans a new task.
+These are unedited recordings of saved routines replaying locally. They do not measure how fast a model plans a new task. Click one to open it full size.
 
 | Create a guest pass | Update a task board |
 | --- | --- |
-| [<img src="site/media/live-form.jpg" alt="Computer Use fills a six-field guest pass form" width="420" />](https://navdeesh-official.github.io/Nothing/?play=form#demos) | [<img src="site/media/live-tasks.jpg" alt="Computer Use adds and completes tasks, then exports them" width="420" />](https://navdeesh-official.github.io/Nothing/?play=tasks#demos) |
+| [<img src="docs/assets/demo-form.webp" alt="Computer Use fills a six-field guest pass form" width="420" />](https://navdeesh-official.github.io/Nothing/?play=form#demos) | [<img src="docs/assets/demo-tasks.webp" alt="Computer Use adds and completes tasks, then exports them" width="420" />](https://navdeesh-official.github.io/Nothing/?play=tasks#demos) |
 | **Write in Notepad** | **Start a rehearsal timer** |
-| [<img src="site/media/live-note.jpg" alt="Computer Use writes a checklist in Windows Notepad" width="420" />](https://navdeesh-official.github.io/Nothing/?play=note#demos) | [<img src="site/media/live-focus.jpg" alt="A five-minute timer and floating checklist" width="420" />](https://navdeesh-official.github.io/Nothing/?play=focus#demos) |
+| [<img src="docs/assets/demo-note.webp" alt="Computer Use writes a checklist in Windows Notepad" width="420" />](https://navdeesh-official.github.io/Nothing/?play=note#demos) | [<img src="docs/assets/demo-focus.webp" alt="A five-minute timer and floating checklist" width="420" />](https://navdeesh-official.github.io/Nothing/?play=focus#demos) |
 
 **Recorded on:** Windows Server 2022 VM, Intel Xeon Platinum 8559C (8 logical processors), 32 GB RAM, no dedicated GPU, 1600 × 1200 virtual display.
-
-### Local model runs on a 4 GB VRAM laptop
-
-All four recordings below ran **100% locally at unedited 1× real-time speed** on the entry-level laptop listed under the previews — no speed-up, no cloud API, no edits between steps. Click any GIF to play the crisp 1080p MP4 immediately in the theater.
-
-| Multi-Field Web Form Fill (0:22 · 1× Local Fast) | Task Board Triage &amp; Row Disambiguation (0:13 · 1× Local Fast) |
-| --- | --- |
-| [<img src="docs/assets/cu-onboarding-preview.gif" alt="1x Local Fast web form fill demo — Submitted #1 in 22 seconds including model load" width="420" />](https://navdeesh-official.github.io/Nothing/?play=cu-onboarding#demos) | [<img src="docs/assets/cu-tasks-preview.gif" alt="1x Local Fast task board triage demo — exact row toggled and exported in ~10 seconds" width="420" />](https://navdeesh-official.github.io/Nothing/?play=cu-tasks#demos) |
-| Fills 6 fields (inputs, dropdowns, textarea), clicks **Submit request** once (`Submitted #1`), and verifies the confirmation banner in **22 s including loading `Qwen3.8-4B-Distill`**. [▶ Watch 1080p](https://navdeesh-official.github.io/Nothing/?play=cu-onboarding#demos) | Adds `"Ship 1x demo recordings"`, disambiguates duplicate `"Mark done"` row buttons to mark **`Review privacy redaction checks`** Done, and exports summary (`VOC+UIA3 3.7 s`). [▶ Watch 1080p](https://navdeesh-official.github.io/Nothing/?play=cu-tasks#demos) |
-
-| Windows Notepad Release Checklist (0:10 · 1× Local Fast) | Live Focus Timer &amp; Checklist Overlays (0:12 · 1× Local Fast) |
-| --- | --- |
-| [<img src="docs/assets/cu-notepad-preview.gif" alt="1x Local Fast Notepad checklist demo — 3-line Windows release checklist written in ~8 seconds" width="420" />](https://navdeesh-official.github.io/Nothing/?play=cu-notepad#demos) | [<img src="docs/assets/cu-workspace-preview.gif" alt="1x Local Fast live timer and interactive checklist widgets created in ~8 seconds" width="420" />](https://navdeesh-official.github.io/Nothing/?play=cu-workspace#demos) |
-| Writes a crisp 3-line Windows release checklist inside Notepad in **~8 s** with zero overlay hijack, zero duplicate fill retries, and zero mic takeover. [▶ Watch 1080p](https://navdeesh-official.github.io/Nothing/?play=cu-notepad#demos) | Spawns a live ticking **`Demo Sprint` 5-minute countdown timer** and interactive **`Ship v2.3.0`** checklist (`Build`, `Test`, `Deploy`) in **~8 s** (`VOC+UIA3 2.2 s`). [▶ Watch 1080p](https://navdeesh-official.github.io/Nothing/?play=cu-workspace#demos) |
-
-| Component | Test machine specification |
-| --- | --- |
-| **Laptop** | Victus by HP Gaming Laptop 15-fb0xxx |
-| **CPU** | AMD Ryzen 5 5600H (6 cores / 12 threads, 3.30 GHz base) |
-| **GPU** | NVIDIA GeForce GTX 1650 (4 GB VRAM) + AMD Radeon Graphics (512 MB) |
-| **RAM** | 16 GB DDR4 (15.3 GB usable) |
-| **Storage / Display** | 1 TB WD Green SN3000 NVMe SSD · 1920 × 1080 @ 144 Hz (125% DPI) |
-| **OS** | Windows 11 Home (Build 26300) |
-| **Local Fast profile** | `Qwen3.8-4B-Distill` (`Q4_K_M`) + optional `Vocaela-500M` visual sidecar |
-
-*End-to-end reliability fixes verified by these runs (119/119 regression tests):* `LocalCompactSystemPrompt` + 18-tool `LocalCompactActionSchema` (including Windows desktop-app identity & overlay-direct rules), role-based action repair (`SmartHarness.NormalizeInteractOpForRole`), `4096` KV context + `--fit-target 512` on ≤ 4 GB GPUs, active local-profile warmup on HUD open, same-row disambiguation for repeated control labels (`Mark done`, `Edit`, `Delete`), post-action `NEW ON SCREEN:` text diffing, CRLF/LF `VerifyValue` normalization + duplicate-fill skipping in multi-line editors, intra-batch duplicate-click prevention, multi-step `"Type a ..."` guarding in `InstantCommandEngine`, `IsOverlayOnlyGoal` checklist routing + `widget`/`countdown`/`duration`/`items` aliases, typed-vs-voice `ContinuousVoice` isolation, and `FloatingLabelWindow` honoring `HideCapsuleFromCapture`.
 
 ---
 
@@ -96,7 +68,7 @@ All four recordings below ran **100% locally at unedited 1× real-time speed** o
 
 Nothing is not just a Computer Use loop. Every build ships the complete Windows desktop workspace:
 
-| Pillar | What you get in v2.3.0 |
+| Pillar | What you get |
 | --- | --- |
 | **Desktop Chat & Thinking** | Streaming Markdown, syntax-highlighted code (AvalonEdit), collapsible reasoning, up to 10 local GGUF slots (`Ctrl+0`–`Ctrl+9`), multi-provider manager, and `IsComputerUseOnly` filtering so grounding models never clutter Chat. |
 | **Interactive Reply Widgets** | Inline `bar`, `line`, `area`, `pie`, `donut`, `scatter`, and `progress` charts, sortable tables, metric cards, steps, timelines, persistent checklists, tabs, accordions, and option pickers. |
@@ -121,33 +93,15 @@ Nothing is not just a Computer Use loop. Every build ships the complete Windows 
 
 Choose dark or light mode and one of six accents: White (default), Iris, Ocean, Mint, Amber or Rose.
 
-### Skydive Overlays, Permanent Widgets & Live RPS Scoreboard
-Centered floating labels by default, pinned notes, dual-player **Rock-Paper-Scissors** live scoreboard (`−` / `+`, round badge, reset, pause, next round, `×` close), focus timer, and interactive checklists.
-
-![Floating Labels, Permanent RPS Scoreboard, Timer & Checklist](docs/assets/floating-labels-and-scoreboard.png)
-
-### Computer Use HUD Capsule & Idle Orb
-Expandable floating capsule for quick commands, or double-click the drag handle to collapse into an idle orb with zero stale pills.
-
-![Computer Use HUD Capsule and Compact Idle Orb](docs/assets/hud-capsule-and-orb.png)
-
-### Direct ChatGPT OAuth vs. Hardware-Adaptive Local Mode
-Connect your ChatGPT subscription over OAuth 2.0 PKCE (`S256`) and pick any supported model and thinking level — or run 100% offline with runtime GPU VRAM, RAM, and CPU probing.
-
-| Cloud · Direct ChatGPT OAuth | Local · Hardware-Adaptive On-Device |
+| Shortcut editor | Models and providers |
 | --- | --- |
-| ![Computer Use Settings — Cloud ChatGPT Mode](docs/assets/computer-use-settings-cloud.png) | ![Computer Use Settings — Local On-Device Mode](docs/assets/computer-use-settings-local.png) |
-
-### Unified Settings Hub & Multi-Provider Manager
-One monochrome hub for AI models, Computer Use, persistent memory, image generation, Local API & MCP, and global keyboard shortcuts.
-
-![Settings Hub and AI Models & Providers](docs/assets/settings-hub-and-providers.png)
+| ![Shortcut editor](site/media/keys.png) | ![Models and providers](site/media/cloud.png) |
 
 ---
 
 ## How Nothing Compares
 
-| Capability | Nothing v2.3.0 | Cloud-only desktop agents | CLI / script frameworks |
+| Capability | Nothing | Cloud-only desktop agents | CLI / script frameworks |
 | --- | --- | --- | --- |
 | Offline local GGUF (`llama.cpp` Vulkan/CPU) | Built in | No | Bring your own server |
 | Direct ChatGPT subscription OAuth PKCE | Yes (DPAPI encrypted) | Vendor locked | Varies |
@@ -169,8 +123,8 @@ Download from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/r
 | Package | Size | What's inside | Best for |
 | --- | ---: | --- | --- |
 | **`NothingSetup.exe`** | Single file | Monochrome per-user Windows installer (**no admin prompt**), Start Menu &amp; Desktop shortcuts, Windows Installed Apps uninstall entry, Full/Slim picker, SHA-256 verification, and offline ZIP auto-detection | First-time installs &amp; seamless upgrades |
-| **`Nothing-v2.3.0-win-x64.zip`** | **144 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
-| **`Nothing-v2.3.0-win-x64-slim.zip`** | **94 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
+| **`Nothing-v2.4.0-win-x64.zip`** | **144 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
+| **`Nothing-v2.4.0-win-x64-slim.zip`** | **94 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
 | **`SHA256SUMS.txt`** | — | SHA-256 digests for release assets | Verifying download integrity |
 
 **Live in-app updates:** Open **Settings → Software updates** inside Nothing to check GitHub Releases automatically, verify `SHA256SUMS.txt`, swap binaries cleanly while keeping your **`Data/`** and **`Models/`** untouched, and restart automatically.
@@ -178,7 +132,7 @@ Download from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/r
 Extract anywhere on Windows 10/11 (x64) and run **`Nothing.exe`**. No weights or personal data are bundled. Verify checksums in PowerShell:
 
 ```powershell
-Get-FileHash .\Nothing-v2.3.0-win-x64.zip -Algorithm SHA256
+Get-FileHash .\Nothing-v2.4.0-win-x64.zip -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -271,7 +225,7 @@ flowchart LR
 ## Documentation
 
 - **[Product Website](https://navdeesh-official.github.io/Nothing/)** — Interactive showcase, specs, and instant-play video theater
-- **[Changelog](CHANGELOG.md)** — Release history (`v2.0.0` → `v2.3.0`)
+- **[Changelog](CHANGELOG.md)** — Release history (`v2.0.0` → `v2.4.0`)
 - **[Desktop Chat, Docs & Agentic Tools](docs/DESKTOP_CHAT_AND_TOOLS.md)** — Interactive widgets, 250-page attachments, Office themes, and Stable Diffusion
 - **[Local API & MCP Server](docs/MCP_AND_LOCAL_API.md)** — `/v1`, `/mcp`, `/mcp/computer-use`, and coding-agent snippets
 - **[Architecture Overview](docs/ARCHITECTURE.md)** — Subsystems, execution loop, and regression baseline
