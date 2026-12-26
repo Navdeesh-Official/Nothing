@@ -98,11 +98,35 @@ function start() {
     start: 0,
     end: "max",
     onUpdate: (self) => {
-      gsap.set("#progress", { scaleX: self.progress });
       document.body.classList.toggle("down", self.direction > 0 && self.scroll() > innerHeight * 0.6);
     },
   });
   find("header").addEventListener("focusin", () => document.body.classList.remove("down"));
+
+  const rail = find("#rail");
+  const thumb = rail.firstElementChild;
+  const reach = () => document.documentElement.scrollHeight - innerHeight;
+  let grip = null;
+  const place = () => {
+    const height = Math.max(56, (innerHeight / document.documentElement.scrollHeight) * innerHeight * 2);
+    thumb.style.height = height + "px";
+    thumb.style.transform = "translateY(" + (scrollY / Math.max(1, reach())) * (innerHeight - 20 - height) + "px)";
+  };
+  const drag = (e) => lenis.scrollTo(((e.clientY - 10 - grip) / (innerHeight - 20 - thumb.offsetHeight)) * reach(), { lerp: 0.22 });
+  rail.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const box = thumb.getBoundingClientRect();
+    grip = e.clientY >= box.top && e.clientY <= box.bottom ? e.clientY - box.top : box.height / 2;
+    rail.setPointerCapture(e.pointerId);
+    rail.classList.add("held");
+    drag(e);
+  });
+  rail.addEventListener("pointermove", (e) => grip !== null && drag(e));
+  for (const event of ["pointerup", "pointercancel"]) rail.addEventListener(event, () => { grip = null; rail.classList.remove("held"); });
+  lenis.on("scroll", place);
+  addEventListener("resize", place);
+  ScrollTrigger.addEventListener("refresh", place);
+  place();
 
   // Hero: the wordmark opens and the camera travels through the overlay window.
   const title = find("h1");
@@ -113,9 +137,30 @@ function start() {
     .to(".intro p, .actions, .scroll", { y: -110, opacity: 0, duration: 0.26, stagger: 0.03, ease: "power1.in" }, 0)
     .to(".actions", { visibility: "hidden", duration: 0.01 }, 0.32)
     .to(".float", { y: () => -innerHeight * 0.24, scale: 1.55, duration: 0.55, ease: "power2.inOut" }, 0)
-    .to(".float", { scale: 7, opacity: 0, duration: 0.4, ease: "power3.in" }, 0.55)
     .to(silk, { zoom: 2.1, rise: -0.12, duration: 0.95, ease: "power1.in" }, 0)
     .to(silk, { level: 0.2, duration: 0.3 }, 0.65);
+
+  // The overlay flies past the camera on the way down. On the way up it skips the oversized
+  // part and settles straight back to its normal size.
+  const fly = { shown: 0 };
+  const overlay = find(".float > img");
+  const setFly = () => gsap.set(overlay, { scale: 1 + fly.shown ** 3 * 3.6, opacity: 1 - gsap.utils.clamp(0, 1, fly.shown * 1.15 - 0.15) ** 2 });
+  ScrollTrigger.create({
+    trigger: "#overview",
+    start: "top top",
+    end: "bottom bottom",
+    onUpdate: (self) => {
+      const target = gsap.utils.clamp(0, 1, (self.progress - 0.55) / 0.4);
+      if (self.direction > 0) {
+        gsap.to(fly, { shown: target, duration: 0.25, overwrite: true, onUpdate: setFly });
+      } else {
+        gsap.killTweensOf(fly);
+        fly.shown = 0;
+        // Fade in at normal size only once the tour has cleared.
+        gsap.to(overlay, { scale: 1, opacity: self.progress < 0.8 ? 1 : 0, duration: 0.28, ease: "power3.out", overwrite: "auto" });
+      }
+    },
+  });
 
   // Tour: panels answer the pointer.
   if (fine) {
