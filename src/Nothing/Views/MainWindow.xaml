@@ -39,6 +39,9 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <ContentControl x:Name="WorkspaceButtonSlot" />
                     <ContentControl x:Name="SettingsButtonSlot" />
+                    <Button x:Name="QuickNewChat" Content="&#xE710;" Style="{StaticResource IconButton}" Margin="0,0,4,0"
+                            Visibility="Collapsed" Click="NewChatClick" AutomationProperties.Name="New chat"
+                            AutomationProperties.AutomationId="NothingQuickNew" />
                     <Button x:Name="ModeButton" Style="{StaticResource ActionButton}" Background="{StaticResource QuickField}" BorderBrush="{StaticResource QuickLine}"
                             Click="ToggleModeClick" AutomationProperties.Name="Switch to full chat" ToolTip="Switch view (Ctrl+I)">
                         <StackPanel Orientation="Horizontal">
@@ -47,6 +50,10 @@
                             <TextBlock x:Name="ModeKey" Style="{StaticResource KeyText}" Margin="9,0,0,0" />
                         </StackPanel>
                     </Button>
+                    <Button x:Name="MinimizeButton" Content="&#xE921;" Style="{StaticResource IconButton}" ToolTip="Minimize"
+                            Visibility="Collapsed" Click="MinimizeClick" Margin="4,0,0,0" AutomationProperties.Name="Minimize" />
+                    <Button x:Name="MaximizeButton" Content="&#xE922;" Style="{StaticResource IconButton}" ToolTip="Maximize"
+                            Visibility="Collapsed" Click="MaximizeClick" Margin="4,0,0,0" AutomationProperties.Name="Maximize" />
                     <Button x:Name="HideButton" Content="&#xE8BB;" Style="{StaticResource IconButton}" AutomationProperties.Name="Hide Nothing"
                             ToolTip="Hide Nothing (Esc)" Click="HideClick" Margin="4,0,0,0" />
                 </StackPanel>
@@ -54,10 +61,12 @@
 
             <Grid x:Name="QuickView" Grid.Row="1" Margin="9,0,9,7">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <ContentControl x:Name="QuickComposer" HorizontalContentAlignment="Stretch" />
-                <Border x:Name="QuickStatusPanel" Grid.Row="1" Visibility="Collapsed" Background="{StaticResource QuickField}"
+                <ContentControl x:Name="QuickFeed" HorizontalContentAlignment="Stretch" Focusable="False"
+                                Margin="0,0,0,8" Visibility="Collapsed" />
+                <ContentControl x:Name="QuickComposer" Grid.Row="1" HorizontalContentAlignment="Stretch" />
+                <Border x:Name="QuickStatusPanel" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource QuickField}"
                         CornerRadius="5" HorizontalAlignment="Left" Margin="3,5,0,0" Padding="6,2">
                     <TextBlock x:Name="QuickStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" />
                 </Border>
@@ -160,24 +169,26 @@
                         </Border>
 
                         <Grid Grid.Row="1">
-                            <local:ChatTranscript x:Name="Feed" Focusable="False" VirtualizingPanel.IsVirtualizing="True"
-                                                  VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
-                                                  VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Page">
-                                <local:ChatTranscript.Template>
-                                    <ControlTemplate TargetType="{x:Type local:ChatTranscript}">
-                                        <ScrollViewer x:Name="FeedScroll" CanContentScroll="True" VerticalScrollBarVisibility="Auto"
-                                                      HorizontalScrollBarVisibility="Disabled" Padding="21,11,19,6"
-                                                      AutomationProperties.Name="Chat messages" AutomationProperties.AutomationId="NothingMessages">
-                                            <ItemsPresenter />
-                                        </ScrollViewer>
-                                    </ControlTemplate>
-                                </local:ChatTranscript.Template>
-                                <local:ChatTranscript.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <VirtualizingStackPanel MaxWidth="790" />
-                                    </ItemsPanelTemplate>
-                                </local:ChatTranscript.ItemsPanel>
-                            </local:ChatTranscript>
+                            <ContentControl x:Name="FullFeed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Focusable="False">
+                                <local:ChatTranscript x:Name="Feed" Focusable="False" VirtualizingPanel.IsVirtualizing="True"
+                                                      VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                                                      VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Page">
+                                    <local:ChatTranscript.Template>
+                                        <ControlTemplate TargetType="{x:Type local:ChatTranscript}">
+                                            <ScrollViewer x:Name="FeedScroll" CanContentScroll="True" VerticalScrollBarVisibility="Auto"
+                                                          HorizontalScrollBarVisibility="Disabled" Padding="21,11,19,6"
+                                                          AutomationProperties.Name="Chat messages" AutomationProperties.AutomationId="NothingMessages">
+                                                <ItemsPresenter />
+                                            </ScrollViewer>
+                                        </ControlTemplate>
+                                    </local:ChatTranscript.Template>
+                                    <local:ChatTranscript.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VirtualizingStackPanel MaxWidth="790" />
+                                        </ItemsPanelTemplate>
+                                    </local:ChatTranscript.ItemsPanel>
+                                </local:ChatTranscript>
+                            </ContentControl>
                             <Grid x:Name="EmptyPanel" ClipToBounds="True">
                                 <local:Afterlight Opacity=".76">
                                     <local:Afterlight.OpacityMask>

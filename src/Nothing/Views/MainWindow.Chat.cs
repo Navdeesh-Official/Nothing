@@ -113,6 +113,7 @@ public partial class MainWindow
         ChatTitle.Text = chat?.Title ?? "New chat";
         EmptyPanel.Visibility = chat is null || chat.Messages.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         RefreshTranscript(chat);
+        RefreshQuickFeed();
         if (scroll) ScrollToEnd();
     }
 
@@ -301,7 +302,6 @@ public partial class MainWindow
         }
 #endif
         bool edit = draft.EditedMessage.HasValue;
-        bool copy = _compact && image is null;
         string defaultPrompt = documents.Length > 0 ? "Summarize the attached documents." : "Describe the attached images.";
         ChatMessage prompt = ChatMessage.User(hasText ? text : defaultPrompt, attachments.Select(item => item.Photo).ToArray())
             with { Documents = documents.Length > 0 ? documents : null };
@@ -328,11 +328,9 @@ public partial class MainWindow
         Guid draftId = DraftKey;
         if (edit) RestoreDraft(draftId);
         else _drafts.Remove(draftId);
-        if (_compact && image is not null) Reveal(false);
         PendingPhoto[] stored = [.. attachments, .. draft.Documents.SelectMany(document => document.Visuals)];
-        BeginTurn(chat, history, model, stored, copy, image);
-        if (copy) HideNothing();
-        else _composer.FocusInput();
+        BeginTurn(chat, history, model, stored, image);
+        _composer.FocusInput();
     }
 
     private void Retry(Guid chatId, ChatMessage reply)
@@ -357,7 +355,7 @@ public partial class MainWindow
         if (model is not null) _engine.ClearGpuFailures(model.File);
         SetNotice(null);
         Chat target = index == chat.Messages.Length - 1 ? chat : Chat.Create(prompt);
-        BeginTurn(target, history, model, [], copy: false, image: image);
+        BeginTurn(target, history, model, [], image);
     }
 
     private static bool NeedsDocumentVision(IEnumerable<ChatMessage> history) =>
@@ -380,7 +378,7 @@ public partial class MainWindow
         return selected;
     }
 
-    private void BeginTurn(Chat chat, ChatMessage[] history, ModelSlot? model, PendingPhoto[] attachments, bool copy, ImageReply? image)
+    private void BeginTurn(Chat chat, ChatMessage[] history, ModelSlot? model, PendingPhoto[] attachments, ImageReply? image)
     {
         string label = model?.DisplayName ?? "Local image generation";
 #if NOTHING_LAPTOP
@@ -408,10 +406,10 @@ public partial class MainWindow
         RefreshDraft();
         RefreshChats(scroll: true);
         RefreshStreamTimer();
-        run.Task = RunTurnAsync(run, history, copy);
+        run.Task = RunTurnAsync(run, history);
     }
 
-    private async Task RunTurnAsync(Generation run, ChatMessage[] history, bool copy)
+    private async Task RunTurnAsync(Generation run, ChatMessage[] history)
     {
         var state = ReplyState.Complete;
         string? detail = null;
@@ -527,17 +525,11 @@ public partial class MainWindow
         RefreshControls();
         if (state == ReplyState.Complete && run.Image is null && !_state.MemoryDisabled && history.Length > 0)
             _memory.RecordTurn("chat", history[^1].Text, answer, "chat");
-        if (copy && state == ReplyState.Complete)
+        if (!IsVisible || WindowState == WindowState.Minimized)
         {
-#if NOTHING_LAPTOP
-            answer = WithSearchLinks(answer, searches);
-#endif
-            await CopyAsync(answer, automatic: true);
-        }
-        else if (state == ReplyState.Failed)
-        {
-            if (_compact && _state.ActiveChat == run.Chat) SetNotice(detail);
-            if (!IsVisible) Notify("Couldn't finish reply", 2100, warning: true);
+            if (state == ReplyState.Complete)
+                Notify($"{(run.Image is null ? "Reply" : "Image")} ready. Press {ShortcutText(ShortcutAction.Overlay)} to see it.", 3200);
+            else if (state == ReplyState.Failed) Notify("Couldn't finish reply", 2100, warning: true);
         }
         if (run.Image is null && (run.Model != SelectedModel || run.CpuOnly != _state.CpuOnly)) ScheduleWarmup();
     }
@@ -844,7 +836,7 @@ public partial class MainWindow
 
     private void RefreshStreamTimer()
     {
-        if (IsVisible && !_compact && _generation is { Image: null }) _streamTimer.Start();
+        if (IsVisible && _generation is { Image: null }) _streamTimer.Start();
         else _streamTimer.Stop();
     }
 
@@ -876,7 +868,7 @@ public partial class MainWindow
                 return (Answer: visible is not null && visible != previous ? MarkdownView.Prepare(visible) : null,
                     Thought: thought is null ? null : MarkdownView.Prepare(thought));
             });
-            if (_generation != run || _liveReply != reply || _quitting || _compact || !IsVisible || !placeholder.IsLoaded) return;
+            if (_generation != run || _liveReply != reply || _quitting || !IsVisible || !placeholder.IsLoaded) return;
 
             long start = Stopwatch.GetTimestamp();
             bool scroll = IsNearEnd();

@@ -18,7 +18,7 @@ internal sealed class UpdateWindow : Window
 {
     private readonly string _installRoot;
     private readonly TextBlock _statusText;
-    private readonly TextBlock _notesText;
+    private readonly ScrollViewer _notes;
     private readonly ProgressBar _progress;
     private readonly TextBlock _progressLabel;
     private readonly Button _checkBtn;
@@ -137,7 +137,7 @@ internal sealed class UpdateWindow : Window
         body.Children.Add(_progressLabel);
         body.Children.Add(_progress);
 
-        _notesText = new TextBlock
+        var notesText = new TextBlock
         {
             Text = "Updates verify SHA-256 checksums against SHA256SUMS.txt before swapping binaries. Your chats, API keys, and downloaded models are preserved.",
             Style = Theme("MutedText"),
@@ -145,13 +145,13 @@ internal sealed class UpdateWindow : Window
             FontSize = 11.8,
             LineHeight = 18,
         };
-        var notesScroll = new ScrollViewer
+        _notes = new ScrollViewer
         {
-            Content = _notesText,
+            Content = notesText,
             MaxHeight = 200,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        body.Children.Add(Card(notesScroll));
+        body.Children.Add(Card(_notes));
 
         var autoCheck = new CheckBox
         {
@@ -215,10 +215,9 @@ internal sealed class UpdateWindow : Window
             if (res.UpdateAvailable && res.Latest is { } info)
             {
                 double mb = info.AssetSizeBytes / (1024.0 * 1024.0);
-                _statusText.Text = $"Nothing v{info.VersionText} is available ({mb:0.0} MiB · {info.Edition})";
-                _notesText.Text = string.IsNullOrWhiteSpace(info.ReleaseNotes)
-                    ? "Verified update package ready to download and install."
-                    : info.ReleaseNotes;
+                _statusText.Text = $"Nothing v{info.VersionText} is available ({(info.AssetSizeBytes > 0 ? $"{mb:0.0} MiB · " : "")}{info.Edition})";
+                if (!string.IsNullOrWhiteSpace(info.ReleaseNotes))
+                    _notes.Content = MarkdownView.Create(info.ReleaseNotes, user: false, text => { try { Clipboard.SetText(text); } catch (System.Runtime.InteropServices.ExternalException) { } });
                 _installBtn.IsEnabled = true;
             }
             else

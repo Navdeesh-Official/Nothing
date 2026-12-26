@@ -211,9 +211,9 @@ public partial class MainWindow
     private FrameworkElement GeneratedImageCard(Photo photo)
     {
         var image = new Image { Stretch = Stretch.Uniform, MaxWidth = 720 };
-        image.SetBinding(MaxHeightProperty, new Binding(nameof(ActualHeight))
+        image.SetBinding(MaxHeightProperty, new Binding("ImageLimit")
         {
-            Source = FeedScroll, Converter = ImageViewportHeight.Instance,
+            Source = this, Converter = ImageViewportHeight.Instance,
         });
         var preview = new Button
         {

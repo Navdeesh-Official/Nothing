@@ -29,6 +29,9 @@ internal sealed record WorkspaceState(int? PreferredSlot, Guid? ActiveChat, bool
 
     public bool AutoCheckUpdates { get; init; } = true;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TrayHintShown { get; init; }
+
     public IEnumerable<Photo> StoredPhotos()
     {
         return Chats.SelectMany((Chat chat) => chat.Messages).SelectMany((ChatMessage message) => message.StoredPhotos());

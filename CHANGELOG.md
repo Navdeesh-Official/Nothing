@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.6.0
+
+### Changed
+- **Replies stay in the overlay.** Sending from the small overlay no longer closes it. Replies, pictures and errors appear there as they arrive, and you can keep asking. The overlay grows to fit and then scrolls. Use **+** to start a new chat.
+- Nothing is copied to your clipboard unless you press **Copy**.
+- **Full chat works like a regular window.** It has a taskbar button, minimize and maximize, resizes from any edge, and reopens where you left it. `Esc` cancels but no longer hides it.
+- If you hide Nothing while it is working, a notice tells you when the reply is ready. The first time you close it, a notice explains that it is still running.
+- Nothing opens with a new chat. Earlier chats stay in the history.
+
+### Fixed
+- Numbers in numbered lists were cut off.
+- Release notes in the update window are now formatted.
+
 ## 2.5.0
 
 ### Added

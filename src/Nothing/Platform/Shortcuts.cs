@@ -85,7 +85,7 @@ internal static class Shortcuts
         new(ShortcutAction.FocusTools, "Focus tool controls", new(Key.T, Ctrl)),
         new(ShortcutAction.Send, "Send prompt", new(Key.Return)),
         new(ShortcutAction.NewLine, "Insert a new line", new(Key.Return, Shift)),
-        new(ShortcutAction.Dismiss, "Hide window or cancel", new(Key.Escape)),
+        new(ShortcutAction.Dismiss, "Hide overlay or cancel", new(Key.Escape)),
         new(ShortcutAction.SaveName, "Save renamed chat", new(Key.Return)),
         new(ShortcutAction.Settings, "Open settings", new(Key.OemComma, Ctrl)),
         new(ShortcutAction.Shortcuts, "Edit shortcuts", new(Key.K, Ctrl | Shift)),
