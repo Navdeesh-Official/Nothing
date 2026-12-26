@@ -118,6 +118,55 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
+  <!-- Boot Preloader Curtain (skipped under reduced-motion or ?play= deep links) -->
+  <div class="preloader" id="preloader" aria-hidden="true">
+    <div class="preloader-inner">
+      <svg class="preloader-mark" width="52" height="52" viewBox="0 0 64 64" fill="none">
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="#0d0d0f" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>
+        <path class="pm-path" d="M27 16H17C16 16 16 16 16 17V27" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path class="pm-path" d="M37 48H47C48 48 48 48 48 47V37" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle class="pm-dot" cx="32" cy="32" r="4.5" fill="#FFFFFF"/>
+      </svg>
+      <div class="preloader-word">Nothing</div>
+      <div class="preloader-meta">
+        <span class="preloader-label">Initializing v2.3.0</span>
+        <span class="preloader-pct tabular" id="preloaderPct">00%</span>
+      </div>
+      <div class="preloader-rail"><div class="preloader-bar" id="preloaderBar"></div></div>
+    </div>
+  </div>
+
+  <!-- Fixed Atmospheric Layer: subtle sensor grain, scroll rail, chapter ticks, custom cursor -->
+  <div class="grain-overlay" aria-hidden="true"></div>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <nav class="chapter-rail" id="chapterRail" aria-label="Page chapters">
+    <a class="ch-tick active" href="#top" data-ch="top"><span class="ch-label">Overview</span></a>
+    <a class="ch-tick" href="#demos" data-ch="demos"><span class="ch-label">Demos</span></a>
+    <a class="ch-tick" href="#chat" data-ch="chat"><span class="ch-label">Chat &amp; Docs</span></a>
+    <a class="ch-tick" href="#tools" data-ch="tools"><span class="ch-label">Tools</span></a>
+    <a class="ch-tick" href="#computer-use" data-ch="computer-use"><span class="ch-label">Computer Use</span></a>
+    <a class="ch-tick" href="#overlays" data-ch="overlays"><span class="ch-label">Overlays</span></a>
+    <a class="ch-tick" href="#privacy" data-ch="privacy"><span class="ch-label">Privacy</span></a>
+    <a class="ch-tick" href="#mcp" data-ch="mcp"><span class="ch-label">API &amp; MCP</span></a>
+    <a class="ch-tick" href="#download" data-ch="download"><span class="ch-label">Download</span></a>
+  </nav>
+
+  <div class="cursor-dot" id="cursorDot" aria-hidden="true"></div>
+  <div class="cursor-ring" id="cursorRing" aria-hidden="true"><span class="cursor-tag" id="cursorTag"></span></div>
+
+  <!-- Screenshot Lightbox Modal -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" hidden>
+    <div class="lightbox-backdrop" id="lightboxBackdrop"></div>
+    <div class="lightbox-dialog">
+      <button class="lightbox-close" id="lightboxClose" type="button" aria-label="Close preview">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+      <img id="lightboxImg" src="" alt="" />
+      <p class="lightbox-cap" id="lightboxCap"></p>
+    </div>
+  </div>
+
   <header class="nav" id="siteNav">
     <div class="nav-inner">
       <a class="brand" href="#top" aria-label="Nothing home">
@@ -143,9 +192,8 @@
         <a class="btn btn-secondary btn-sm hide-mobile" href="https://github.com/Navdeesh-Official/Nothing" target="_blank" rel="noopener">GitHub</a>
         <a class="btn btn-primary btn-sm" href="#download">Download</a>
         <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="mobileMenu" aria-label="Toggle menu">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M4 7h16M4 17h16"/>
-          </svg>
+          <span class="ham-line"></span>
+          <span class="ham-line"></span>
         </button>
       </div>
     </div>
@@ -229,19 +277,19 @@
       <div class="wrap">
         <div class="ledger-grid">
           <div class="ledger-item">
-            <div class="ledger-val tabular">144 MiB</div>
+            <div class="ledger-val tabular" data-count="144" data-suffix=" MiB">144 MiB</div>
             <div class="ledger-label">Full Windows x64 zip with Vulkan &amp; CPU llama.cpp</div>
           </div>
           <div class="ledger-item">
-            <div class="ledger-val tabular">250 pages</div>
+            <div class="ledger-val tabular" data-count="250" data-suffix=" pages">250 pages</div>
             <div class="ledger-label">PDF, Word, PowerPoint &amp; ODT chat attachment limit</div>
           </div>
           <div class="ledger-item">
-            <div class="ledger-val tabular">4 GB VRAM</div>
+            <div class="ledger-val tabular" data-count="4" data-suffix=" GB VRAM">4 GB VRAM</div>
             <div class="ledger-label">Local Fast mode verified on a GTX 1650 laptop</div>
           </div>
           <div class="ledger-item">
-            <div class="ledger-val tabular">0 bytes</div>
+            <div class="ledger-val tabular" data-count="0" data-suffix=" bytes">0 bytes</div>
             <div class="ledger-label">Telemetry sent or live webcam frames written to disk</div>
           </div>
         </div>
@@ -254,7 +302,7 @@
         <div class="section-head">
           <h2 class="ts-title">See it run.</h2>
           <p>
-            Open the launch film straight in the browser with instant playback, or inspect the upcoming 1× real-world Computer Use recordings captured offline in Local Fast mode on an entry-level 4 GB VRAM laptop.
+            Open the 46 s v2.3.0 launch film straight in the browser with instant playback, or inspect four live, unedited 1× real-world Computer Use recordings captured offline in Local Fast mode on an entry-level 4 GB VRAM laptop.
           </p>
         </div>
 
@@ -948,7 +996,8 @@ dotnet run --project src/Nothing -c Release</pre>
     </div>
   </footer>
 
-  <!-- GSAP 3.15 (free Standard No-Charge License via Webflow) -->
+  <!-- Smooth Scroll + GSAP 3.15 (free Standard No-Charge License via Webflow) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/lenis@1.3.11/dist/lenis.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/Flip.min.js"></script>

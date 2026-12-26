@@ -591,7 +591,7 @@ code {
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--line);
   cursor: pointer;
-  transition: all 0.2s var(--ease);
+  transition: background-color 0.22s var(--ease), color 0.22s var(--ease), border-color 0.22s var(--ease), transform 0.16s var(--ease);
 }
 
 .mode-chip:hover {
@@ -787,15 +787,18 @@ code {
 
 .clip-btn-top {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 10px;
   margin-bottom: 4px;
 }
 
 .clip-btn-title {
   font-weight: 600;
   font-size: 0.95rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .clip-btn-time {
@@ -1924,4 +1927,716 @@ h1, h2, h3, h4, p, li, dd, td, th, summary, a {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+  .preloader, .cursor-dot, .cursor-ring, .scroll-progress, .chapter-rail {
+    display: none !important;
+  }
+}
+
+/* =====================================================================
+   FLAGSHIP MOTION & INTERACTION SYSTEM
+   Custom scrollbar, boot curtain, glass-island nav, grain, progress rail,
+   chapter ticks, precision cursor, magnetic press, spotlight sheen,
+   3D perspective cards, smooth FAQ & screenshot lightbox.
+   ===================================================================== */
+
+/* 1. Custom Obsidian Precision Scrollbar */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) #070708;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #070708;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.20);
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.44);
+}
+
+::-webkit-scrollbar-corner {
+  background: #070708;
+}
+
+/* Lenis smooth scroll integration */
+html.lenis, html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+/* 2. Boot Preloader Curtain */
+.preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: #070708;
+  display: grid;
+  place-items: center;
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 0.58s cubic-bezier(0.76, 0, 0.24, 1), opacity 0.35s ease;
+  pointer-events: all;
+}
+
+.preloader.is-done {
+  clip-path: inset(0 0 100% 0);
+  pointer-events: none;
+}
+
+.preloader.is-hidden {
+  display: none;
+}
+
+.preloader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: min(260px, 72vw);
+}
+
+.preloader-mark .pm-path {
+  stroke-dasharray: 28;
+  stroke-dashoffset: 28;
+  animation: pmDraw 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.preloader-mark .pm-dot {
+  transform-origin: 32px 32px;
+  transform: scale(0);
+  animation: pmPop 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.25s forwards;
+}
+
+@keyframes pmDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes pmPop {
+  to { transform: scale(1); }
+}
+
+.preloader-word {
+  font-size: 1.5rem;
+  font-weight: 630;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.preloader-meta {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+
+.preloader-rail {
+  width: 100%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  border-radius: 99px;
+}
+
+.preloader-bar {
+  width: 100%;
+  height: 100%;
+  background: var(--ink);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+/* 3. Fixed Atmospheric Sensor Grain */
+.grain-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  pointer-events: none;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+/* 4. Hairline Top Scroll Progress Rail */
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 120;
+  pointer-events: none;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.35), #ffffff 70%, var(--good));
+}
+
+/* 5. Floating Glass Island Nav Transition */
+.nav {
+  transition:
+    top 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    left 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    right 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.35s var(--ease),
+    border-color 0.35s var(--ease),
+    box-shadow 0.45s var(--ease);
+}
+
+@media (min-width: 960px) {
+  .nav.scrolled {
+    top: 12px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: calc(100% - 48px);
+    max-width: 1080px;
+    height: 54px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(12, 12, 14, 0.72);
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    box-shadow: 0 22px 58px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+}
+
+.nav-links a {
+  position: relative;
+  padding: 4px 0;
+}
+
+.nav-links a::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-links a:hover::after,
+.nav-links a.is-current::after {
+  transform: scaleX(1);
+}
+
+.nav-links a.is-current {
+  color: var(--ink);
+}
+
+/* Morphing two-line mobile hamburger -> X */
+.nav-toggle {
+  position: relative;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ham-line {
+  display: block;
+  width: 16px;
+  height: 1.5px;
+  background: currentColor;
+  border-radius: 2px;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.nav-toggle[aria-expanded="true"] .ham-line:first-child {
+  transform: translateY(3.25px) rotate(45deg);
+}
+
+.nav-toggle[aria-expanded="true"] .ham-line:last-child {
+  transform: translateY(-3.25px) rotate(-45deg);
+}
+
+/* Animated fullscreen mobile menu reveal */
+.mobile-menu {
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-10px);
+  transition: opacity 0.28s var(--ease), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mobile-menu.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.mobile-menu a {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 0.34s var(--ease), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+}
+
+.mobile-menu.open a {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.mobile-menu.open a:nth-child(2) { transition-delay: 0.03s; }
+.mobile-menu.open a:nth-child(3) { transition-delay: 0.06s; }
+.mobile-menu.open a:nth-child(4) { transition-delay: 0.09s; }
+.mobile-menu.open a:nth-child(5) { transition-delay: 0.12s; }
+.mobile-menu.open a:nth-child(6) { transition-delay: 0.15s; }
+.mobile-menu.open a:nth-child(7) { transition-delay: 0.18s; }
+.mobile-menu.open a:nth-child(8) { transition-delay: 0.21s; }
+.mobile-menu.open a:nth-child(9) { transition-delay: 0.24s; }
+
+/* 6. Minimal Floating Chapter Rail (desktop wide screens) */
+.chapter-rail {
+  position: fixed;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 90;
+  display: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+@media (min-width: 1320px) {
+  .chapter-rail {
+    display: flex;
+  }
+}
+
+.ch-tick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.ch-tick::after {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease;
+}
+
+.ch-tick:hover::after,
+.ch-tick.active::after {
+  width: 24px;
+  background: var(--ink);
+}
+
+.ch-label {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--ink);
+  background: rgba(14, 14, 16, 0.86);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(6px);
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease), transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ch-tick:hover .ch-label {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* 7. Precision Custom Cursor (fine pointer desktop only) */
+.cursor-dot,
+.cursor-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 500;
+  opacity: 0;
+  transform: translate(-100px, -100px);
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body.has-custom-cursor {
+    cursor: none;
+  }
+  body.has-custom-cursor a,
+  body.has-custom-cursor button,
+  body.has-custom-cursor summary,
+  body.has-custom-cursor label,
+  body.has-custom-cursor .clip-btn {
+    cursor: none;
+  }
+  body.has-custom-cursor input,
+  body.has-custom-cursor textarea,
+  body.has-custom-cursor select {
+    cursor: text;
+  }
+  .cursor-dot,
+  .cursor-ring {
+    display: grid;
+    place-items: center;
+  }
+}
+
+.cursor-dot {
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: #ffffff;
+  mix-blend-mode: difference;
+  transition: opacity 0.2s ease, scale 0.16s var(--ease);
+}
+
+.cursor-ring {
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  background: transparent;
+  transition:
+    opacity 0.22s ease,
+    width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    margin 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    scale 0.16s var(--ease);
+}
+
+.cursor-ring .cursor-tag {
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #080809;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.cursor-ring.is-hover {
+  width: 48px;
+  height: 48px;
+  margin-left: -24px;
+  margin-top: -24px;
+  border-color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.cursor-ring.is-tag {
+  width: 66px;
+  height: 66px;
+  margin-left: -33px;
+  margin-top: -33px;
+  border-color: #ffffff;
+  background: #ffffff;
+}
+
+.cursor-ring.is-tag .cursor-tag {
+  opacity: 1;
+}
+
+.cursor-ring.is-down {
+  scale: 0.80;
+}
+
+.cursor-dot.is-down {
+  scale: 0.70;
+}
+
+/* 8. Specular Cursor-Tracking Spotlight Sheen & Press Scale 0.96 */
+.btn:not(:disabled):active,
+.mode-chip:not(:disabled):active,
+.clip-btn:not(:disabled):active,
+.hud-send:not(:disabled):active,
+.anchor-btn:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  --mx: 50%;
+  --my: 50%;
+}
+
+.spotlight-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.35s var(--ease);
+  background: radial-gradient(360px circle at var(--mx) var(--my), rgba(255, 255, 255, 0.085), transparent 60%);
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+.spotlight-card > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* Preserve full hardware-callout overlay stacking */
+.hardware-callout.spotlight-card > img,
+.hardware-callout.spotlight-card > .hardware-callout-scrim {
+  position: absolute;
+  z-index: 0;
+}
+.hardware-callout.spotlight-card > .hardware-callout-scrim {
+  z-index: 1;
+}
+.hardware-callout.spotlight-card > .hardware-callout-copy {
+  z-index: 3;
+}
+
+/* Subtle 3D tilt container smoothing */
+.tilt-card {
+  transform-style: preserve-3d;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease;
+}
+
+.tilt-card.is-tilting {
+  transition: transform 0.08s linear, border-color 0.25s ease;
+}
+
+/* Zoomable real UI screenshots */
+.media-frame img,
+#cuSettingsImg {
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.media-frame:hover img,
+.engine-shot:hover img {
+  transform: scale(1.022);
+}
+
+/* Theater perspective frame */
+.theater-shell {
+  perspective: 1400px;
+}
+
+.video-player-card,
+.video-stage {
+  transform-origin: center top;
+}
+
+/* Living status dot pulse */
+.live-dot,
+.hud-orb-dot {
+  animation: livePulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes livePulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(108, 229, 150, 0.14); }
+  50% { box-shadow: 0 0 0 7px rgba(108, 229, 150, 0.03); }
+}
+
+.hud-preview {
+  transition: border-color 0.32s var(--ease), box-shadow 0.38s var(--ease);
+}
+
+.hud-preview:hover,
+.hud-preview:focus-within {
+  border-color: rgba(255, 255, 255, 0.30);
+  box-shadow: 0 32px 92px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Sliding pill active indicator container */
+.has-slider {
+  position: relative;
+}
+
+.tab-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  pointer-events: none;
+  z-index: 0;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), width 0.36s cubic-bezier(0.22, 1, 0.36, 1), height 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.has-slider > button,
+.has-slider > .mode-chip {
+  position: relative;
+  z-index: 1;
+}
+
+.has-slider > .active {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #080809 !important;
+}
+
+/* Screenshot Lightbox Modal */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 450;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s var(--ease);
+}
+
+.lightbox:not([hidden]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lightbox[hidden] {
+  display: none;
+}
+
+.lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 6, 8, 0.88);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+.lightbox-dialog {
+  position: relative;
+  z-index: 2;
+  max-width: min(1160px, 94vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  transform: scale(0.95) translateY(12px);
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lightbox:not([hidden]).is-open .lightbox-dialog {
+  transform: scale(1) translateY(0);
+}
+
+.lightbox-dialog img {
+  max-width: 100%;
+  max-height: 78vh;
+  border-radius: 16px;
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.8);
+}
+
+.lightbox-cap {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--secondary);
+  text-align: center;
+  max-width: 68ch;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: -16px;
+  right: -16px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: #141416;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.22s var(--ease), background-color 0.2s ease;
+}
+
+.lightbox-close:hover {
+  background: var(--ink);
+  color: #080809;
+  transform: rotate(90deg);
+}
+
+/* Smooth FAQ transition cue */
+.faq-item {
+  transition: border-color 0.25s ease;
+}
+
+.faq-item summary {
+  transition: color 0.2s ease;
+}
+
+.faq-item summary::after {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.faq-item[open] summary::after {
+  transform: rotate(45deg);
+}
+
+/* Subtle metallic sheen on primary CTA */
+.btn-primary {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(105deg, transparent, rgba(0, 0, 0, 0.14), transparent);
+  transform: skewX(-20deg);
+  transition: left 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.btn-primary:hover::after {
+  left: 150%;
+}
+
+/* Anchored interactive monitor floating label spring transition */
+#floatingPreviewLabel {
+  transition: top 0.42s cubic-bezier(0.22, 1, 0.36, 1), left 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Blackout curtain wipe */
+#blackoutWindow {
+  transition: background-color 0.28s var(--ease), border-color 0.28s var(--ease);
 }
