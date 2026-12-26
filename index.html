@@ -33,6 +33,21 @@
     <link rel="stylesheet" href="font.css" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="preload" as="image" href="media/current.webp" />
+    <script>
+      (() => {
+        const root = document.documentElement;
+        let on = true;
+        try {
+          on = localStorage.nothingMotion !== "off";
+        } catch {}
+        if (!on) return;
+        root.classList.add("motion", "loading");
+        // If a script fails, show the plain page instead of the loading screen.
+        setTimeout(() => {
+          if (root.classList.contains("loading")) root.classList.remove("motion", "loading");
+        }, 9000);
+      })();
+    </script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -61,10 +76,18 @@
     </script>
     <script defer src="vendor/gsap.min.js"></script>
     <script defer src="vendor/ScrollTrigger.min.js"></script>
+    <script defer src="vendor/lenis.min.js"></script>
     <script defer src="demos-config.js"></script>
     <script defer src="app.js"></script>
+    <script defer src="player.js"></script>
+    <script defer src="silk.js"></script>
+    <script defer src="motion.js"></script>
   </head>
   <body>
+    <div id="loader" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path class="tl" d="M27 16H17C16 16 16 16 16 17V27"/><path class="br" d="M37 48H47C48 48 48 48 48 47V37"/><circle cx="32" cy="32" r="4"/></svg><b>0</b></div>
+    <canvas id="silk" aria-hidden="true"></canvas>
+    <div id="glow" aria-hidden="true"></div>
+    <div id="progress" aria-hidden="true"></div>
     <header>
       <a class="brand" href="#overview"
         ><img src="favicon.svg" width="34" height="34" alt="" />Nothing</a
@@ -82,6 +105,7 @@
     </header>
     <main>
       <section id="overview">
+        <div class="hero">
         <div class="silk"></div>
         <div class="intro">
           <h1>Nothing</h1>
@@ -101,10 +125,11 @@
           ><img src="media/overlay.png" alt="Tour the Nothing desktop overlay"
         /></a>
         <a class="scroll" href="#tour">Explore ↓</a>
+        </div>
       </section>
       <section id="tour" aria-label="Desktop tour">
         <div class="stage">
-          <div class="depth">
+          <div class="depth-wrap"><div class="depth">
             <img src="media/chat.png" alt="Full chat with the tool composer" />
             <img
               src="media/conversation.png"
@@ -118,8 +143,8 @@
               src="media/settings.png"
               alt="Appearance and workspace settings"
             />
-          </div>
-          <div class="captions">
+          </div></div>
+          <div class="captions-wrap"><div class="captions">
             <article>
               <small>Desktop chat</small>
               <h2>Room to think.</h2>
@@ -154,8 +179,16 @@
               </p>
               <button data-still="keys">View shortcut settings ↗</button>
             </article>
-          </div>
+          </div></div>
           <div class="steps" aria-label="Tour controls"></div>
+        </div>
+      </section>
+      <section id="keys" aria-label="Keyboard shortcuts and accent colors">
+        <div class="keystage">
+          <h2 id="keyname">Open the overlay.</h2>
+          <div class="combo" aria-hidden="true"></div>
+          <div class="combos" role="group" aria-label="Show a shortcut"></div>
+          <div class="accents" role="group" aria-label="Preview an accent color"></div>
         </div>
       </section>
       <section class="section" id="features">
@@ -223,11 +256,7 @@
       <section class="section" id="demos">
         <small>Computer Use</small>
         <h2>Watch it work.</h2>
-        <p>Recorded locally at 1× speed. Every run plays unedited.</p>
-        <div class="switch">
-          <button aria-pressed="true">Windows VM · Saved routines</button
-          ><button aria-pressed="false">HP Victus · Local Fast</button>
-        </div>
+        <p>Real recordings at 1× speed, unedited.</p>
         <div class="screen">
           <button id="poster" aria-label="Play selected demo">
             <img loading="lazy" src="media/live-form.jpg" alt="" /><span
@@ -236,13 +265,17 @@
           </button>
           <div id="playlist"></div>
         </div>
-        <p id="machine"></p>
+        <p id="machine">Recorded on a Windows Server 2022 VM. Saved routines replay locally without model planning.</p>
         <details>
           <summary>Full recording specifications</summary>
           <dl></dl>
         </details>
       </section>
+      <section id="wall" aria-hidden="true">
+        <div class="wallstage"><div class="plane"></div><p class="walltext">Everything in one app.</p></div>
+      </section>
       <section class="section" id="install">
+        <div class="seal"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path class="tl" d="M27 16H17C16 16 16 16 16 17V27"/><path class="br" d="M37 48H47C48 48 48 48 48 47V37"/><circle cx="32" cy="32" r="4"/></svg></div>
         <h2>Bring Nothing to Windows.</h2>
         <p>Free and open source for Windows 10 and 11.</p>
         <a
@@ -251,8 +284,7 @@
           >Download latest release ↓</a
         >
         <p>
-          Tour and film show the development build.
-          <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"
+          The redesigned app arrives in v2.4.0. The current download is v2.3.0. <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"
             >Release notes ↗</a
           >
         </p>
@@ -263,15 +295,39 @@
       ><a href="https://github.com/Navdeesh-Official/Nothing/tree/main/docs"
         >Documentation ↗</a
       ><a href="https://github.com/Navdeesh-Official/Nothing">GitHub ↗</a
-      ><button data-play="archive">Original film</button>
+      ><button id="motion" aria-pressed="true">Motion: on</button>
     </footer>
     <dialog aria-labelledby="caption">
-      <div>
-        <span id="caption"></span
-        ><button aria-label="Close" id="close">×</button>
+      <canvas id="aura" width="48" height="27" aria-hidden="true"></canvas>
+      <svg id="infinity" viewBox="-60 0 220 100" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="ribbon"><stop stop-color="#5a78ff"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#ff66d0"/></linearGradient>
+        </defs>
+        <path d="M50 50C78 4 146 4 146 50S78 96 50 50S-46 4 -46 50S22 96 50 50Z" pathLength="100"/><path d="M50 50C78 4 146 4 146 50S78 96 50 50S-46 4 -46 50S22 96 50 50Z" pathLength="100"/><path d="M50 50C78 4 146 4 146 50S78 96 50 50S-46 4 -46 50S22 96 50 50Z" pathLength="100"/>
+      </svg>
+      <div id="player">
+        <video playsinline></video>
+        <img alt="" />
+        <button id="bigplay" aria-label="Play"><span class="play"></span></button>
+        <div id="top">
+          <span id="caption"></span><button aria-label="Close" id="close">×</button>
+        </div>
+        <div id="controls">
+          <button id="toggle" aria-label="Play"><span class="play"></span></button>
+          <span id="time">0:00</span>
+          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek" />
+          <button id="loop" aria-label="Loop forever" aria-pressed="false" title="Loop forever">
+            <svg viewBox="-60 -6 220 112" aria-hidden="true"><path d="M50 50C78 4 146 4 146 50S78 96 50 50S-46 4 -46 50S22 96 50 50Z"/><path d="M50 50C78 4 146 4 146 50S78 96 50 50S-46 4 -46 50S22 96 50 50Z" pathLength="100"/></svg>
+          </button>
+          <button id="mute" aria-label="Mute" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="sound" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.6 7.6 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5m0-5l-5 5"/></svg>
+          </button>
+          <input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume" />
+          <button id="full" aria-label="Full screen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v5M14 19h5v-5"/></svg>
+          </button>
+        </div>
       </div>
-      <video controls playsinline></video>
-      <img alt="" />
     </dialog>
   </body>
 </html>
