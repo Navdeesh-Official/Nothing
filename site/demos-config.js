@@ -16,14 +16,14 @@ window.NOTHING_DEMOS = {
     {
       id: 'launch',
       title: 'v2.3.0 Product Launch Film',
-      tag: '46 s · 1080p · Silent master',
+      tag: '46 s · 1080p · Original score',
       speed: 'Product overview + 1× cut-in',
       runtime: '0:46',
       src: 'media/nothing-launch.mp4',
       poster: 'media/launch-poster.jpg',
-      hasAudio: false,
+      hasAudio: true,
       available: true,
-      summary: 'HUD capsule & idle orb, full chat & 250-page docs, editable Office decks, Settings Hub & MCP server, Local vs. ChatGPT OAuth, unedited 1× live task triage on a 4 GB GTX 1650, floating RPS scoreboard, pixel-level blackout, and Nothing --doctor.'
+      summary: '46-second 1080p film featuring the desktop overlay, document chat, editable slides, local image generation, voice, local and cloud settings, and a complete 1× task board run on a GTX 1650.'
     },
     {
       id: 'cu-onboarding',
