@@ -153,6 +153,30 @@ internal static class AppUpdater
         return true;
     }
 
+    // The release page redirects to /releases/tag/<tag>.
+    internal static string? TagFromReleaseUrl(Uri? url)
+    {
+        string path = url?.AbsolutePath ?? "";
+        const string marker = "/releases/tag/";
+        int at = path.IndexOf(marker, StringComparison.Ordinal);
+        string tag = at < 0 ? "" : path[(at + marker.Length)..].Trim('/');
+        return tag.Length > 0 && !tag.Contains('/') ? tag : null;
+    }
+
+    private static async Task<UpdateCheckResult> CheckReleasePageAsync(string current, NothingEditionKind edition, CancellationToken cancellation)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, ReleasesPageUrl);
+        req.Headers.Accept.ParseAdd("text/html");
+        using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode || TagFromReleaseUrl(resp.RequestMessage?.RequestUri) is not { } tag)
+            return new(false, current, edition, null, $"GitHub returned HTTP {(int)resp.StatusCode}.");
+        string file = $"Nothing-{tag}-win-x64{(edition == NothingEditionKind.Full ? "" : "-slim")}.zip";
+        string files = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{tag}/";
+        string version = tag.TrimStart('v', 'V');
+        var info = new UpdateInfo(tag, version, "", ReleasesPageUrl, file, files + file, 0, files + "SHA256SUMS.txt", edition);
+        return new(IsNewerVersion(version, current), current, edition, info);
+    }
+
     public static async Task<UpdateCheckResult> CheckForUpdateAsync(string installRoot, CancellationToken cancellation = default)
     {
         string current = GetCurrentVersion();
@@ -161,8 +185,9 @@ internal static class AppUpdater
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
             using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false);
+            // GitHub limits API requests per network, so shared networks can be refused here.
             if (!resp.IsSuccessStatusCode)
-                return new(false, current, edition, null, $"GitHub returned HTTP {(int)resp.StatusCode}.");
+                return await CheckReleasePageAsync(current, edition, cancellation).ConfigureAwait(false);
 
             using Stream stream = await resp.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
             using JsonDocument doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellation).ConfigureAwait(false);
