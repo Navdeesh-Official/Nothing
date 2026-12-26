@@ -29,6 +29,7 @@
     <EmbeddedResource Include="Laptop/BlankDeck.pptx" LogicalName="Nothing.BlankDeck.pptx" />
     <Resource Include="Nothing.ico" />
     <Resource Include="Views/Current.jpg" />
+    <Resource Include="Views/CurrentLight.jpg" />
     <InternalsVisibleTo Include="Nothing.ComputerUse.Tests" />
   </ItemGroup>
 </Project>

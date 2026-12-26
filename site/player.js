@@ -1,4 +1,7 @@
-// Custom controls. The aura is the current frame, drawn tiny and blurred behind the player.
+"use strict";
+// Custom controls. Playback comes first: the aura samples the film six times a second into a
+// tiny canvas, and the ribbon is painted at a low resolution. Neither uses a CSS filter.
+{
 const aura = find("#aura");
 const light = aura.getContext("2d");
 const seek = find("#seek");
@@ -31,17 +34,75 @@ function paint() {
 }
 function draw(source) {
   try {
-    light.globalAlpha = animated ? 0.14 : 1;
-    light.drawImage(source, 0, 0, aura.width, aura.height);
+    light.globalAlpha = 0.3;
+    light.filter = "blur(3px)";
+    light.drawImage(source, 6, 4, aura.width - 12, aura.height - 8);
   } catch { /* The first frame has not arrived. */ }
 }
-function tick() {
+
+const ribbon = find("#infinity");
+const ink = ribbon.getContext("2d");
+const loopPath = Array.from({ length: 241 }, (_, i) => {
+  const a = (i / 240) * Math.PI * 2;
+  const d = 1 + Math.sin(a) ** 2;
+  return [480 + (455 * Math.cos(a)) / d, 270 + (640 * Math.sin(a) * Math.cos(a)) / d];
+});
+function strand(from, to, width, color) {
+  ink.beginPath();
+  for (let i = from; i <= to; i++) ink.lineTo(...loopPath[((i % 240) + 240) % 240]);
+  ink.lineWidth = width;
+  ink.strokeStyle = color;
+  ink.stroke();
+}
+function paintRibbon(time) {
+  ink.clearRect(0, 0, 960, 540);
+  ink.lineCap = ink.lineJoin = "round";
+  strand(0, 240, 1, "#ffffff2b");
+  const head = Math.round((time / (video.loop ? 4200 : 8000)) * 240);
+  for (const [offset, color] of [[0, "#7d8cff"], [120, "#ff79d6"]]) {
+    for (let k = 0; k < 6; k++) {
+      const start = head + offset + k * 6;
+      ink.globalAlpha = (k + 1) / 6;
+      strand(start, start + 6, 10, color + "38");
+      strand(start, start + 6, 2.4, k > 3 ? "#ffffff" : color);
+    }
+    ink.globalAlpha = 1;
+  }
+}
+let painted = 0;
+let sampled = 0;
+let opened = 0;
+// 1 is full effect. Each second with dropped frames halves the effect rate, down to a still ribbon.
+let ease = 1;
+let checked = 0;
+let last = { droppedVideoFrames: 0, totalVideoFrames: 0 };
+function protect(time) {
+  if (time - checked < 1000 || video.paused || !video.getVideoPlaybackQuality) return;
+  checked = time;
+  const now = video.getVideoPlaybackQuality();
+  const total = now.totalVideoFrames - last.totalVideoFrames;
+  const dropped = now.droppedVideoFrames - last.droppedVideoFrames;
+  last = now;
+  if (total > 15 && dropped / total > 0.12) ease = Math.min(16, ease * 2);
+}
+function tick(time) {
   if (!dialog.open) return;
-  if (!video.hidden) {
-    if (video.readyState > 1) draw(video);
+  frame = requestAnimationFrame(tick);
+  if (video.hidden || document.hidden) return;
+  opened ||= time;
+  protect(time);
+  if (time - sampled > 160 * Math.min(ease, 4) && video.readyState > 1) {
+    sampled = time;
+    if (!document.fullscreenElement) draw(video);
     paint();
   }
-  frame = requestAnimationFrame(tick);
+  // The ribbon runs in front while the film opens and after it ends, then clears out of the way.
+  const front = time - opened < 2300 || video.ended;
+  dialog.classList.toggle("front", front);
+  if (animated && !document.fullscreenElement && ease < 16 && time - painted > (front ? 30 : 60) * ease) {
+    painted = time;
+    paintRibbon(time);
+  }
 }
 new MutationObserver(() => {
   cancelAnimationFrame(frame);
@@ -49,11 +110,13 @@ new MutationObserver(() => {
   light.clearRect(0, 0, aura.width, aura.height);
   if (video.hidden) {
     light.globalAlpha = 1;
-    photo.decode().then(() => { light.globalAlpha = 1; light.drawImage(photo, 0, 0, aura.width, aura.height); }).catch(() => {});
+    photo.decode().then(() => { light.globalAlpha = 1; light.filter = "blur(3px)"; light.drawImage(photo, 6, 4, aura.width - 12, aura.height - 8); }).catch(() => {});
   }
+  opened = 0;
   sync();
   wake();
-  tick();
+  if (!animated) paintRibbon(0);
+  frame = requestAnimationFrame(tick);
 }).observe(dialog, { attributeFilter: ["open"] });
 
 function sync() {
@@ -95,12 +158,7 @@ function fullscreen() {
   else video.webkitEnterFullscreen?.();
 }
 find("#full").onclick = fullscreen;
-dialog.addEventListener("pointermove", (e) => {
-  wake();
-  if (!animated || document.fullscreenElement) return;
-  gsap.to(box, { rotationY: (e.clientX / innerWidth - 0.5) * 5, rotationX: (0.5 - e.clientY / innerHeight) * 4, transformPerspective: 1600, duration: 0.8 });
-});
-document.addEventListener("fullscreenchange", () => gsap.set(box, { clearProps: "transform" }));
+dialog.addEventListener("pointermove", wake);
 dialog.addEventListener("keydown", (e) => {
   wake();
   if (video.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -122,3 +180,4 @@ dialog.addEventListener("keydown", (e) => {
   e.preventDefault();
   actions[key]();
 });
+}

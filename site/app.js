@@ -9,7 +9,7 @@ function glide(top) {
 }
 const tour = find("#tour");
 const articles = all("article");
-const panels = all(".depth img");
+const panels = all(".depth > *");
 const steps = articles.map((article, index) => {
   const button = document.createElement("button");
   button.ariaLabel = article.querySelector("small").textContent;
@@ -31,14 +31,19 @@ function renderTour(position) {
     const active = index === current;
     const tilt = animated ? gsap.utils.clamp(-1, 1, distance) : 0;
     const near = gsap.utils.clamp(0, 1, (0.66 - Math.abs(distance)) * 5);
+    // One continuous path: each panel appears on the side where the last one left.
+    const exit = index % 2 ? 1 : -1;
+    const side = tilt > 0 ? -exit : exit;
+    const away = Math.abs(tilt);
+    const travel = innerWidth > 800 ? 46 : 30;
     gsap.set(panels[index], {
       autoAlpha: animated ? near : Number(active),
-      rotationY: -tilt * 78,
-      rotationX: tilt * 26,
-      rotationZ: tilt * -7,
-      z: tilt > 0 ? -tilt * 1500 : -tilt * 620,
-      xPercent: tilt * 34,
-      yPercent: -50 + tilt * 22,
+      rotationY: -side * away * 74,
+      rotationX: away * 18,
+      rotationZ: side * away * 7,
+      z: away * 420,
+      xPercent: side * away * travel * (index === articles.length - 1 ? 1.7 : 1),
+      yPercent: -50 - away * 10,
     });
     gsap.set(article, {
       autoAlpha: animated ? gsap.utils.clamp(0, 1, (0.5 - Math.abs(distance)) * 7) : Number(active),
@@ -71,13 +76,15 @@ ScrollTrigger.create({
 updateTour();
 
 const preview = find("#preview");
-let still = "conversation";
+let still = preview.firstElementChild;
 for (const detail of all("details[data-image]")) {
   detail.name = "features";
   detail.ontoggle = () => {
     if (detail.open) {
-      still = detail.dataset.image;
-      preview.firstElementChild.src = "media/" + still + ".png";
+      still.dataset.shot = detail.dataset.image;
+      if (detail.dataset.flip === undefined) delete still.dataset.flip;
+      else still.dataset.flip = "";
+      still.src = shot(still.dataset.shot, flipped(still));
       preview.firstElementChild.alt =
         detail.querySelector("summary").textContent;
       if (animated)
@@ -115,11 +122,10 @@ function play(id) {
     /* Native controls remain available when autoplay is blocked. */
   });
 }
-function enlarge(name) {
-  photo.src = "media/" + name + ".png";
-  photo.alt =
-    name === "keys" ? "Keyboard shortcuts" : preview.firstElementChild.alt;
-  show(photo.alt, false);
+function enlarge(name, flip, title) {
+  photo.src = shot(name, flip);
+  photo.alt = title;
+  show(title, false);
 }
 find("#close").onclick = () => dialog.close();
 dialog.onclick = (e) => {
@@ -134,9 +140,9 @@ dialog.onclose = () => {
   url.searchParams.delete("play");
   history.replaceState(null, "", url);
 };
-preview.onclick = () => enlarge(still);
+preview.onclick = () => enlarge(still.dataset.shot, flipped(still), still.alt);
 all("[data-still]").forEach(
-  (button) => (button.onclick = () => enlarge(button.dataset.still)),
+  (button) => (button.onclick = () => enlarge(button.dataset.still, false, "Keyboard shortcuts")),
 );
 all("[data-play]").forEach(
   (button) => (button.onclick = () => play(button.dataset.play)),

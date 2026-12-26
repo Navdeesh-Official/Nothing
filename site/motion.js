@@ -1,4 +1,6 @@
+"use strict";
 // Loading, scroll choreography and pointer effects. app.js holds the page's behaviour.
+{
 const motionButton = find("#motion");
 motionButton.textContent = animated ? "Motion: on" : "Motion: off";
 motionButton.ariaPressed = String(animated);
@@ -17,59 +19,95 @@ function split(element) {
 }
 
 const combos = [
-  ["Overlay", "Open the overlay.", ["Ctrl", "Space"]],
-  ["Full chat", "Open the full chat.", ["Ctrl", "I"]],
-  ["Computer Use", "Hand over the screen.", ["Alt", "Space"]],
-  ["Live Call", "Start talking.", ["Ctrl", "Alt", "V"]],
+  ["Overlay", "Open the overlay.", ["Ctrl", "Space"], "overlay"],
+  ["Full chat", "Open the full chat.", ["Ctrl", "I"], "chat"],
+  ["Computer Use", "Hand over the screen.", ["Alt", "Space"], "hud"],
+  ["Live Call", "Start talking.", ["Ctrl", "Alt", "V"], "voice"],
 ];
+const opened = find(".opened");
 const comboButtons = combos.map(([label], index) => {
   const button = document.createElement("button");
   button.textContent = label;
   button.onclick = () => {
     clearInterval(cycle);
+    cycle = -1;
     showCombo(index);
   };
   find(".combos").append(button);
   return button;
 });
+const voice = '<svg class="voice" viewBox="-300 -100 600 200">' + Array.from({ length: 33 }, (_, i) => '<rect x="' + (i * 18 - 291) + '" y="-3" width="6" height="6" rx="3" style="--i:' + i + ";--h:" + (4 + 22 * Math.exp(-(((i - 16) / 8) ** 2))).toFixed(1) + '"/>').join("") + "</svg>";
 let combo = -1;
+let scene;
+let cycle = 0;
+// Keys go down one after another and stay down together, as a real shortcut does.
 function showCombo(index) {
-  if (index === combo) return;
+  const [, title, keys, result] = combos[index];
+  if (index === combo) return press(0);
   combo = index;
   comboButtons.forEach((button, i) => (button.ariaPressed = String(i === index)));
-  const [, title, keys] = combos[index];
-  const heading = find("#keyname");
-  heading.textContent = title;
-  find(".combo").innerHTML = keys.map((key) => '<span class="cap' + (key === "Space" ? " wide" : "") + '"><i>' + key + "</i></span>").join("");
-  if (!animated) return;
-  gsap.from(split(heading), { yPercent: 115, rotation: 5, duration: 0.9, stagger: 0.06, ease: "expo.out" });
-  gsap.timeline()
-    .from(".cap", { y: -260, z: 500, rotationX: 75, rotationZ: () => gsap.utils.random(-30, 30), opacity: 0, duration: 0.85, stagger: 0.09, ease: "back.out(1.3)" })
-    .to(".cap i", { y: 15, duration: 0.09, stagger: 0.1, yoyo: true, repeat: 1, ease: "power2.in" })
-    .fromTo(".combo", { "--pulse": 0 }, { "--pulse": 1, duration: 1.1, ease: "expo.out" }, "<0.1");
-}
-showCombo(0);
-let cycle = 0;
-
-const accents = [["White", "#ffffff"], ["Iris", "#c5b7ff"], ["Ocean", "#84cdff"], ["Mint", "#79e1b9"], ["Amber", "#ffcc80"], ["Rose", "#ffa2c1"]];
-accents.forEach(([name, color], index) => {
-  const button = document.createElement("button");
-  button.ariaLabel = name;
-  button.title = name;
-  button.ariaPressed = String(!index);
-  button.style.setProperty("--c", color);
-  button.onclick = () => {
-    all(".accents button").forEach((b) => (b.ariaPressed = String(b === button)));
-    document.documentElement.style.setProperty("--accent", index ? color : "#bcafff");
-    const [r, g, b] = gsap.utils.splitColor(color).map((v) => v / 255);
-    gsap.to(silk, { mix: index ? 0.82 : 0, duration: 1.1 });
-    gsap.to(silk.tint, { 0: r, 1: g, 2: b, duration: 1.1 });
+  scene?.kill();
+  const swap = () => {
+    find("#keyname").textContent = title;
+    opened.innerHTML = result === "voice" ? voice : '<img data-shot="' + result + '" src="' + shot(result) + '" alt="">';
+    find(".combo").innerHTML = keys.map((key) => '<span class="cap' + (key === "Space" ? " wide" : "") + '" data-key="' + key.toLowerCase() + '"><b></b><i>' + key + "</i></span>").join('<em>+</em>');
   };
-  find(".accents").append(button);
-});
+  if (!animated || !find(".cap")) {
+    swap();
+    if (animated) press(0);
+    else all(".cap").forEach((cap) => cap.classList.add("down"));
+    return;
+  }
+  scene = gsap.timeline()
+    .to(opened.firstElementChild, { y: -70, z: -260, opacity: 0, duration: 0.28, ease: "power2.in" }, 0)
+    .to("#keyname .mask > span, #keyname:not(:has(.mask))", { yPercent: -115, duration: 0.28, stagger: 0.02, ease: "power2.in" }, 0)
+    .add(() => all(".cap").forEach((cap) => cap.classList.remove("down")), 0)
+    .to(".cap, .combo em", { y: 46, opacity: 0, duration: 0.24, stagger: 0.025, ease: "power2.in" }, 0.08)
+    .add(() => {
+      gsap.set("#keyname", { clearProps: "transform" });
+      swap();
+      press(0.32);
+    });
+}
+function press(arrive) {
+  scene?.kill();
+  const caps = all(".cap");
+  const target = opened.firstElementChild;
+  caps.forEach((cap) => cap.classList.remove("down"));
+  gsap.set(target, { opacity: 0 });
+  const words = split(find("#keyname"));
+  scene = gsap.timeline();
+  if (arrive) scene.fromTo(".cap, .combo em", { y: 60, rotationX: -50, opacity: 0 }, { y: 0, rotationX: 0, opacity: 1, duration: 0.55, stagger: 0.05, ease: "back.out(1.6)" }, 0);
+  const first = arrive ? 0.62 : 0.15;
+  caps.forEach((cap, i) => scene.add(() => {
+    cap.classList.add("down");
+    if (i < caps.length - 1) return;
+    const box = cap.getBoundingClientRect();
+    if (box.top < innerHeight && box.bottom > 0) silk.ripple?.(box.left + box.width / 2, box.top + box.height / 2);
+  }, first + i * 0.24));
+  const fire = first + (caps.length - 1) * 0.24 + 0.09;
+  scene
+    .fromTo(".combo", { "--pulse": 0 }, { "--pulse": 1, duration: 1.2, ease: "expo.out" }, fire)
+    .fromTo(target, { y: 210, z: -500, rotationX: -58, scale: 0.45, opacity: 0 }, { y: 0, z: 0, rotationX: 0, scale: 1, opacity: 1, duration: 1.05, ease: "expo.out" }, fire)
+    .fromTo(words, { yPercent: 115, rotation: 5 }, { yPercent: 0, rotation: 0, duration: 0.85, stagger: 0.05, ease: "expo.out" }, fire + 0.05)
+    .add(() => caps.forEach((cap) => cap.classList.remove("down")), fire + 1.35);
+}
+// Pressing the same keys on a real keyboard moves the ones on screen.
+for (const type of ["keydown", "keyup"]) {
+  addEventListener(type, (e) => {
+    const key = { Control: "ctrl", Alt: "alt", " ": "space" }[e.key] || e.key.toLowerCase();
+    find('.cap[data-key="' + CSS.escape(key) + '"]')?.classList.toggle("down", type === "keydown");
+  });
+}
 
-const shots = ["conversation", "settings", "chat", "light", "keys", "cloud", "overlay", "computer"];
-find(".plane").innerHTML = [0, 1, 2, 3].map((c) => '<div class="column">' + [0, 1, 2, 3, 4].map((r) => '<img loading="lazy" src="media/' + shots[(c * 3 + r * 5) % 8] + '.png" alt="">').join("") + "</div>").join("");
+const shots = ["conversation", "settings", "chat", "settings", "keys", "cloud", "overlay", "chat", "hud"];
+find(".plane").innerHTML = [0, 1, 2, 3].map((c) => '<div class="column">' + [0, 1, 2, 3, 4].map((r) => {
+  const n = (c * 2 + r * 5) % 9;
+  return '<img loading="lazy" data-shot="' + shots[n] + '"' + (n === 3 || n === 7 ? " data-flip" : "") + ' src="media/app/chat-white.webp" alt="">';
+}).join("") + "</div>").join("");
+showCombo(0);
+dress();
+if (theme.accent !== "White") setTheme({});
 
 function start() {
   const wide = matchMedia("(min-width: 801px)").matches;
@@ -98,11 +136,35 @@ function start() {
     start: 0,
     end: "max",
     onUpdate: (self) => {
-      gsap.set("#progress", { scaleX: self.progress });
       document.body.classList.toggle("down", self.direction > 0 && self.scroll() > innerHeight * 0.6);
     },
   });
   find("header").addEventListener("focusin", () => document.body.classList.remove("down"));
+
+  const rail = find("#rail");
+  const thumb = rail.firstElementChild;
+  const reach = () => document.documentElement.scrollHeight - innerHeight;
+  let grip = null;
+  const place = () => {
+    const height = Math.max(56, (innerHeight / document.documentElement.scrollHeight) * innerHeight * 2);
+    thumb.style.height = height + "px";
+    thumb.style.transform = "translateY(" + (scrollY / Math.max(1, reach())) * (innerHeight - 20 - height) + "px)";
+  };
+  const drag = (e) => lenis.scrollTo(((e.clientY - 10 - grip) / (innerHeight - 20 - thumb.offsetHeight)) * reach(), { lerp: 0.22 });
+  rail.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const box = thumb.getBoundingClientRect();
+    grip = e.clientY >= box.top && e.clientY <= box.bottom ? e.clientY - box.top : box.height / 2;
+    rail.setPointerCapture(e.pointerId);
+    rail.classList.add("held");
+    drag(e);
+  });
+  rail.addEventListener("pointermove", (e) => grip !== null && drag(e));
+  for (const event of ["pointerup", "pointercancel"]) rail.addEventListener(event, () => { grip = null; rail.classList.remove("held"); });
+  lenis.on("scroll", place);
+  addEventListener("resize", place);
+  ScrollTrigger.addEventListener("refresh", place);
+  place();
 
   // Hero: the wordmark opens and the camera travels through the overlay window.
   const title = find("h1");
@@ -113,9 +175,30 @@ function start() {
     .to(".intro p, .actions, .scroll", { y: -110, opacity: 0, duration: 0.26, stagger: 0.03, ease: "power1.in" }, 0)
     .to(".actions", { visibility: "hidden", duration: 0.01 }, 0.32)
     .to(".float", { y: () => -innerHeight * 0.24, scale: 1.55, duration: 0.55, ease: "power2.inOut" }, 0)
-    .to(".float", { scale: 7, opacity: 0, duration: 0.4, ease: "power3.in" }, 0.55)
     .to(silk, { zoom: 2.1, rise: -0.12, duration: 0.95, ease: "power1.in" }, 0)
     .to(silk, { level: 0.2, duration: 0.3 }, 0.65);
+
+  // The overlay flies past the camera on the way down. On the way up it skips the oversized
+  // part and settles straight back to its normal size.
+  const fly = { shown: 0 };
+  const overlay = find(".float > img");
+  const setFly = () => gsap.set(overlay, { scale: 1 + fly.shown ** 3 * 3.6, opacity: 1 - gsap.utils.clamp(0, 1, fly.shown * 1.15 - 0.15) ** 2 });
+  ScrollTrigger.create({
+    trigger: "#overview",
+    start: "top top",
+    end: "bottom bottom",
+    onUpdate: (self) => {
+      const target = gsap.utils.clamp(0, 1, (self.progress - 0.55) / 0.4);
+      if (self.direction > 0) {
+        gsap.to(fly, { shown: target, duration: 0.25, overwrite: true, onUpdate: setFly });
+      } else {
+        gsap.killTweensOf(fly);
+        fly.shown = 0;
+        // Fade in at normal size only once the tour has cleared.
+        gsap.to(overlay, { scale: 1, opacity: self.progress < 0.8 ? 1 : 0, duration: 0.28, ease: "power3.out", overwrite: "auto" });
+      }
+    },
+  });
 
   // Tour: panels answer the pointer.
   if (fine) {
@@ -166,8 +249,12 @@ function start() {
     start: "top 45%",
     end: "bottom 45%",
     onToggle: ({ isActive }) => {
+      if (cycle === -1) return;
       clearInterval(cycle);
-      if (isActive) cycle = setInterval(() => showCombo((combo + 1) % combos.length), 3200);
+      if (isActive) {
+        press(0);
+        cycle = setInterval(() => showCombo((combo + 1) % combos.length), 4600);
+      }
     },
   });
   gsap.fromTo(silk, { level: 0.62, zoom: 1.35, rise: 0.3 }, { level: 0.1, zoom: 1.8, rise: -0.2, immediateRender: false, scrollTrigger: { trigger: "#features", start: "top bottom", end: "top 25%", scrub: 0.6 } });
@@ -224,7 +311,7 @@ function load(skip) {
     return;
   }
   scrollTo(0, 0);
-  const files = ["current.webp", "overlay.png", "chat.png", "conversation.png", "live-form.jpg", "settings.png"];
+  const files = ["current.webp", "live-form.jpg", ...["overlay", "chat", "conversation", "settings", "hud"].map((name) => shot(name).slice(6))];
   let done = 0;
   const state = { shown: 0 };
   const count = find("#loader b");
@@ -256,3 +343,4 @@ function load(skip) {
   });
 }
 if (animated) start();
+}

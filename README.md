@@ -87,15 +87,15 @@ Nothing is not just a Computer Use loop. Every build ships the complete Windows 
 
 | Full chat | Overlay |
 | --- | --- |
-| ![Local chat with an exhibition schedule](site/media/conversation.png) | ![Compact overlay with a prompt](site/media/overlay.png) |
+| ![Local chat with an exhibition schedule](site/media/app/conversation-white.webp) | ![Compact overlay with a prompt](site/media/app/overlay-white.webp) |
 | **Settings, dark with the white accent** | **Settings, light mode** |
-| ![Dark settings](site/media/settings.png) | ![Light settings](site/media/light.png) |
+| ![Dark settings](site/media/app/settings-white.webp) | ![Light settings](site/media/app/settings-light-white.webp) |
 
 Choose dark or light mode and one of six accents: White (default), Iris, Ocean, Mint, Amber or Rose.
 
-| Shortcut editor | Models and providers |
+| Shortcut editor | Computer Use settings |
 | --- | --- |
-| ![Shortcut editor](site/media/keys.png) | ![Models and providers](site/media/cloud.png) |
+| ![Shortcut editor](site/media/app/keys-white.webp) | ![Computer Use settings](site/media/app/cloud-white.webp) |
 
 ---
 
