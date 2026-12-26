@@ -87,7 +87,7 @@
     <div id="loader" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path class="tl" d="M27 16H17C16 16 16 16 16 17V27"/><path class="br" d="M37 48H47C48 48 48 48 48 47V37"/><circle cx="32" cy="32" r="4"/></svg><b>0</b></div>
     <canvas id="silk" aria-hidden="true"></canvas>
     <div id="glow" aria-hidden="true"></div>
-    <div id="progress" aria-hidden="true"></div>
+    <div id="rail" aria-hidden="true"><i></i></div>
     <header>
       <a class="brand" href="#overview"
         ><img src="favicon.svg" width="34" height="34" alt="" />Nothing</a
@@ -298,13 +298,8 @@
       ><button id="motion" aria-pressed="true">Motion: on</button>
     </footer>
     <dialog aria-labelledby="caption">
-      <canvas id="aura" width="48" height="27" aria-hidden="true"></canvas>
-      <svg id="infinity" viewBox="-60 0 220 100" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="ribbon"><stop stop-color="#5a78ff"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#ff66d0"/></linearGradient>
-        </defs>
-        <path d="M50 50C78 4 146 4 146 50S78 96 50 50S-46 4 -46 50S22 96 50 50Z" pathLength="100"/><path d="M50 50C78 4 146 4 146 50S78 96 50 50S-46 4 -46 50S22 96 50 50Z" pathLength="100"/><path d="M50 50C78 4 146 4 146 50S78 96 50 50S-46 4 -46 50S22 96 50 50Z" pathLength="100"/>
-      </svg>
+      <canvas id="aura" width="64" height="36" aria-hidden="true"></canvas>
+      <canvas id="infinity" width="960" height="540" aria-hidden="true"></canvas>
       <div id="player">
         <video playsinline></video>
         <img alt="" />

@@ -568,7 +568,6 @@ html.live body {
 }
 #silk,
 #loader,
-#progress,
 #glow {
   display: none;
 }
@@ -627,16 +626,6 @@ html.live body {
   font-weight: 520;
   letter-spacing: -0.09em;
   font-variant-numeric: tabular-nums;
-}
-.motion #progress {
-  display: block;
-  position: fixed;
-  inset: 0 0 auto;
-  height: 2px;
-  z-index: 11;
-  background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: 0 0;
 }
 .motion #glow {
   display: block;
@@ -1020,8 +1009,7 @@ dialog[open] {
   align-items: center;
 }
 dialog::backdrop {
-  background: #030306e8;
-  backdrop-filter: blur(26px);
+  background: #030306f2;
 }
 #aura,
 #infinity {
@@ -1032,51 +1020,18 @@ dialog::backdrop {
   pointer-events: none;
 }
 #aura {
-  width: min(104vw, 158svh);
+  width: min(116vw, 182svh);
   height: auto;
   aspect-ratio: 16/9;
-  filter: blur(70px) saturate(2.1) brightness(1.9);
-  opacity: 0.95;
+  opacity: 0.9;
 }
 #infinity {
-  width: min(128vw, 200svh);
-  height: 96svh;
-  fill: none;
-  overflow: visible;
-  mix-blend-mode: screen;
+  width: min(126vw, 196svh);
+  height: auto;
+  aspect-ratio: 16/9;
 }
-#infinity path {
-  stroke: url(#ribbon);
-  stroke-width: 1.4;
-  vector-effect: non-scaling-stroke;
-  stroke-linecap: round;
-  stroke-dasharray: 26 74;
-  filter: drop-shadow(0 0 7px #8f7bff) drop-shadow(0 0 24px #6b56ff);
-  animation: forever 9s linear infinite;
-}
-#infinity path:nth-of-type(1) {
-  stroke-dasharray: none;
-  opacity: 0.22;
-  animation: none;
-}
-#infinity path:nth-of-type(2) {
-  stroke-width: 3;
-}
-#infinity path:nth-of-type(3) {
-  stroke-dasharray: 9 91;
-  stroke-width: 5;
-  animation-duration: 5.5s;
-}
-.endless #infinity path {
-  animation-duration: 4s;
-}
-html:not(.motion) #infinity path {
-  animation: none;
-}
-@keyframes forever {
-  to {
-    stroke-dashoffset: -100;
-  }
+.front #infinity {
+  z-index: 2;
 }
 #player {
   grid-area: 1/1;
@@ -1092,8 +1047,6 @@ html:not(.motion) #infinity path {
   object-fit: contain;
   border-radius: 26px;
   background: #050508;
-  mask-image: linear-gradient(90deg, transparent, #000 2.2%, #000 97.8%, transparent), linear-gradient(transparent, #000 3.4%, #000 96.6%, transparent);
-  mask-composite: intersect;
 }
 #player video[hidden],
 #player img[hidden],
@@ -1132,8 +1085,7 @@ dialog:not(.film) #infinity {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #0b0b14a8;
-  backdrop-filter: blur(18px);
+  background: #101019d9;
   box-shadow:
     inset 0 1px 0 #ffffff70,
     0 0 90px #8b74ff88;
@@ -1160,8 +1112,7 @@ dialog:not(.film) #infinity {
   gap: 14px;
   padding: 0 14px;
   border-radius: 34px;
-  background: #0b0b14b8;
-  backdrop-filter: blur(24px) saturate(1.6);
+  background: #101019e6;
   box-shadow:
     inset 0 1px 0 #ffffff59,
     0 24px 70px #000a;
@@ -1289,7 +1240,6 @@ dialog:not(.film) #infinity {
   height: 100%;
   max-height: none;
   border-radius: 0;
-  mask-image: none;
 }
 #player:fullscreen #top {
   bottom: auto;
@@ -1325,39 +1275,74 @@ dialog:not(.film) #infinity {
     width: 170vw;
   }
   #infinity {
-    width: 150vw;
-    height: 62svh;
+    width: 165vw;
   }
   #player:fullscreen #controls {
     top: auto;
     bottom: 20px;
   }
 }
-/* The ribbon crosses in front as the film opens and ends, and runs behind it in between. */
-.motion dialog.film[open] #infinity {
-  animation: behind 2.1s ease-in-out;
+
+/* Scrollbar */
+#rail {
+  display: none;
 }
-.motion dialog.film.ended #infinity {
-  z-index: 2;
-}
-@keyframes behind {
-  0% {
-    z-index: 2;
-    opacity: 0;
-    scale: 0.7;
+@media (hover: hover) and (pointer: fine) {
+  .motion {
+    scrollbar-width: none;
   }
-  35%,
-  70% {
-    z-index: 2;
-    opacity: 1;
-    scale: 1;
+  .motion::-webkit-scrollbar {
+    display: none;
   }
-  99% {
-    z-index: 2;
-    opacity: 0;
+  .motion #rail {
+    display: block;
+    position: fixed;
+    z-index: 12;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 22px;
+    cursor: pointer;
+    touch-action: none;
   }
-  100% {
-    z-index: 0;
-    opacity: 0;
+  #rail:before {
+    content: "";
+    position: absolute;
+    right: 8px;
+    top: 10px;
+    bottom: 10px;
+    width: 1px;
+    background: #ffffff1f;
+  }
+  #rail i {
+    position: absolute;
+    right: 0;
+    top: 10px;
+    width: 22px;
+    height: 90px;
+    cursor: grab;
+  }
+  #rail i:before {
+    content: "";
+    position: absolute;
+    right: 7px;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    border-radius: 9px;
+    background: linear-gradient(transparent, var(--accent) 22%, white 50%, var(--accent) 78%, transparent);
+    box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 70%, transparent);
+    transition:
+      width 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+      right 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  #rail:hover i:before,
+  #rail.held i:before {
+    width: 9px;
+    right: 4px;
+  }
+  #rail.held,
+  #rail.held i {
+    cursor: grabbing;
   }
 }

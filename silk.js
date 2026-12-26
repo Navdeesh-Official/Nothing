@@ -93,7 +93,7 @@ void main(){
   art.src = "media/current.webp";
   const s = window.silk;
   gsap.ticker.add((time) => {
-    if (!ready || document.hidden || false) { last = 0; return; }
+    if (!ready || document.hidden || document.querySelector("dialog").open) { last = 0; return; }
     if (last && time - last > 0.034) slow++; else slow = Math.max(0, slow - 1);
     last = time;
     if (slow > 40 && quality > 0.4) { quality *= 0.7; slow = 0; size(); }
