@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.1
+
+### Fixed
+- The installer and the update check no longer fail on networks where GitHub limits API requests, such as busy offices, schools and VPNs. They now fall back to GitHub's regular download links. Downloads are still verified with SHA-256.
+
+New in 2.4: light mode, six accent colors with matching afterlight artwork, custom shortcuts, a redesigned app and Computer Use fixes. See 2.4.0 in the changelog.
+
 ## 2.4.0
 
 ### Added

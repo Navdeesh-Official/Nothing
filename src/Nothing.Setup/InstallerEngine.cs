@@ -38,7 +38,7 @@ internal static class InstallerEngine
     private static HttpClient CreateHttp()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"NothingSetup/2.4.0 (+https://github.com/{RepoOwner}/{RepoName})");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"NothingSetup/2.4.1 (+https://github.com/{RepoOwner}/{RepoName})");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
@@ -59,7 +59,8 @@ internal static class InstallerEngine
     public static async Task<ReleaseAsset> FetchLatestAssetAsync(string edition, CancellationToken ct)
     {
         using var resp = await Http.GetAsync(LatestApiUrl, ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
+        // GitHub limits API requests per network, so shared networks can be refused here.
+        if (!resp.IsSuccessStatusCode) return await FetchFromReleasePageAsync(edition, ct).ConfigureAwait(false);
         using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
         JsonElement root = doc.RootElement;
@@ -79,6 +80,22 @@ internal static class InstallerEngine
         }
         if (assetUrl is null) throw new InvalidOperationException($"Latest release {tag} is missing {want}.");
         return new(tag, tag.TrimStart('v', 'V'), want, assetUrl, size, sumsUrl);
+    }
+
+    private static async Task<ReleaseAsset> FetchFromReleasePageAsync(string edition, CancellationToken ct)
+    {
+        string releases = $"https://github.com/{RepoOwner}/{RepoName}/releases";
+        using var req = new HttpRequestMessage(HttpMethod.Get, releases + "/latest");
+        req.Headers.Accept.ParseAdd("text/html");
+        using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+        // The page redirects to /releases/tag/<tag>.
+        string path = resp.RequestMessage?.RequestUri?.AbsolutePath ?? "";
+        string tag = path.Contains("/releases/tag/", StringComparison.Ordinal) ? path[(path.LastIndexOf('/') + 1)..] : "";
+        if (tag.Length == 0) throw new InvalidOperationException("Could not find the latest release on GitHub.");
+        string file = $"Nothing-{tag}-win-x64{(edition == "slim" ? "-slim" : "")}.zip";
+        string files = $"{releases}/download/{tag}/";
+        return new(tag, tag.TrimStart('v', 'V'), file, files + file, 0, files + "SHA256SUMS.txt");
     }
 
     public static string? ParseExpectedSha256(string sumsText, string fileName)
@@ -107,7 +124,7 @@ internal static class InstallerEngine
         try
         {
             string zipPath;
-            string version = "2.4.0";
+            string version = "2.4.1";
             string? expectedHash = null;
 
             string? localZip = FindLocalZip(opts.Edition);
@@ -122,7 +139,7 @@ internal static class InstallerEngine
             }
             else
             {
-                progress.Report(new("Finding latest release…", 0.04, "api.github.com"));
+                progress.Report(new("Finding latest release…", 0.04, "github.com"));
                 ReleaseAsset asset = await FetchLatestAssetAsync(opts.Edition, ct).ConfigureAwait(false);
                 version = asset.Version;
                 zipPath = Path.Combine(tempDir, asset.FileName);

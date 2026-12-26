@@ -13,7 +13,7 @@
 
 ## Portable Windows x64 releases
 
-With the full build prerequisites installed, run `python tools/release.py v2.4.0` from the repository root. The tag must match the project version (`<Version>` in `src/Nothing/Nothing.csproj`). The script stages a clean app, writes slim and full ZIPs into `dist/v2.3.0`, verifies archive integrity and generates `SHA256SUMS.txt`. Both packages omit user data and model weights.
+With the full build prerequisites installed, run `python tools/release.py v2.4.1` from the repository root. The tag must match the project version (`<Version>` in `src/Nothing/Nothing.csproj`). The script stages a clean app, writes slim and full ZIPs into `dist/v2.3.0`, verifies archive integrity and generates `SHA256SUMS.txt`. Both packages omit user data and model weights.
 
 ## Health Diagnostics (`--doctor`)
 

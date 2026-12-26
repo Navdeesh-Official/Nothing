@@ -5131,6 +5131,8 @@ Run("LocalCompact.RowDisambiguationAndTextDiff", () =>
 
 Run("Updater.SemVerChecksumsAndZipSlip", () =>
 {
+    Assert(AppUpdater.TagFromReleaseUrl(new("https://github.com/o/r/releases/tag/v2.4.1")) == "v2.4.1", "Read the tag from the release page");
+    Assert(AppUpdater.TagFromReleaseUrl(new("https://github.com/o/r/releases")) is null, "No release, no tag");
     Assert(AppUpdater.IsNewerVersion("v2.3.1", "2.3.0"), "v2.3.1 > 2.3.0");
     Assert(AppUpdater.IsNewerVersion("2.10.0", "2.3.9"), "2.10.0 > 2.3.9");
     Assert(!AppUpdater.IsNewerVersion("v2.3.0", "2.3.0"), "equal version must not be newer");
