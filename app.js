@@ -23,32 +23,52 @@ const steps = articles.map((article, index) => {
 
 gsap.registerPlugin(ScrollTrigger);
 
+const stage = find(".stage");
+const depth = find(".depth");
+const ease = (value) => {
+  const t = gsap.utils.clamp(0, 1, value);
+  return t * t * (3 - 2 * t);
+};
+const size = {};
+function measureTour() {
+  size.stage = stage.offsetHeight;
+  size.tour = tour.offsetHeight;
+  size.depth = depth.offsetWidth;
+  size.panels = panels.map((panel) => panel.offsetHeight || 1);
+}
+
 // position 0..4 runs through the chapters; below 0 the first one is still arriving.
+// The panels are faces of one card. It rests in the middle, slows to a stop at the side and
+// turns over there, so the next image comes up in exactly the place the last one left.
 function renderTour(position) {
-  const current = gsap.utils.clamp(0, articles.length - 1, Math.floor(position));
+  const last = articles.length - 1;
+  const current = gsap.utils.clamp(0, last, Math.floor(position));
   articles.forEach((article, index) => {
-    const distance = index + 0.5 - position;
     const active = index === current;
-    const tilt = animated ? gsap.utils.clamp(-1, 1, distance) : 0;
-    const near = gsap.utils.clamp(0, 1, (0.66 - Math.abs(distance)) * 5);
-    // One continuous path: each panel appears on the side where the last one left.
+    let distance = index + 0.5 - position;
+    if (index === 0 && distance > 0) distance *= 0.3;
+    if (index === last && distance < 0) distance *= 0.5;
+    const turn = Math.min(2, Math.abs(distance) * 2);
+    const fold = turn > 1 ? 2 - turn : turn;
+    const away = ease(fold);
     const exit = index % 2 ? 1 : -1;
-    const side = tilt > 0 ? -exit : exit;
-    const away = Math.abs(tilt);
-    const travel = innerWidth > 800 ? 46 : 30;
+    const side = distance > 0 ? -exit : exit;
+    const angle = 90 * fold ** 1.7;
+    const beside = size.panels[index + (distance > 0 ? -1 : 1)] ?? size.panels[index];
     gsap.set(panels[index], {
-      autoAlpha: animated ? near : Number(active),
-      rotationY: -side * away * 74,
-      rotationX: away * 18,
-      rotationZ: side * away * 7,
-      z: away * 420,
-      xPercent: side * away * travel * (index === articles.length - 1 ? 1.7 : 1),
-      yPercent: -50 - away * 10,
+      autoAlpha: animated ? Number(turn < 2) : Number(active),
+      rotationY: animated ? -side * (turn > 1 ? 180 - angle : angle) : 0,
+      rotationX: animated ? 7 * Math.sin(Math.PI * turn) : 0,
+      rotationZ: animated ? side * away * 4 : 0,
+      z: animated ? away * 150 : 0,
+      x: animated ? side * away * size.depth * 0.3 : 0,
+      yPercent: -50,
+      scale: animated ? 1 + (Math.sqrt(beside / size.panels[index]) - 1) * away : 1,
     });
     gsap.set(article, {
-      autoAlpha: animated ? gsap.utils.clamp(0, 1, (0.5 - Math.abs(distance)) * 7) : Number(active),
+      autoAlpha: animated ? ease((0.58 - turn) / 0.3) : Number(active),
       yPercent: -50,
-      y: tilt * 130,
+      y: animated ? Math.sign(distance) * ease(turn) * 70 : 0,
     });
     article.style.pointerEvents = active ? "auto" : "none";
     steps[index].ariaCurrent = String(active);
@@ -56,24 +76,27 @@ function renderTour(position) {
   });
 }
 function updateTour() {
-  const box = tour.getBoundingClientRect();
-  const height = find(".stage").offsetHeight;
-  const arriving = Math.max(0, box.top) / height;
+  const top = tour.getBoundingClientRect().top;
+  const arriving = Math.max(0, top) / size.stage;
   if (animated) {
-    gsap.set(".depth-wrap,.captions-wrap,.steps", { y: -Math.min(Math.max(0, box.top), height) });
-    gsap.set(".stage", { opacity: gsap.utils.clamp(0, 1, 1.35 - arriving * 2) });
+    gsap.set(".depth-wrap,.captions-wrap,.steps", { y: -Math.min(Math.max(0, top), size.stage) });
+    gsap.set(stage, { opacity: gsap.utils.clamp(0, 1, 1.35 - arriving * 2) });
   }
-  const progress = gsap.utils.clamp(0, 1, -box.top / (tour.offsetHeight - height));
+  const progress = gsap.utils.clamp(0, 1, -top / (size.tour - size.stage));
   renderTour(arriving > 0 ? -arriving * 0.75 : progress * articles.length);
+}
+function refreshTour() {
+  measureTour();
+  updateTour();
 }
 ScrollTrigger.create({
   trigger: tour,
   start: "top bottom",
   end: "bottom top",
   onUpdate: updateTour,
-  onRefresh: updateTour,
+  onRefresh: refreshTour,
 });
-updateTour();
+refreshTour();
 
 const preview = find("#preview");
 let still = preview.firstElementChild;

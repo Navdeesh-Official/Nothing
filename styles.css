@@ -227,6 +227,10 @@ h1 {
   position: absolute;
   top: 0;
   backface-visibility: hidden;
+  will-change: transform;
+}
+.layered > * {
+  backface-visibility: hidden;
 }
 .layered {
   width: 100%;
