@@ -222,6 +222,8 @@
 
   const mouse = { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 };
   let scrollProgress = 0;
+  let scrollVelocity = 0;
+  let lastScrollY = window.scrollY;
   let visible = true;
   let rafId = 0;
   const start = performance.now();
@@ -238,10 +240,14 @@
     }
   }
 
+  let timeAcc = 0;
+  let lastNow = start;
+
   function renderFrame(elapsedSec) {
     resize();
-    mouse.x += (mouse.tx - mouse.x) * 0.06;
-    mouse.y += (mouse.ty - mouse.y) * 0.06;
+    mouse.x += (mouse.tx - mouse.x) * 0.075;
+    mouse.y += (mouse.ty - mouse.y) * 0.075;
+    scrollVelocity *= 0.90;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(uRes, canvas.width, canvas.height);
@@ -256,7 +262,11 @@
       rafId = 0;
       return;
     }
-    renderFrame((now - start) / 1000);
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+    lastNow = now;
+    // Scroll velocity subtly accelerates molten liquid-titanium surface swirl
+    timeAcc += dt * (1.0 + Math.min(2.6, Math.abs(scrollVelocity) * 0.04));
+    renderFrame(timeAcc);
     rafId = requestAnimationFrame(loop);
   }
 
@@ -266,7 +276,10 @@
   }, { passive: true });
 
   window.addEventListener('scroll', () => {
-    scrollProgress = Math.max(0, Math.min(1, window.scrollY / Math.max(window.innerHeight, 1)));
+    const sy = window.scrollY;
+    scrollVelocity = sy - lastScrollY;
+    lastScrollY = sy;
+    scrollProgress = Math.max(0, Math.min(1, sy / Math.max(window.innerHeight, 1)));
   }, { passive: true });
 
   window.addEventListener('resize', () => {

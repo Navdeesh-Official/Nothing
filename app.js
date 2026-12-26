@@ -1,18 +1,105 @@
-// Nothing v2.3.0 — Official Product Site Interactions & GSAP 3.15 Choreography
+// Nothing v2.3.0 — Flagship Interactive Motion & Experience Layer
+// Powered by Lenis smooth scroll + GSAP 3.15 (ScrollTrigger, SplitText, Flip)
 
 (function () {
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const urlParams = new URLSearchParams(window.location.search);
+  const deepLinkedClip = urlParams.get('play');
 
-  // --- Sticky Header ---
+  // --- Helper: Smooth scroll target (Lenis when active, native otherwise) ---
+  let lenis = null;
+  function smoothScrollTo(target, offset = -64) {
+    const el = typeof target === 'string' ? document.querySelector(target) : target;
+    if (!el) return;
+    if (lenis) {
+      lenis.scrollTo(el, { offset, duration: 1.05, easing: (t) => 1 - Math.pow(1 - t, 4) });
+    } else {
+      el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
+
+  // --- Boot Preloader Curtain (skipped for reduced-motion or direct ?play= links) ---
+  const preloader = document.getElementById('preloader');
+  const preloaderPct = document.getElementById('preloaderPct');
+  const preloaderBar = document.getElementById('preloaderBar');
+  let heroRevealFn = null;
+
+  function dismissPreloaderImmediate() {
+    if (!preloader) return;
+    preloader.classList.add('is-hidden');
+  }
+
+  function runPreloader() {
+    let seenBoot = false;
+    try { seenBoot = sessionStorage.getItem('nothing_seen_boot') === '1'; } catch {}
+    if (!preloader || reducedMotion || deepLinkedClip || seenBoot) {
+      dismissPreloaderImmediate();
+      if (heroRevealFn) heroRevealFn(0);
+      return;
+    }
+    try { sessionStorage.setItem('nothing_seen_boot', '1'); } catch {}
+    const start = performance.now();
+    const dur = 520;
+    let released = false;
+
+    const release = () => {
+      if (released) return;
+      released = true;
+      preloader.classList.add('is-done');
+      if (heroRevealFn) heroRevealFn(0.06);
+      setTimeout(() => preloader.classList.add('is-hidden'), 640);
+    };
+
+    // Hard failsafe so the curtain can never hang on throttled tabs or mobile
+    setTimeout(release, 950);
+
+    function tick(now) {
+      const p = Math.min(1, (now - start) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      if (preloaderPct) preloaderPct.textContent = `${String(Math.round(eased * 100)).padStart(2, '0')}%`;
+      if (preloaderBar) preloaderBar.style.transform = `scaleX(${eased})`;
+      if (p < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        setTimeout(release, 60);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // --- Sticky Floating Glass Island Nav ---
   const nav = document.getElementById('siteNav');
-  const onScrollNav = () => {
-    if (!nav) return;
-    nav.classList.toggle('scrolled', window.scrollY > 18);
-  };
-  window.addEventListener('scroll', onScrollNav, { passive: true });
-  onScrollNav();
+  const scrollProgress = document.getElementById('scrollProgress');
 
-  // --- Mobile Menu ---
+  function updateChromeOnScroll() {
+    const sy = window.scrollY || 0;
+    if (nav) nav.classList.toggle('scrolled', sy > 36);
+    if (scrollProgress) {
+      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      scrollProgress.style.transform = `scaleX(${Math.min(1, Math.max(0, sy / max))})`;
+    }
+  }
+  window.addEventListener('scroll', updateChromeOnScroll, { passive: true });
+  updateChromeOnScroll();
+
+  // --- Intercept in-page anchor links for butter-smooth Lenis glide ---
+  document.querySelectorAll('a[href^="#"]').forEach((link) => {
+    const href = link.getAttribute('href');
+    if (!href || href === '#' || href === '#main') return;
+    link.addEventListener('click', (e) => {
+      const target = document.querySelector(href);
+      if (!target) return;
+      e.preventDefault();
+      if (mobileMenu?.classList.contains('open')) {
+        mobileMenu.classList.remove('open');
+        navToggle?.setAttribute('aria-expanded', 'false');
+      }
+      smoothScrollTo(target, href === '#top' ? 0 : -64);
+    });
+  });
+
+  // --- Mobile Menu (animated hamburger morph -> X) ---
   const navToggle = document.getElementById('navToggle');
   const mobileMenu = document.getElementById('mobileMenu');
   if (navToggle && mobileMenu) {
@@ -30,7 +117,57 @@
     });
   }
 
-  // --- Interactive Hero HUD Preview ---
+  // --- Chapter Rail & Active Nav Spy ---
+  const chapterIds = ['top', 'demos', 'chat', 'tools', 'computer-use', 'overlays', 'privacy', 'mcp', 'download'];
+  const chapterTicks = [...document.querySelectorAll('.ch-tick')];
+  const navLinks = [...document.querySelectorAll('.nav-links a[href^="#"]')];
+
+  if ('IntersectionObserver' in window) {
+    const spy = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const id = entry.target.id;
+          chapterTicks.forEach((t) => t.classList.toggle('active', t.dataset.ch === id));
+          navLinks.forEach((a) => a.classList.toggle('is-current', a.getAttribute('href') === `#${id}`));
+        });
+      },
+      { rootMargin: '-38% 0px -52% 0px', threshold: 0 }
+    );
+    chapterIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) spy.observe(el);
+    });
+  }
+
+  // --- Sliding Pill Indicator Helper ---
+  function attachSlidingPill(container, itemSelector) {
+    if (!container) return () => {};
+    container.classList.add('has-slider');
+    const slider = document.createElement('span');
+    slider.className = 'tab-slider';
+    slider.setAttribute('aria-hidden', 'true');
+    container.prepend(slider);
+
+    function sync() {
+      const active = container.querySelector(`${itemSelector}.active`);
+      if (!active) {
+        slider.style.opacity = '0';
+        return;
+      }
+      slider.style.opacity = '1';
+      slider.style.width = `${active.offsetWidth}px`;
+      slider.style.height = `${active.offsetHeight}px`;
+      slider.style.transform = `translate3d(${active.offsetLeft}px, ${active.offsetTop}px, 0)`;
+    }
+
+    requestAnimationFrame(sync);
+    document.fonts?.ready?.then(() => requestAnimationFrame(sync));
+    window.addEventListener('resize', sync, { passive: true });
+    return sync;
+  }
+
+  // --- Interactive Hero HUD Command Preview ---
   const hudModes = {
     drive: {
       prompt: 'Fill out the onboarding form for Jordan Patel and submit it',
@@ -63,22 +200,18 @@
   const hudInputText = document.getElementById('hudInputText');
   const hudModeBadge = document.getElementById('hudModeBadge');
   const hudCaption = document.getElementById('hudCaption');
+  const hudModeRow = document.querySelector('.hud-mode-row');
   const hudChips = [...document.querySelectorAll('[data-hud-mode]')];
+  const syncHudPill = attachSlidingPill(hudModeRow, '.mode-chip');
   let activeHudIdx = 0;
+  let hudUserInteracted = false;
+  let typeTimer = null;
 
-  function setHudMode(key) {
+  function setHudMode(key, animateType = false) {
     const info = hudModes[key];
     if (!info || !hudPreview) return;
     activeHudIdx = hudOrder.indexOf(key);
     hudPreview.dataset.mode = key;
-    if (window.gsap && !reducedMotion) {
-      window.gsap.fromTo(
-        [hudInputText, hudModeBadge, hudCaption],
-        { opacity: 0.25, y: 6 },
-        { opacity: 1, y: 0, duration: 0.28, stagger: 0.03, ease: 'power2.out' }
-      );
-    }
-    hudInputText.textContent = info.prompt;
     hudModeBadge.textContent = info.badge;
     hudCaption.textContent = info.caption;
     hudChips.forEach((b) => {
@@ -86,15 +219,60 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', String(on));
     });
+    syncHudPill();
+
+    if (typeTimer) clearInterval(typeTimer);
+    if (animateType && !reducedMotion) {
+      let i = 0;
+      const targetText = info.prompt;
+      hudInputText.textContent = '';
+      typeTimer = setInterval(() => {
+        i += 2;
+        hudInputText.textContent = targetText.slice(0, i);
+        if (i >= targetText.length) {
+          clearInterval(typeTimer);
+          typeTimer = null;
+        }
+      }, 18);
+    } else {
+      hudInputText.textContent = info.prompt;
+    }
+
+    if (window.gsap && !reducedMotion) {
+      window.gsap.fromTo(
+        [hudModeBadge, hudCaption],
+        { opacity: 0.3, y: 5 },
+        { opacity: 1, y: 0, duration: 0.3, stagger: 0.04, ease: 'power2.out' }
+      );
+    }
   }
 
-  hudChips.forEach((b) => b.addEventListener('click', () => setHudMode(b.dataset.hudMode)));
+  hudChips.forEach((b) =>
+    b.addEventListener('click', () => {
+      hudUserInteracted = true;
+      setHudMode(b.dataset.hudMode, true);
+    })
+  );
   document.getElementById('hudNextBtn')?.addEventListener('click', () => {
-    setHudMode(hudOrder[(activeHudIdx + 1) % hudOrder.length]);
+    hudUserInteracted = true;
+    setHudMode(hudOrder[(activeHudIdx + 1) % hudOrder.length], true);
   });
   document.getElementById('hudOrbToggle')?.addEventListener('click', () => {
-    setHudMode(hudOrder[(activeHudIdx + 1) % hudOrder.length]);
+    hudUserInteracted = true;
+    setHudMode(hudOrder[(activeHudIdx + 1) % hudOrder.length], true);
   });
+
+  // Gentle ambient showcase cycling until the user interacts (paused off-screen or reduced motion)
+  if (!reducedMotion && hudPreview) {
+    let hudInView = true;
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver((e) => { hudInView = e[0]?.isIntersecting ?? true; }).observe(hudPreview);
+    }
+    setInterval(() => {
+      if (hudUserInteracted || !hudInView || document.hidden) return;
+      setHudMode(hudOrder[(activeHudIdx + 1) % hudOrder.length], true);
+    }, 5200);
+  }
 
   // --- Video Theater & ?play=<id> Instant Autoplay ---
   const demos = window.NOTHING_DEMOS?.clips || [];
@@ -124,11 +302,18 @@
       theaterSource.setAttribute('src', clip.src);
       theaterVideo.load();
     }
+    if (window.gsap && !reducedMotion) {
+      window.gsap.fromTo(
+        [theaterTitle, theaterSpeed, theaterSummary],
+        { opacity: 0.25, y: 6 },
+        { opacity: 1, y: 0, duration: 0.34, stagger: 0.03, ease: 'power2.out' }
+      );
+    }
     document.querySelectorAll('.clip-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.clipId === clip.id);
     });
     if (autoPlay) {
-      theaterVideo.muted = true; // Browser autoplay policy guarantees immediate playback when muted
+      theaterVideo.muted = true;
       updateAudioButton();
       const playPromise = theaterVideo.play();
       if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
@@ -140,13 +325,14 @@
     demos.forEach((clip) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'clip-btn';
+      btn.className = 'clip-btn spotlight-card';
       btn.dataset.clipId = clip.id;
+      btn.dataset.cursor = 'PLAY';
       btn.disabled = !clip.available;
       btn.innerHTML = `
         <div class="clip-btn-top">
           <span class="clip-btn-title">${clip.title}</span>
-          <span class="clip-btn-time">${clip.available ? clip.runtime : 'Pending capture'}</span>
+          <span class="clip-btn-time">${clip.available ? clip.runtime : 'Pending'}</span>
         </div>
         <div class="clip-btn-desc">${clip.tag} — ${clip.summary}</div>
       `;
@@ -156,13 +342,11 @@
       clipSidebar.appendChild(btn);
     });
 
-    const params = new URLSearchParams(window.location.search);
-    const requested = params.get('play');
-    const initial = demos.find((c) => c.id === requested && c.available) || demos.find((c) => c.available);
+    const initial = demos.find((c) => c.id === deepLinkedClip && c.available) || demos.find((c) => c.available);
     if (initial) {
-      loadClip(initial, Boolean(requested));
-      if (requested) {
-        document.getElementById('demos')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+      loadClip(initial, Boolean(deepLinkedClip));
+      if (deepLinkedClip) {
+        setTimeout(() => smoothScrollTo('#demos', -64), 120);
       }
     }
   }
@@ -177,7 +361,7 @@
 
   document.getElementById('heroWatchBtn')?.addEventListener('click', () => {
     const first = demos.find((c) => c.available);
-    if (first) setTimeout(() => loadClip(first, true), 250);
+    if (first) setTimeout(() => loadClip(first, true), 380);
   });
 
   // --- Interactive Full Chat Workbench ---
@@ -269,7 +453,11 @@ Get-Content .\\SHA256SUMS.txt</pre>
     wbModel.textContent = view.model;
     wbBody.innerHTML = view.html;
     if (window.gsap && !reducedMotion) {
-      window.gsap.fromTo(wbBody, { opacity: 0.35, y: 8 }, { opacity: 1, y: 0, duration: 0.25, ease: 'power2.out' });
+      window.gsap.fromTo(wbBody, { opacity: 0.25, y: 10 }, { opacity: 1, y: 0, duration: 0.34, ease: 'power3.out' });
+      const fills = wbBody.querySelectorAll('.bar-fill');
+      if (fills.length) {
+        window.gsap.fromTo(fills, { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.65, stagger: 0.08, ease: 'expo.out' });
+      }
     }
     document.querySelectorAll('[data-chat-tab]').forEach((b) => {
       const on = b.dataset.chatTab === key;
@@ -277,7 +465,6 @@ Get-Content .\\SHA256SUMS.txt</pre>
       b.setAttribute('aria-selected', String(on));
     });
   }
-
   document.querySelectorAll('[data-chat-tab]').forEach((b) => {
     b.addEventListener('click', () => setChatTab(b.dataset.chatTab));
   });
@@ -329,17 +516,28 @@ Get-Content .\\SHA256SUMS.txt</pre>
       <li>${postureNotes[cuState.posture]}</li>
       <li>Bilingual English and Hinglish zero-LLM instant commands for volume, brightness, tabs, and app launch.</li>
     `;
+    if (window.gsap && !reducedMotion) {
+      window.gsap.fromTo(
+        [cuDetailTitle, cuDetailDesc, cuDetailList],
+        { opacity: 0.3, y: 6 },
+        { opacity: 1, y: 0, duration: 0.3, stagger: 0.03, ease: 'power2.out' }
+      );
+    }
   }
 
   function bindSeg(attr, key) {
-    document.querySelectorAll(`[${attr}]`).forEach((btn) => {
+    const btns = [...document.querySelectorAll(`[${attr}]`)];
+    const parent = btns[0]?.parentElement;
+    const syncPill = parent ? attachSlidingPill(parent, 'button') : () => {};
+    btns.forEach((btn) => {
       btn.addEventListener('click', () => {
         cuState[key] = btn.getAttribute(attr);
-        document.querySelectorAll(`[${attr}]`).forEach((b) => {
+        btns.forEach((b) => {
           const on = b === btn;
           b.classList.toggle('active', on);
           b.setAttribute('aria-selected', String(on));
         });
+        syncPill();
         updateCuPreview();
       });
     });
@@ -446,6 +644,9 @@ bearer_token_env_var = "NOTHING_CU_MCP_KEY"`,
     if (!s || !mcpCode) return;
     mcpLabel.textContent = s.label;
     mcpCode.textContent = s.code;
+    if (window.gsap && !reducedMotion) {
+      window.gsap.fromTo(mcpCode, { opacity: 0.25, y: 6 }, { opacity: 1, y: 0, duration: 0.25, ease: 'power2.out' });
+    }
     document.querySelectorAll('[data-mcp-tab]').forEach((b) => {
       const on = b.dataset.mcpTab === key;
       b.classList.toggle('active', on);
@@ -460,6 +661,7 @@ bearer_token_env_var = "NOTHING_CU_MCP_KEY"`,
   function bindCopy(btnId, srcId) {
     const btn = document.getElementById(btnId);
     const src = document.getElementById(srcId);
+    if (btn) btn.dataset.cursor = 'COPY';
     btn?.addEventListener('click', async () => {
       if (!src) return;
       try {
@@ -475,58 +677,358 @@ bearer_token_env_var = "NOTHING_CU_MCP_KEY"`,
   bindCopy('mcpCopyBtn', 'mcpCode');
   bindCopy('srcCopyBtn', 'srcCode');
 
-  // --- GSAP 3.15 Choreography (gracefully skips if offline or reduced-motion) ---
-  window.addEventListener('DOMContentLoaded', () => {
-    if (!window.gsap || reducedMotion) return;
-    const { gsap, ScrollTrigger, SplitText } = window;
-    if (ScrollTrigger) gsap.registerPlugin(ScrollTrigger);
-    if (SplitText) gsap.registerPlugin(SplitText);
+  // --- Upgrade cards with Specular Spotlight Sheen & Gentle 3D Tilt ---
+  const spotlightSelectors = [
+    '.video-player-card', '.specs-card', '.dl-card', '.tool-panel',
+    '.workbench', '.code-card', '.terminal-box', '.blackout-demo',
+    '.engine-detail-box', '.hardware-callout', '.graph-strip', '.ledger-item'
+  ];
+  document.querySelectorAll(spotlightSelectors.join(',')).forEach((el) => {
+    el.classList.add('spotlight-card');
+  });
 
-    // SplitText masked hero headline reveal
-    const h1 = document.getElementById('heroHeadline');
-    if (h1 && SplitText) {
-      const split = SplitText.create(h1, { type: 'lines,words', mask: 'lines' });
-      gsap.from(split.words, {
-        yPercent: 108,
-        duration: 0.78,
-        stagger: 0.045,
-        ease: 'power3.out',
-        clearProps: 'transform',
+  if (finePointer && !reducedMotion) {
+    document.querySelectorAll('.dl-card, .media-frame').forEach((card) => {
+      card.classList.add('tilt-card');
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        const px = (e.clientX - r.left) / Math.max(r.width, 1) - 0.5;
+        const py = (e.clientY - r.top) / Math.max(r.height, 1) - 0.5;
+        card.classList.add('is-tilting');
+        card.style.transform = `perspective(900px) rotateY(${(px * 4.5).toFixed(2)}deg) rotateX(${(-py * 4.5).toFixed(2)}deg) translateY(-2px)`;
       });
+      card.addEventListener('pointerleave', () => {
+        card.classList.remove('is-tilting');
+        card.style.transform = '';
+      });
+    });
+
+    // Single delegated pointermove for spotlight coordinates (zero layout thrash)
+    document.addEventListener('pointermove', (e) => {
+      const card = e.target?.closest?.('.spotlight-card');
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+      card.style.setProperty('--my', `${e.clientY - r.top}px`);
+    }, { passive: true });
+  }
+
+  // --- Screenshot Lightbox Viewer ---
+  const lightbox = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  const lightboxCap = document.getElementById('lightboxCap');
+  const lightboxClose = document.getElementById('lightboxClose');
+  const lightboxBackdrop = document.getElementById('lightboxBackdrop');
+
+  function openLightbox(src, alt) {
+    if (!lightbox || !lightboxImg) return;
+    lightboxImg.src = src;
+    lightboxImg.alt = alt || '';
+    if (lightboxCap) lightboxCap.textContent = alt || '';
+    lightbox.hidden = false;
+    lenis?.stop();
+    requestAnimationFrame(() => lightbox.classList.add('is-open'));
+  }
+
+  function closeLightbox() {
+    if (!lightbox || lightbox.hidden) return;
+    lightbox.classList.remove('is-open');
+    setTimeout(() => {
+      lightbox.hidden = true;
+      lenis?.start();
+    }, 240);
+  }
+
+  document.querySelectorAll('.media-frame img, #cuSettingsImg').forEach((img) => {
+    img.dataset.cursor = 'VIEW';
+    img.style.cursor = finePointer ? 'none' : 'zoom-in';
+    img.addEventListener('click', () => openLightbox(img.currentSrc || img.src, img.alt));
+  });
+  lightboxClose?.addEventListener('click', closeLightbox);
+  lightboxBackdrop?.addEventListener('click', closeLightbox);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeLightbox();
+  });
+
+  // --- Precision Custom Cursor + Magnetic Controls (fine-pointer desktop only) ---
+  const cursorDot = document.getElementById('cursorDot');
+  const cursorRing = document.getElementById('cursorRing');
+  const cursorTag = document.getElementById('cursorTag');
+
+  if (finePointer && !reducedMotion && cursorDot && cursorRing) {
+    document.body.classList.add('has-custom-cursor');
+    let cx = -100, cy = -100, rx = -100, ry = -100;
+    let cursorVisible = false;
+
+    const showCursor = () => {
+      if (cursorVisible) return;
+      cursorVisible = true;
+      cursorDot.style.opacity = '1';
+      cursorRing.style.opacity = '1';
+    };
+
+    window.addEventListener('pointermove', (e) => {
+      cx = e.clientX;
+      cy = e.clientY;
+      showCursor();
+      cursorDot.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+
+      const tagged = e.target?.closest?.('[data-cursor]');
+      const interactive = e.target?.closest?.('a, button, summary, label, .clip-btn');
+      if (tagged && cursorTag) {
+        cursorTag.textContent = tagged.dataset.cursor;
+        cursorRing.classList.add('is-tag');
+        cursorRing.classList.remove('is-hover');
+      } else if (interactive) {
+        cursorRing.classList.add('is-hover');
+        cursorRing.classList.remove('is-tag');
+      } else {
+        cursorRing.classList.remove('is-hover', 'is-tag');
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerdown', () => {
+      cursorDot.classList.add('is-down');
+      cursorRing.classList.add('is-down');
+    }, { passive: true });
+    window.addEventListener('pointerup', () => {
+      cursorDot.classList.remove('is-down');
+      cursorRing.classList.remove('is-down');
+    }, { passive: true });
+    document.addEventListener('mouseleave', () => {
+      cursorVisible = false;
+      cursorDot.style.opacity = '0';
+      cursorRing.style.opacity = '0';
+    });
+
+    (function followRing() {
+      rx += (cx - rx) * 0.16;
+      ry += (cy - ry) * 0.16;
+      cursorRing.style.transform = `translate3d(${rx.toFixed(1)}px, ${ry.toFixed(1)}px, 0)`;
+      requestAnimationFrame(followRing);
+    })();
+
+    // Magnetic micro-pull on primary buttons & send trigger
+    document.querySelectorAll('.btn-primary, .btn-secondary, .hud-send, .hud-orb-btn').forEach((btn) => {
+      btn.addEventListener('pointermove', (e) => {
+        const r = btn.getBoundingClientRect();
+        const dx = (e.clientX - (r.left + r.width / 2)) * 0.16;
+        const dy = (e.clientY - (r.top + r.height / 2)) * 0.22;
+        btn.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      });
+      btn.addEventListener('pointerleave', () => {
+        btn.style.transform = '';
+      });
+    });
+
+    if (theaterVideo) theaterVideo.dataset.cursor = 'PLAY';
+  }
+
+  // --- Lenis Smooth Scroll + GSAP 3.15 Scrubbed Cinema Choreography ---
+  window.addEventListener('DOMContentLoaded', () => {
+    const hasGsap = Boolean(window.gsap);
+    const { gsap, ScrollTrigger, SplitText } = window;
+
+    // Lenis inertial scrolling synced strictly with GSAP ticker (desktop non-reduced)
+    if (!reducedMotion && window.Lenis && finePointer) {
+      lenis = new window.Lenis({
+        duration: 1.08,
+        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        smoothWheel: true,
+        touchMultiplier: 1.2,
+      });
+      if (hasGsap && ScrollTrigger) {
+        lenis.on('scroll', ScrollTrigger.update);
+        gsap.ticker.add((time) => lenis.raf(time * 1000));
+        gsap.ticker.lagSmoothing(0);
+      } else {
+        const raf = (t) => {
+          lenis.raf(t);
+          requestAnimationFrame(raf);
+        };
+        requestAnimationFrame(raf);
+      }
     }
 
-    gsap.from('.hero-meta, .hero-lead, .hero-cta, .hero-facts', {
-      opacity: 0,
-      y: 20,
-      duration: 0.65,
-      stagger: 0.08,
-      ease: 'power2.out',
-      clearProps: 'transform,opacity',
-    });
+    if (hasGsap && ScrollTrigger) gsap.registerPlugin(ScrollTrigger);
+    if (hasGsap && SplitText) gsap.registerPlugin(SplitText);
 
-    gsap.from('.hero-stage', {
-      opacity: 0,
-      y: 28,
-      duration: 0.75,
-      delay: 0.18,
-      ease: 'power3.out',
-      clearProps: 'transform,opacity',
-    });
-
-    if (ScrollTrigger) {
-      gsap.utils.toArray('.section-head, .ledger-item, .tool-panel, .dl-card, .tl-row, .graph-strip').forEach((el) => {
-        gsap.from(el, {
-          opacity: 0.45,
-          y: 16,
-          duration: 0.45,
-          ease: 'power2.out',
+    // Hero opening timeline (triggered smoothly right as preloader lifts!)
+    heroRevealFn = (delay = 0) => {
+      if (!hasGsap || reducedMotion) return;
+      const h1 = document.getElementById('heroHeadline');
+      if (h1 && SplitText) {
+        const split = SplitText.create(h1, { type: 'lines,words', mask: 'lines' });
+        gsap.from(split.words, {
+          yPercent: 112,
+          opacity: 0,
+          duration: 0.92,
+          delay,
+          stagger: 0.055,
+          ease: 'power4.out',
           clearProps: 'transform,opacity',
-          scrollTrigger: {
-            trigger: el,
-            start: 'top 94%',
-            once: true,
-          },
         });
+      }
+      gsap.from('.hero-lead, .hero-cta, .hero-facts', {
+        opacity: 0,
+        y: 26,
+        duration: 0.85,
+        delay: delay + 0.16,
+        stagger: 0.09,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+      });
+      gsap.from('.hero-canvas', {
+        scale: 1.08,
+        opacity: 0,
+        duration: 1.25,
+        delay,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+      });
+      gsap.from('.hero-stage', {
+        opacity: 0,
+        y: 36,
+        scale: 0.96,
+        duration: 0.88,
+        delay: delay + 0.28,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+      });
+    };
+
+    runPreloader();
+
+    if (!hasGsap || reducedMotion || !ScrollTrigger) return;
+
+    // Hero scroll-scrubbed depth dissolve
+    gsap.to('.hero-copy', {
+      yPercent: -14,
+      opacity: 0.28,
+      ease: 'none',
+      scrollTrigger: {
+        trigger: '.hero',
+        start: 'top top',
+        end: 'bottom top',
+        scrub: 0.6,
+      },
+    });
+
+    // Tabular numeral count-up on architectural ledger strip
+    document.querySelectorAll('.ledger-val[data-count]').forEach((el) => {
+      const target = Number(el.dataset.count || 0);
+      const suffix = el.dataset.suffix || '';
+      const counter = { val: 0 };
+      ScrollTrigger.create({
+        trigger: el,
+        start: 'top 90%',
+        once: true,
+        onEnter: () => {
+          if (target === 0) {
+            el.textContent = `0${suffix}`;
+            return;
+          }
+          gsap.to(counter, {
+            val: target,
+            duration: 1.2,
+            ease: 'power3.out',
+            onUpdate: () => { el.textContent = `${Math.round(counter.val)}${suffix}`; },
+          });
+        },
+      });
+    });
+
+    // Scrubbed 3D straightening of the Video Theater stage
+    gsap.fromTo(
+      '.video-player-card',
+      { rotateX: 6, scale: 0.94, y: 34, opacity: 0.72 },
+      {
+        rotateX: 0,
+        scale: 1,
+        y: 0,
+        opacity: 1,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: '#demos',
+          start: 'top 86%',
+          end: 'top 28%',
+          scrub: 0.7,
+        },
+      }
+    );
+
+    // Continuous scrubbed parallax on the optical refraction hardware callout
+    const calloutImg = document.querySelector('.hardware-callout img');
+    if (calloutImg) {
+      gsap.fromTo(
+        calloutImg,
+        { yPercent: -10, scale: 1.14 },
+        {
+          yPercent: 10,
+          scale: 1.04,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: '.hardware-callout',
+            start: 'top bottom',
+            end: 'bottom top',
+            scrub: 0.5,
+          },
+        }
+      );
+    }
+
+    // Masked section headlines across the entire page (fast settle so titles never look clipped while scrolling)
+    gsap.utils.toArray('.section-head h2').forEach((h2) => {
+      if (SplitText) {
+        const split = SplitText.create(h2, { type: 'lines,words', mask: 'lines' });
+        gsap.from(split.words, {
+          yPercent: 105,
+          duration: 0.56,
+          stagger: 0.028,
+          ease: 'power4.out',
+          clearProps: 'transform',
+          scrollTrigger: { trigger: h2, start: 'top 96%', once: true },
+        });
+      } else {
+        gsap.from(h2, {
+          y: 22,
+          opacity: 0,
+          duration: 0.48,
+          ease: 'power3.out',
+          scrollTrigger: { trigger: h2, start: 'top 96%', once: true },
+        });
+      }
+    });
+
+    // Crisp staggered card, panel, download & timeline reveals
+    gsap.utils.toArray('.section-head p, .specs-card, .tool-panel, .dl-card, .tl-row, .graph-strip, .faq-item, .ledger-item, .media-frame, .engine-detail-box, .blackout-demo, .code-card, .terminal-box').forEach((el, idx) => {
+      gsap.from(el, {
+        opacity: 0,
+        y: 24,
+        scale: 0.988,
+        duration: 0.50,
+        delay: Math.min(0.12, (idx % 3) * 0.04),
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+        scrollTrigger: {
+          trigger: el,
+          start: 'top 96%',
+          once: true,
+        },
+      });
+    });
+
+    // Staggered compare table rows slide-in
+    const cmpRows = gsap.utils.toArray('.cmp-table tbody tr');
+    if (cmpRows.length) {
+      gsap.from(cmpRows, {
+        opacity: 0,
+        x: -16,
+        duration: 0.55,
+        stagger: 0.055,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+        scrollTrigger: { trigger: '.cmp-table', start: 'top 86%', once: true },
       });
     }
   });
