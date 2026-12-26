@@ -2597,6 +2597,9 @@ Run("SkydiveOrb.ActiveTaskAndLiveCallMorph", () =>
             Pump(hud.Dispatcher);
             Pump(hud.Dispatcher);
             Assert(hint.Visibility == Visibility.Visible && detail.Text == noMic, "A call that can't start must say why");
+            foreach (string name in new[] { "SubtleHintPill", "ResultCard" })
+                Assert(ReferenceEquals(((System.Windows.Controls.Border)hud.FindName(name)!).Background, hud.FindResource("Panel")),
+                    name + " must follow light mode");
             hud.Close();
         }
         catch (Exception ex) { err = ex.ToString(); }
