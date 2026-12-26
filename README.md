@@ -125,8 +125,8 @@ Download from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/r
 | Package | Size | What's inside | Best for |
 | --- | ---: | --- | --- |
 | **`NothingSetup.exe`** | Single file | Monochrome per-user Windows installer (**no admin prompt**), Start Menu &amp; Desktop shortcuts, Windows Installed Apps uninstall entry, Full/Slim picker, SHA-256 verification, and offline ZIP auto-detection | First-time installs &amp; seamless upgrades |
-| **`Nothing-v2.5.0-win-x64.zip`** | **144 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
-| **`Nothing-v2.5.0-win-x64-slim.zip`** | **94 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
+| **`Nothing-v2.5.0-win-x64.zip`** | **202 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
+| **`Nothing-v2.5.0-win-x64-slim.zip`** | **152 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
 | **`SHA256SUMS.txt`** | — | SHA-256 digests for release assets | Verifying download integrity |
 
 **Live in-app updates:** Open **Settings → Software updates** inside Nothing to check GitHub Releases automatically, verify `SHA256SUMS.txt`, swap binaries cleanly while keeping your **`Data/`** and **`Models/`** untouched, and restart automatically.
