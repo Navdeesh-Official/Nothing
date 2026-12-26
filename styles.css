@@ -1962,6 +1962,330 @@ html[data-motion="reduced"] .chapter-rail {
 }
 
 /* =====================================================================
+   3D SCROLL-DRIVEN SPATIAL PRODUCT SHOWCASE
+   Real Nothing windows exploded along Z-space inside a pinned studio rig.
+   ===================================================================== */
+.spatial-section {
+  position: relative;
+  background: #060607;
+  border-bottom: 1px solid var(--line);
+}
+
+.spatial-sticky {
+  position: relative;
+  padding: 88px 0;
+  overflow: hidden;
+}
+
+.spatial-ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 62% 52% at 64% 48%, rgba(255, 255, 255, 0.085), transparent 68%),
+    radial-gradient(ellipse 40% 24% at 64% 88%, rgba(255, 255, 255, 0.045), transparent 72%),
+    linear-gradient(180deg, #070709 0%, #050506 50%, #09090b 100%);
+}
+
+.spatial-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: 56px;
+  align-items: center;
+}
+
+.spatial-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.spatial-step-pill {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--secondary);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+}
+
+.spatial-title {
+  margin: 0;
+  font-size: clamp(2rem, 3.8vw, 3.25rem);
+  font-weight: 640;
+  line-height: 1.05;
+  letter-spacing: -0.032em;
+}
+
+.spatial-desc {
+  margin: 0;
+  color: var(--secondary);
+  font-size: 1.04rem;
+  line-height: 1.62;
+  max-width: 44ch;
+}
+
+.spatial-bar {
+  width: 100%;
+  max-width: 320px;
+  height: 2px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.spatial-bar-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.5), #ffffff 70%, var(--good));
+  transform-origin: left center;
+  transform: scaleX(0.08);
+}
+
+.spatial-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.sp-jump {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 0.22s var(--ease), color 0.22s var(--ease), border-color 0.22s var(--ease), transform 0.16s var(--ease);
+}
+
+.sp-jump:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.sp-jump.active {
+  background: var(--ink);
+  color: #080809;
+  border-color: var(--ink);
+}
+
+.sp-jump:active {
+  transform: scale(0.96);
+}
+
+.spatial-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.spatial-viewport {
+  position: relative;
+  width: 100%;
+  min-height: 440px;
+  display: grid;
+  place-items: center;
+  perspective: 1800px;
+  perspective-origin: 50% 48%;
+}
+
+.spatial-rig {
+  position: relative;
+  width: min(590px, 100%);
+  aspect-ratio: 16 / 10;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.sp-plane {
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.sp-plane-bezel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 7px;
+  border-radius: 20px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 45%, rgba(255, 255, 255, 0.10) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 36px 96px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+}
+
+.sp-plane-bezel img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: 14px;
+  background: #0d0e11;
+}
+
+.sp-plane-tag {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 3;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(8, 8, 10, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(10px);
+  color: #f4f4f6;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  white-space: nowrap;
+  max-width: calc(100% - 28px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-shutter {
+  position: absolute;
+  inset: -6px;
+  border-radius: 22px;
+  background: #000000;
+  border: 2px solid rgba(108, 229, 150, 0.65);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.92), 0 0 60px rgba(108, 229, 150, 0.08);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.sp-shutter-core {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 24px;
+}
+
+.sp-shutter-code {
+  font-size: clamp(1.1rem, 2.2vw, 1.55rem);
+  font-weight: 650;
+  color: var(--good);
+  letter-spacing: -0.01em;
+}
+
+.sp-shutter-sub {
+  font-size: 0.92rem;
+  color: var(--secondary);
+  max-width: 34ch;
+}
+
+/* Desktop pinned 3D scroll runway (340vh) */
+@media (min-width: 960px) {
+  .spatial-section {
+    height: 360vh;
+  }
+  .spatial-sticky {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    padding: 0;
+    display: flex;
+    align-items: center;
+  }
+  .spatial-viewport {
+    min-height: 540px;
+  }
+}
+
+/* Mobile / narrow fallback: crisp layered stack */
+@media (max-width: 959px) {
+  .spatial-grid {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .spatial-viewport {
+    min-height: 280px;
+  }
+  .spatial-rig {
+    width: 100%;
+  }
+  .sp-plane-tag {
+    font-size: 0.62rem;
+  }
+}
+
+/* Download Installer Hero Card + 2-up Portable ZIPs */
+.spatial-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 420px;
+}
+
+.spatial-step-meta {
+  font-size: 0.82rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.dl-hero-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px 32px;
+  padding: 26px 28px;
+  border-radius: 18px;
+  background: linear-gradient(150deg, #17171a 0%, #101012 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.dl-hero-copy {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+
+.dl-hero-copy h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+
+.dl-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.dl-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+@media (max-width: 1024px) {
+  .dl-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =====================================================================
    FLAGSHIP MOTION & INTERACTION SYSTEM
    Custom scrollbar, boot curtain, glass-island nav, grain, progress rail,
    chapter ticks, precision cursor, magnetic press, spotlight sheen,

@@ -130,7 +130,7 @@
   }
 
   // --- Chapter Rail & Active Nav Spy ---
-  const chapterIds = ['top', 'demos', 'chat', 'tools', 'computer-use', 'overlays', 'privacy', 'mcp', 'download'];
+  const chapterIds = ['top', 'spatial', 'demos', 'chat', 'tools', 'computer-use', 'overlays', 'privacy', 'mcp', 'download'];
   const chapterTicks = [...document.querySelectorAll('.ch-tick')];
   const navLinks = [...document.querySelectorAll('.nav-links a[href^="#"]')];
 
@@ -968,6 +968,209 @@ bearer_token_env_var = "NOTHING_CU_MCP_KEY"`,
         },
       }
     );
+
+    // --- IMMERSIVE 3D SCROLL-DRIVEN SPATIAL SHOWCASE ---
+    const spatialSection = document.getElementById('spatial');
+    const spatialRig = document.getElementById('spatialRig');
+    const spPlanes = [...document.querySelectorAll('.sp-plane')];
+    const spShutter = document.getElementById('spShutter');
+    const spStepPill = document.getElementById('spStepPill');
+    const spTitle = document.getElementById('spTitle');
+    const spDesc = document.getElementById('spDesc');
+    const spBarFill = document.getElementById('spBarFill');
+    const spJumps = [...document.querySelectorAll('.sp-jump')];
+
+    const spChapters = [
+      { at: 0.0, pill: 'Layer 01 of 05', title: 'One unified desktop slab.', desc: 'Scroll to pull Nothing apart in 3D space — inspecting every real layer from the unified Settings Hub and hardware-adaptive llama.cpp engine to live 1× automation and floating overlays.' },
+      { at: 0.22, pill: 'Layer 02 of 05', title: 'Five real planes in Z-space.', desc: 'Settings Hub, Local 4 GB VRAM inference, direct ChatGPT OAuth, unedited 1× Computer Use execution, and floating widgets — cleanly decoupled in one native .NET 10 WPF app.' },
+      { at: 0.46, pill: 'Layer 03 of 05', title: 'Local GPU or Cloud OAuth.', desc: 'Switch engines instantaneously without changing workflows. Run offline Qwen models across Vulkan and CPU, or sign directly into your ChatGPT subscription over OAuth 2.0 PKCE.' },
+      { at: 0.68, pill: 'Layer 04 of 05', title: 'Live action & floating overlays.', desc: 'UIA3 row disambiguation drives real desktop apps at 1× speed while timers, interactive checklists, and live RPS scoreboards float cleanly above every window.' },
+      { at: 0.88, pill: 'Layer 05 of 05', title: 'Masked in pixels before vision.', desc: 'Password managers, credential prompts, and sensitive windows are blacked out to BGRA (0, 0, 0, 255) before OCR, Set-of-Mark, cloud vision, or MCP ever touch the frame.' },
+    ];
+
+    if (spatialSection && spatialRig && spPlanes.length === 5) {
+      let spProgress = 0;
+      let spTargetYaw = 0;
+      let spTargetPitch = 0;
+      let spCurYaw = 0;
+      let spCurPitch = 0;
+      let spChapterIdx = -1;
+
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const clamp01 = (v) => Math.max(0, Math.min(1, v));
+      const smooth = (t) => t * t * (3 - 2 * t);
+
+      function applySpatialFrame(p) {
+        // Compute camera pose across 5 dramatic scroll beats
+        let rigRx = 26, rigRy = 10, rigZ = -210, rigScale = 0.86;
+        let explode = 0;
+        let focusLayer = -1;
+        let shutterOp = 0;
+        let shutterY = -120;
+
+        if (p < 0.24) {
+          const t = smooth(clamp01(p / 0.24));
+          rigRx = lerp(28, 13, t);
+          rigRy = lerp(12, -26, t);
+          rigZ = lerp(-240, 20, t);
+          rigScale = lerp(0.84, 0.96, t);
+          explode = lerp(0.02, 1.0, t);
+        } else if (p < 0.50) {
+          const t = smooth(clamp01((p - 0.24) / 0.26));
+          rigRx = lerp(13, 9, t);
+          rigRy = lerp(-26, 22, t);
+          rigZ = lerp(20, 60, t);
+          rigScale = lerp(0.96, 1.0, t);
+          explode = 1.05;
+          focusLayer = t > 0.35 ? 1 : -1;
+        } else if (p < 0.76) {
+          const t = smooth(clamp01((p - 0.50) / 0.26));
+          rigRx = lerp(9, 4, t);
+          rigRy = lerp(22, -14, t);
+          rigZ = lerp(60, 110, t);
+          rigScale = lerp(1.0, 1.04, t);
+          explode = lerp(1.05, 0.85, t);
+          focusLayer = 4;
+        } else if (p < 0.92) {
+          const t = smooth(clamp01((p - 0.76) / 0.16));
+          rigRx = lerp(4, 2, t);
+          rigRy = lerp(-14, 0, t);
+          rigZ = lerp(110, 40, t);
+          rigScale = lerp(1.04, 0.98, t);
+          explode = lerp(0.85, 0.15, t);
+          shutterOp = smooth(t);
+          shutterY = lerp(-40, 0, smooth(t));
+        } else {
+          const t = smooth(clamp01((p - 0.92) / 0.08));
+          rigRx = lerp(2, 0, t);
+          rigRy = 0;
+          rigZ = lerp(40, 0, t);
+          rigScale = lerp(0.98, 1.0, t);
+          explode = lerp(0.15, 0.0, t);
+          shutterOp = lerp(1.0, 0.96, t);
+          shutterY = 0;
+        }
+
+        // Blend gentle live cursor look-around
+        const finalRx = rigRx + spCurPitch;
+        const finalRy = rigRy + spCurYaw;
+        spatialRig.style.transform = `translate3d(0, 0, ${rigZ.toFixed(1)}px) rotateX(${finalRx.toFixed(2)}deg) rotateY(${finalRy.toFixed(2)}deg) scale(${rigScale.toFixed(3)})`;
+
+        // Explode 5 real planes along Z & subtle Y fan
+        const zOffsets = [-170, -85, 0, 85, 175];
+        const yOffsets = [48, 22, 0, -24, -52];
+        const xOffsets = [-28, -14, 0, 16, 30];
+
+        spPlanes.forEach((plane, i) => {
+          const z = zOffsets[i] * explode;
+          const y = yOffsets[i] * explode;
+          const x = xOffsets[i] * explode;
+          let op = 1.0;
+          if (focusLayer === 1) op = i === 1 || i === 2 ? 1.0 : 0.34;
+          else if (focusLayer === 4) op = i === 3 || i === 4 ? 1.0 : 0.28;
+          plane.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px)`;
+          plane.style.opacity = op.toFixed(2);
+        });
+
+        if (spShutter) {
+          spShutter.style.opacity = shutterOp.toFixed(2);
+          spShutter.style.transform = `translate3d(0, ${shutterY.toFixed(1)}%, ${(210 * Math.max(explode, 0.15) + 40).toFixed(1)}px)`;
+        }
+
+        if (spBarFill) spBarFill.style.transform = `scaleX(${Math.max(0.06, p).toFixed(3)})`;
+
+        // Update chapter HUD text & active jump button
+        let idx = 0;
+        for (let i = 0; i < spChapters.length; i++) {
+          if (p >= spChapters[i].at) idx = i;
+        }
+        if (idx !== spChapterIdx) {
+          spChapterIdx = idx;
+          const ch = spChapters[idx];
+          if (spStepPill) spStepPill.textContent = ch.pill;
+          if (spTitle) spTitle.textContent = ch.title;
+          if (spDesc) spDesc.textContent = ch.desc;
+          spJumps.forEach((btn, bi) => {
+            const on = bi === idx;
+            btn.classList.toggle('active', on);
+            btn.setAttribute('aria-selected', String(on));
+          });
+        }
+      }
+
+      const isDesktopPinned = () => window.innerWidth >= 960;
+
+      if (isDesktopPinned()) {
+        ScrollTrigger.create({
+          trigger: spatialSection,
+          start: 'top top',
+          end: 'bottom bottom',
+          scrub: 0.45,
+          onUpdate: (self) => {
+            spProgress = self.progress;
+            applySpatialFrame(spProgress);
+          },
+        });
+      } else {
+        // Mobile: interactive chapter switcher drives the 3D explosion cleanly!
+        spProgress = 0.28;
+      }
+      applySpatialFrame(spProgress);
+
+      // Interactive jump pills (smooth-scroll on desktop, instant tween on mobile)
+      spJumps.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetP = Number(btn.dataset.sp || 0);
+          if (isDesktopPinned()) {
+            const startY = spatialSection.offsetTop;
+            const travel = Math.max(1, spatialSection.offsetHeight - window.innerHeight);
+            const destY = startY + travel * targetP;
+            if (lenis) lenis.scrollTo(destY, { duration: 0.95 });
+            else window.scrollTo({ top: destY, behavior: 'smooth' });
+          } else {
+            const proxy = { v: spProgress };
+            gsap.to(proxy, {
+              v: targetP,
+              duration: 0.65,
+              ease: 'power3.out',
+              onUpdate: () => {
+                spProgress = proxy.v;
+                applySpatialFrame(spProgress);
+              },
+            });
+          }
+        });
+      });
+
+      // Live pointer yaw/pitch look-around inside the 3D viewport
+      if (finePointer) {
+        const spViewport = document.getElementById('spatialViewport');
+        spViewport?.addEventListener('pointermove', (e) => {
+          const r = spViewport.getBoundingClientRect();
+          spTargetYaw = ((e.clientX - r.left) / Math.max(r.width, 1) - 0.5) * 14;
+          spTargetPitch = -((e.clientY - r.top) / Math.max(r.height, 1) - 0.5) * 10;
+        }, { passive: true });
+        spViewport?.addEventListener('pointerleave', () => {
+          spTargetYaw = 0;
+          spTargetPitch = 0;
+        });
+
+        let spActive = true;
+        new IntersectionObserver((e) => { spActive = e[0]?.isIntersecting ?? true; }).observe(spatialSection);
+        (function tickSpatialLook() {
+          if (spActive) {
+            const dy = spTargetYaw - spCurYaw;
+            const dp = spTargetPitch - spCurPitch;
+            if (Math.abs(dy) > 0.01 || Math.abs(dp) > 0.01) {
+              spCurYaw += dy * 0.1;
+              spCurPitch += dp * 0.1;
+              applySpatialFrame(spProgress);
+            }
+          }
+          requestAnimationFrame(tickSpatialLook);
+        })();
+      }
+    }
 
     // Continuous scrubbed parallax on the optical refraction hardware callout
     const calloutImg = document.querySelector('.hardware-callout img');
