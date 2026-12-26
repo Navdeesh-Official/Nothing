@@ -52,7 +52,7 @@ public partial class MainWindow
     }
 
     internal static double QuickFeedLimit(double workHeight, double otherHeight) =>
-        Math.Max(60, Math.Min(Math.Clamp(workHeight * 0.56, 160, 480), workHeight - 26 - otherHeight));
+        Math.Max(0, Math.Min(Math.Clamp(workHeight * 0.56, 160, 480), workHeight - 26 - otherHeight));
 
     // The composer and its attachments keep their full height; the transcript scrolls in what is left.
     private void FitQuickFeed(Size work)

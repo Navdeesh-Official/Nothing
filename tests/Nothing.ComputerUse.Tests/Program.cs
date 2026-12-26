@@ -5092,7 +5092,7 @@ Run("Labels.RemoveAllNaturalPhrasings", () =>
 Run("Overlay.LeavesRoomForComposer", () =>
 {
     Assert(MainWindow.QuickFeedLimit(1040, 160) == 480, "A tall screen keeps the full transcript height");
-    foreach (double other in new double[] { 140, 240, 330 })
+    foreach (double other in new double[] { 140, 240, 330, 420 })
         Assert(MainWindow.QuickFeedLimit(472, other) + other <= 472 - 26, $"Overlay must fit a short screen with {other} px of controls");
 });
 
