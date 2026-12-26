@@ -85,7 +85,7 @@ Open **Settings → Keyboard shortcuts** to customize global bindings:
 | `Ctrl+Shift+Delete` | Delete active chat |
 | `Ctrl+.` | Stop current reply |
 | `Ctrl+Q` | Quit Nothing |
-| `Esc` | Dismiss / cancel (double-tap `Esc` interrupts active Computer Use) |
+| `Esc` | Hide the overlay / cancel (double-tap `Esc` interrupts active Computer Use) |
 
 ## 6. Local GGUF Models (`Models/models.json`)
 

@@ -141,6 +141,41 @@ internal static class Desktop
         SetWindowPos(handle, IntPtr.Zero, Math.Max(bounds.Left, left), Math.Max(bounds.Top, top), 0, 0, 0x0015);
     }
 
+    public static void KeepOnScreen(Window window)
+    {
+        IntPtr handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero || !GetWindowRect(handle, out Rect bounds)) return;
+        Drawing.Rectangle area = Forms.Screen.FromHandle(handle).WorkingArea;
+        int top = Math.Max(area.Top, Math.Min(bounds.Top, area.Bottom - (bounds.Bottom - bounds.Top) - 13));
+        if (top != bounds.Top) SetWindowPos(handle, IntPtr.Zero, bounds.Left, top, 0, 0, 0x0015);
+    }
+
+    public static bool IsOnScreen(Window window)
+    {
+        if (!GetWindowRect(new WindowInteropHelper(window).Handle, out Rect bounds)) return false;
+        var title = Drawing.Rectangle.FromLTRB(bounds.Left + 60, bounds.Top, bounds.Right - 60, bounds.Top + 40);
+        return Forms.Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(title));
+    }
+
+    public static void FillWorkArea(Window window)
+    {
+        IntPtr handle = new WindowInteropHelper(window).Handle;
+        Drawing.Rectangle area = Forms.Screen.FromHandle(handle).WorkingArea;
+        SetWindowPos(handle, IntPtr.Zero, area.Left, area.Top, area.Width, area.Height, 0x0014);
+    }
+
+    /// <summary>The Windows hit-test code for a window edge at a screen point, or 0 inside the window.</summary>
+    public static int ResizeEdge(IntPtr handle, int x, int y)
+    {
+        if (!GetWindowRect(handle, out Rect bounds)) return 0;
+        const int grip = 6;
+        bool left = x < bounds.Left + grip, right = x >= bounds.Right - grip;
+        bool top = y < bounds.Top + grip, bottom = y >= bounds.Bottom - grip;
+        if (top) return left ? 13 : right ? 14 : 12;
+        if (bottom) return left ? 16 : right ? 17 : 15;
+        return left ? 10 : right ? 11 : 0;
+    }
+
     public static Size WorkspaceSize(Forms.Screen screen)
     {
         var point = new Point { X = screen.Bounds.Left + 1, Y = screen.Bounds.Top + 1 };

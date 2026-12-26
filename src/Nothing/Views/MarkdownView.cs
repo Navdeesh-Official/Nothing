@@ -233,7 +233,7 @@ internal static class MarkdownView
     {
         var list = new DocumentList
         {
-            Margin = new Thickness(8, 1, 0, 9), Padding = new Thickness(12, 0, 0, 0),
+            Margin = new Thickness(0, 1, 0, 9), Padding = new Thickness(source.IsOrdered ? 30 : 20, 0, 0, 0),
             MarkerStyle = source.IsOrdered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
         };
         if (source.IsOrdered && int.TryParse(source.OrderedStart, out int start) && start > 0)

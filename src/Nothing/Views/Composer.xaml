@@ -74,7 +74,7 @@
                         <TextBlock Grid.Column="2" Style="{StaticResource Glyph}" FontSize="9" Text="&#xE70D;" Margin="9,0,0,0" />
                     </Grid>
                 </Button>
-                <TextBlock Grid.Column="4" x:Name="LineHint" Text="Shift+Enter ↵" Style="{StaticResource KeyText}"
+                <TextBlock Grid.Column="4" x:Name="LineHint" Text="Shift+Enter for new line" Style="{StaticResource KeyText}"
                            Margin="8,0,12,0" />
                 <Button x:Name="Send" Grid.Column="5" Style="{StaticResource PrimaryButton}" Click="SendClick"
                         ToolTip="Send (Enter)" AutomationProperties.Name="Send prompt" AutomationProperties.AutomationId="NothingSend">

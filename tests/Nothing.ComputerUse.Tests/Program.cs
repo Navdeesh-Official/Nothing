@@ -5089,6 +5089,62 @@ Run("Labels.RemoveAllNaturalPhrasings", () =>
     if (staErr is not null) throw staErr;
 });
 
+Run("Overlay.StaysOpenAndShowsReply", () =>
+{
+    string root = Path.Combine(Path.GetTempPath(), "nothing-overlay-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(Path.Combine(root, "Models"));
+    File.WriteAllText(Path.Combine(root, "Models", "broken.gguf"), "not a model");
+    File.WriteAllText(Path.Combine(root, "Models", "models.json"),
+        """{"slots":{"0":{"name":"Broken","file":"Models/broken.gguf","enabled":true,"context":4096,"max_context":4096}},"default_slot":"0"}""");
+    Exception? staErr = null;
+    var sta = new Thread(() =>
+    {
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        MainWindow? window = null;
+        try
+        {
+            var app = InitializeTheme();
+            window = new MainWindow(new AppPaths(root)) { Resources = app.Resources };
+            object? Call(string name, params object?[] values) => typeof(MainWindow).GetMethod(name, any)!.Invoke(window, values);
+            object? Field(string name) => typeof(MainWindow).GetField(name, any)!.GetValue(window);
+            WorkspaceState State() => (WorkspaceState)Field("_state")!;
+
+            Call("ReloadCatalog", false);
+            window.Reveal(true);
+            object draft = typeof(MainWindow).GetProperty("CurrentDraft", any)!.GetValue(window)!;
+            draft.GetType().GetProperty("Text")!.SetValue(draft, "Hello");
+            Call("Submit");
+            Assert(State().Chats.Length == 1, "Submit must start a chat");
+            Assert(window.IsVisible, "Overlay must stay open after sending");
+
+            var waiting = System.Diagnostics.Stopwatch.StartNew();
+            while (Field("_generation") is not null && waiting.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                var frame = new DispatcherFrame();
+                window.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => frame.Continue = false);
+                Dispatcher.PushFrame(frame);
+                Thread.Sleep(10);
+            }
+            window.UpdateLayout();
+            Assert(Field("_generation") is null, "Reply must finish");
+            Assert(window.IsVisible, "Overlay must stay open after the reply");
+            var feed = (ContentControl)window.FindName("QuickFeed");
+            Assert(feed.IsVisible && feed.Content is ChatTranscript { Items.Count: 2 }, "Prompt and reply must show in the overlay");
+            Assert(feed.ActualHeight > 60, $"Overlay must grow to fit the reply, got {feed.ActualHeight}");
+
+            window.Reveal(false);
+            Assert(feed.Content is null && ((ContentControl)window.FindName("FullFeed")).Content is ChatTranscript, "Full chat must take over the same conversation");
+            Assert(window.ShowInTaskbar, "Full chat must appear in the taskbar");
+        }
+        catch (Exception ex) { staErr = ex; }
+        finally { window?.Hide(); }
+    });
+    sta.SetApartmentState(ApartmentState.STA);
+    sta.Start();
+    sta.Join();
+    if (staErr is not null) throw staErr;
+});
+
 Run("Labels.AutoClearOnUnrelatedTaskSwitch", () =>
 {
     Exception? staErr = null;

@@ -92,6 +92,7 @@ public partial class MainWindow : Window
             (_, _) => _ = UpdateStreamAsync(), Dispatcher);
         _streamTimer.Stop();
         IsVisibleChanged += (_, _) => RefreshStreamTimer();
+        InitializeWindowFrame();
 
         _hotkeys = new DesktopHotkeys(ToggleOverlay, () => _ = CaptureAsync(), _shortcuts
 #if NOTHING_LAPTOP
@@ -108,6 +109,7 @@ public partial class MainWindow : Window
 
     internal void Start(bool background)
     {
+        _state = _state with { ActiveChat = null };
         ReloadCatalog(warm: false);
         StartLocalAccess();
         RefreshChats(scroll: true);
@@ -138,14 +140,16 @@ public partial class MainWindow : Window
         var screen = Desktop.ActiveScreen();
         bool modeChange = compact.HasValue && _compact != compact.Value;
         bool hidden = !IsVisible;
-        if (modeChange || hidden || !_activatedOnce)
-            ApplyMode(compact ?? _compact, screen);
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        // Full chat reopens where it was left. The overlay always opens on the active screen.
+        bool place = modeChange || !_activatedOnce || hidden && (_compact || !Desktop.IsOnScreen(this));
+        if (place) ApplyMode(compact ?? _compact, screen);
         if (hidden)
         {
             Opacity = 0;
             Show();
         }
-        if (modeChange || hidden || !_activatedOnce)
+        if (place)
         {
             UpdateLayout();
             Desktop.Place(this, screen);
@@ -156,7 +160,7 @@ public partial class MainWindow : Window
         _activatedOnce = true;
         Desktop.Focus(this);
         _composer.FocusInput();
-        if (!_compact && modeChange) ScrollToEnd();
+        if (modeChange) ScrollToEnd();
         if ((modeChange || hidden) && SystemParameters.ClientAreaAnimation)
         {
             UIElement body = _compact ? QuickView : FullView;
@@ -170,11 +174,11 @@ public partial class MainWindow : Window
         _compact = compact;
         var work = Desktop.WorkspaceSize(screen);
         SizeToContent = SizeToContent.Manual;
+        ApplyFrame(compact, work);
         Width = Math.Min(compact ? 680 : _chatWidth, Math.Max(280, work.Width - 26));
         Height = Math.Min(compact ? 145 : _chatHeight, Math.Max(280, work.Height - 26));
         QuickView.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
         FullView.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        ResizeHandle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         RefreshSidebar();
         Sidebar.Width = Width < 720 ? 166 : 218;
         Topmost = compact && _library is null;
@@ -185,10 +189,7 @@ public partial class MainWindow : Window
         ModeGlyph.Text = compact ? "\uE740" : "\uE73F";
         ModeText.Text = compact ? "Chat" : "Overlay";
         AutomationProperties.SetName(ModeButton, compact ? "Switch to full chat" : "Switch to compact overlay");
-        Wordmark.Effect = compact ? new System.Windows.Media.Effects.DropShadowEffect
-        {
-            Color = Colors.Black, ShadowDepth = 1, BlurRadius = 4, Opacity = 0.85,
-        } : null;
+        RefreshWordmark();
         if (compact && QuickComposer.Content is null)
         {
             FullComposer.Content = null;
@@ -200,6 +201,7 @@ public partial class MainWindow : Window
             FullComposer.Content = _composer;
         }
         _composer.ApplyMode(compact);
+        RefreshHideHint();
         if (compact) SizeToContent = SizeToContent.Height;
         RefreshStreamTimer();
         RefreshControls();
@@ -279,7 +281,7 @@ public partial class MainWindow : Window
             case ShortcutAction.Dismiss:
                 if (RenameField.IsVisible) EndRename(save: false);
                 else if (CurrentDraft.EditedMessage.HasValue) CancelEdit();
-                else HideNothing();
+                else if (_compact) HideNothing();
                 break;
             case ShortcutAction.SaveName: EndRename(save: true); break;
             case >= ShortcutAction.Model0 and <= ShortcutAction.Model9: SelectSlot(match.Action - ShortcutAction.Model0); break;
@@ -294,11 +296,10 @@ public partial class MainWindow : Window
         ModeKey.Text = ShortcutText(ShortcutAction.View);
         ModeButton.ToolTip = $"Switch view ({ModeKey.Text})";
         NewChatButton.ToolTip = $"New chat ({ShortcutText(ShortcutAction.NewChat)})";
+        QuickNewChat.ToolTip = NewChatButton.ToolTip;
+        RefreshHideHint();
 #if NOTHING_LAPTOP
-        HideButton.ToolTip = $"Hide to tray ({ShortcutText(ShortcutAction.Dismiss)})";
         RefreshLaptopShortcutHints();
-#else
-        HideButton.ToolTip = $"Hide Nothing ({ShortcutText(ShortcutAction.Dismiss)})";
 #endif
         RenameField.ToolTip = $"Save the name with {ShortcutText(ShortcutAction.SaveName)}";
         CaptureKey.Text = _hotkeys.CaptureGesture ?? ShortcutText(ShortcutAction.Capture);
@@ -306,6 +307,13 @@ public partial class MainWindow : Window
         _composer.SetShortcuts(ShortcutText(ShortcutAction.Send), ShortcutText(ShortcutAction.NewLine), ShortcutText(ShortcutAction.Stop));
         RefreshSidebar();
     }
+
+    private void RefreshWordmark() => Wordmark.Effect = _compact && _state.Appearance is not { Light: true }
+        ? new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, ShadowDepth = 1, BlurRadius = 4, Opacity = 0.85 }
+        : null;
+
+    private void RefreshHideHint() =>
+        HideButton.ToolTip = _compact ? $"Hide overlay ({ShortcutText(ShortcutAction.Dismiss)})" : "Close to tray";
 
     private void RefreshSidebar()
     {
@@ -342,7 +350,7 @@ public partial class MainWindow : Window
         Banner.Visibility = notice is null && _attachmentProgress is null ? Visibility.Collapsed : Visibility.Visible;
         BannerText.Text = notice ?? _attachmentProgress;
         BannerText.Foreground = Brush(notice is null ? "Secondary" : "Warning");
-        QuickStatusPanel.Visibility = notice is not null || _attachmentProgress is not null || busy || !(_engineStatus.Ready || model is null)
+        QuickStatusPanel.Visibility = notice is not null || _attachmentProgress is not null || !(busy || _engineStatus.Ready || model is null)
             ? Visibility.Visible : Visibility.Collapsed;
         QuickStatus.Text = notice ?? _attachmentProgress ?? _engineStatus.Text;
         QuickStatus.Foreground = Brush(notice is null ? "Secondary" : "Warning");
@@ -674,6 +682,7 @@ public partial class MainWindow : Window
                 appearance.Apply();
                 _state = _state with { Appearance = appearance };
                 _store.Save(_state);
+                RefreshWordmark();
             });
 
         AppSettingsSection picked = AppSettingsSection.None;
@@ -942,7 +951,7 @@ public partial class MainWindow : Window
         window.Show();
     }
 
-    private async Task CopyAsync(string text, bool automatic = false)
+    private async Task CopyAsync(string text)
     {
         if (_quitting || string.IsNullOrEmpty(text)) return;
         for (int attempt = 0; attempt < 8; attempt++)
@@ -950,12 +959,12 @@ public partial class MainWindow : Window
             try
             {
                 Clipboard.SetText(text);
-                Notify("Copied", automatic ? 100 : 680);
+                Notify("Copied", 680);
                 return;
             }
             catch (ExternalException) { await Task.Delay(35); }
         }
-        SetNotice("The clipboard is busy. Open the chat to copy the reply.");
+        SetNotice("The clipboard is busy. Try copying again.");
         Notify("Clipboard busy", 1700, warning: true);
     }
 
@@ -1057,20 +1066,21 @@ public partial class MainWindow : Window
 
     private void ToggleModeClick(object sender, RoutedEventArgs e) => Reveal(!_compact);
     private void ToggleSidebarClick(object sender, RoutedEventArgs e) => ToggleSidebar();
-    private void HideClick(object sender, RoutedEventArgs e) => HideNothing();
+    private void HideClick(object sender, RoutedEventArgs e) => CloseToTray();
     private void NewChatClick(object sender, RoutedEventArgs e) => NewChat();
     private void CaptureClick(object sender, RoutedEventArgs e) => _ = CaptureAsync();
     private void WindowClosing(object? sender, CancelEventArgs e)
     {
         if (_allowClose) return;
         e.Cancel = true;
-        HideNothing();
+        CloseToTray();
     }
 
     private void TitleDrag(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
-            DragMove();
+        if (e.ChangedButton != MouseButton.Left) return;
+        if (e.ClickCount == 2) ToggleMaximized();
+        else if (e.ButtonState == MouseButtonState.Pressed && _restoreBounds is null) DragMove();
     }
 
     private void ResizeByDrag(object sender, DragDeltaEventArgs e)

@@ -52,7 +52,7 @@ public partial class Composer : UserControl
 
     private void UpdateLineHint()
     {
-        double minimum = ToolButtons?.Content is null ? 450 : 530;
+        double minimum = ToolButtons?.Content is null ? 520 : 690;
         LineHint.Visibility = ActualWidth >= minimum ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -61,7 +61,7 @@ public partial class Composer : UserControl
         _sendShortcut = send;
         Send.ToolTip = $"Send prompt ({send})";
         Stop.ToolTip = $"Stop generation ({stop})";
-        LineHint.Text = newLine + " ↵";
+        LineHint.Text = $"{newLine} for new line";
     }
 
     internal void InsertNewLine()
