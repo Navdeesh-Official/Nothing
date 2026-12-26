@@ -2377,6 +2377,40 @@ Run("ModelLibrary.PicksRegistersAndDeletes", () =>
     finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
 });
 
+Run("Qr.DecodesWithoutPython", () =>
+{
+    var matrix = new ZXing.QrCode.QRCodeWriter().encode("https://example.com/nothing", ZXing.BarcodeFormat.QR_CODE, 120, 120);
+    foreach (bool dark in new[] { false, true })
+    {
+        using var image = new System.Drawing.Bitmap(400, 300);
+        using (var canvas = System.Drawing.Graphics.FromImage(image)) canvas.Clear(dark ? System.Drawing.Color.Black : System.Drawing.Color.White);
+        for (int y = 0; y < matrix.Height; y++)
+            for (int x = 0; x < matrix.Width; x++)
+                image.SetPixel(200 + x, 90 + y, matrix[x, y] != dark ? System.Drawing.Color.Black : System.Drawing.Color.White);
+        using var png = new MemoryStream();
+        image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+        var found = ScreenVisionAndQr.Decode(png.ToArray(), new ScreenRect(1000, 500, 800, 600), 2, 2);
+        Assert(found.Length == 1 && found[0].Text == "https://example.com/nothing" && found[0].IsUrl, $"Reads the code (dark: {dark})");
+        ScreenRect box = found[0].ScreenBounds;
+        Assert(box.X >= 1400 && box.Y >= 680 && box.Right <= 1640 && box.Bottom <= 920, $"Maps the code to the screen, got {box}");
+    }
+});
+
+if (Environment.GetEnvironmentVariable("NOTHING_SPEECH_TEST") is { Length: > 0 } recording)
+    Run("Speech.TranscribesWithInstalledEngine", () =>
+    {
+        // Run against an installed copy: copy the test build into the install folder and point NOTHING_SPEECH_TEST at a 16 kHz mono WAV.
+        byte[] pcm = File.ReadAllBytes(recording)[44..];
+        using var voice = new LocalVoiceEngine();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string text = voice.TranscribePcmFastAsync(pcm, "parakeet", CancellationToken.None).GetAwaiter().GetResult();
+        long cold = clock.ElapsedMilliseconds;
+        clock.Restart();
+        voice.TranscribePcmFastAsync(pcm, "parakeet", CancellationToken.None).GetAwaiter().GetResult();
+        Console.WriteLine($"  heard \"{text}\" ({voice.ProviderLabel}) in {cold} ms, then {clock.ElapsedMilliseconds} ms");
+        Assert(text.Contains("guest list", StringComparison.OrdinalIgnoreCase), "Transcribes speech");
+    });
+
 Run("Speech.BundledEngineFoundInInstallFolder", () =>
 {
     string root = Path.Combine(Path.GetTempPath(), "nothing-speech-" + Guid.NewGuid().ToString("N"));

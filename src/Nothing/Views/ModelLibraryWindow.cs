@@ -93,8 +93,7 @@ internal sealed class ModelLibraryWindow : Window
         {
             var tab = new RadioButton
             {
-                Content = name, GroupName = "ModelLibrary", IsChecked = name == _tab, Margin = new Thickness(0, 0, 18, 0),
-                Foreground = Brush("Ink"), FontSize = 13.5, Cursor = Cursors.Hand,
+                Content = name, GroupName = "ModelLibrary", IsChecked = name == _tab, Margin = new Thickness(0, 0, 6, 0), Style = Theme("TabPill"),
             };
             AutomationProperties.SetAutomationId(tab, "NothingLibrary" + name.Replace(" ", ""));
             tab.Checked += (_, _) => { _tab = name; Say(null); Render(); };
@@ -113,7 +112,15 @@ internal sealed class ModelLibraryWindow : Window
         AutomationProperties.SetName(_search, "Search Hugging Face models or paste a model link");
         AutomationProperties.SetAutomationId(_search, "NothingLibrarySearch");
         _search.KeyDown += (_, args) => { if (args.Key == Key.Enter) { args.Handled = true; Render(); } };
-        _searchRow.Children.Add(_search);
+        var hint = Muted("Search Hugging Face, or paste a model link");
+        hint.IsHitTestVisible = false;
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        hint.Margin = new Thickness(12, 0, 0, 0);
+        _search.TextChanged += (_, _) => hint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var field = new Grid();
+        field.Children.Add(_search);
+        field.Children.Add(hint);
+        _searchRow.Children.Add(field);
         DockPanel.SetDock(_searchRow, Dock.Top);
         layout.Children.Add(_searchRow);
 

@@ -177,7 +177,7 @@ public partial class MainWindow : Window
         ResizeHandle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         RefreshSidebar();
         Sidebar.Width = Width < 720 ? 166 : 218;
-        Topmost = compact;
+        Topmost = compact && _library is null;
         Shell.Background = Brush(compact ? "QuickGlass" : "Frame");
         Shell.BorderBrush = Brush(compact ? "QuickLine" : "Line");
         ModeButton.Background = Brush(compact ? "QuickField" : "Panel");
@@ -599,7 +599,7 @@ public partial class MainWindow : Window
         {
             _alertOpen = false;
             if (!_quitting)
-                Topmost = _compact ? true : prevTopmost;
+                Topmost = _compact ? _library is null : prevTopmost;
             if (refocusComposer && IsVisible && !_quitting)
                 _composer.FocusInput();
         }
@@ -723,7 +723,12 @@ public partial class MainWindow : Window
                 () => "auto", _ => { }, RefreshControls
 #endif
                 ), _engine.DetectHardwareProfile(), HuggingFace.EngineSupport(_paths.Server(vulkan: false)), _shortcuts[ShortcutAction.Dismiss]);
-            _library.Closed += (_, _) => _library = null;
+            Topmost = false;
+            _library.Closed += (_, _) =>
+            {
+                _library = null;
+                if (!_quitting) Topmost = _compact;
+            };
             _library.Show();
         }
         _library.Show(tab);
@@ -787,7 +792,7 @@ public partial class MainWindow : Window
         finally
         {
             _alertOpen = false;
-            if (!_quitting) Topmost = _compact ? true : prevTopmost;
+            if (!_quitting) Topmost = _compact ? _library is null : prevTopmost;
             if (IsVisible && !_quitting) _composer.FocusInput();
         }
     }
