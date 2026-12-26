@@ -89,6 +89,7 @@ function refreshTour() {
   measureTour();
   updateTour();
 }
+measureTour();
 ScrollTrigger.create({
   trigger: tour,
   start: "top bottom",
