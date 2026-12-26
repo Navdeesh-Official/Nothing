@@ -34,7 +34,7 @@
 
   <!-- OFL Public Sans variable font (bundled locally, zero external font requests) -->
   <link rel="stylesheet" href="font.css" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=2.3.1" />
 
   <!-- Structured Data for Search Engines -->
   <script type="application/ld+json">
@@ -991,7 +991,10 @@ dotnet run --project src/Nothing -c Release</pre>
 
       <div class="footer-bottom">
         <span>MIT License · Nothing (Navdeesh-Official)</span>
-        <span>Motion with GSAP · Public Sans (OFL) · WebGL shader inspired by ThreeUI</span>
+        <span class="footer-meta-right">
+          <button type="button" class="motion-toggle" id="motionToggleBtn" aria-pressed="false" title="Toggle full motion or reduced motion">Motion: Full</button>
+          <span>Motion with GSAP · Public Sans (OFL) · WebGL shader inspired by ThreeUI</span>
+        </span>
       </div>
     </div>
   </footer>
@@ -1002,8 +1005,8 @@ dotnet run --project src/Nothing -c Release</pre>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/Flip.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15/dist/SplitText.min.js"></script>
-  <script defer src="demos-config.js"></script>
-  <script defer src="webgl-mercury.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="demos-config.js?v=2.3.1"></script>
+  <script defer src="webgl-mercury.js?v=2.3.1"></script>
+  <script defer src="app.js?v=2.3.1"></script>
 </body>
 </html>

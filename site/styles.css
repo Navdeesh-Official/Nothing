@@ -1919,17 +1919,46 @@ h1, h2, h3, h4, p, li, dd, td, th, summary, a {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
-  .preloader, .cursor-dot, .cursor-ring, .scroll-progress, .chapter-rail {
-    display: none !important;
-  }
+html[data-motion="reduced"] {
+  scroll-behavior: auto;
+}
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+html[data-motion="reduced"] .preloader,
+html[data-motion="reduced"] .cursor-dot,
+html[data-motion="reduced"] .cursor-ring,
+html[data-motion="reduced"] .chapter-rail {
+  display: none !important;
+}
+
+/* Subtle footer motion toggle control */
+.footer-meta-right {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+
+.motion-toggle {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line-strong);
+  color: var(--secondary);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease), color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+
+.motion-toggle:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+  border-color: rgba(255, 255, 255, 0.34);
 }
 
 /* =====================================================================
@@ -2385,11 +2414,18 @@ html.lenis, html.lenis body {
   transform: scale(0.96);
 }
 
+/* Cursor border glow enhancement on interactive hardware cards */
 .spotlight-card {
   position: relative;
   overflow: hidden;
   --mx: 50%;
   --my: 50%;
+  transition: border-color 0.28s var(--ease), box-shadow 0.32s var(--ease);
+}
+
+.spotlight-card:hover {
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 .spotlight-card::before {
@@ -2401,7 +2437,7 @@ html.lenis, html.lenis body {
   border-radius: inherit;
   opacity: 0;
   transition: opacity 0.35s var(--ease);
-  background: radial-gradient(360px circle at var(--mx) var(--my), rgba(255, 255, 255, 0.085), transparent 60%);
+  background: radial-gradient(420px circle at var(--mx) var(--my), rgba(255, 255, 255, 0.11), transparent 58%);
 }
 
 .spotlight-card:hover::before {
@@ -2452,9 +2488,9 @@ html.lenis, html.lenis body {
   perspective: 1400px;
 }
 
-.video-player-card,
 .video-stage {
   transform-origin: center top;
+  will-change: transform, opacity;
 }
 
 /* Living status dot pulse */
