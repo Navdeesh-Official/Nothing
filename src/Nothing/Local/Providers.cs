@@ -249,63 +249,72 @@ internal static class ProviderUrls
 
     public static Uri BuildRequestUri(ProviderConfig provider, bool stream)
     {
-        string trimmed = PreferIpv4Loopback(provider.EndpointUrl);
+        string raw = PreferIpv4Loopback(provider.EndpointUrl);
+        int qIdx = raw.IndexOf('?');
+        string pathPart = (qIdx >= 0 ? raw[..qIdx] : raw).TrimEnd('/');
+        string queryPart = qIdx >= 0 ? raw[qIdx..] : "";
         return provider.EndpointType switch
         {
             ProviderEndpointType.OpenAiChatCompletions =>
-                new Uri(trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
-                    ? trimmed
-                    : trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
-                        ? trimmed + "/chat/completions"
-                        : trimmed + "/v1/chat/completions"),
+                new Uri((pathPart.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+                    ? pathPart
+                    : pathPart.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+                        ? pathPart + "/chat/completions"
+                        : pathPart + "/v1/chat/completions") + queryPart),
             ProviderEndpointType.AnthropicMessages =>
-                new Uri(trimmed.EndsWith("/messages", StringComparison.OrdinalIgnoreCase)
-                    ? trimmed
-                    : trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
-                        ? trimmed + "/messages"
-                        : trimmed + "/v1/messages"),
-            ProviderEndpointType.GeminiGenerateContent => BuildGeminiUri(trimmed, provider.Model.Trim(), stream),
+                new Uri((pathPart.EndsWith("/messages", StringComparison.OrdinalIgnoreCase)
+                    ? pathPart
+                    : pathPart.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+                        ? pathPart + "/messages"
+                        : pathPart + "/v1/messages") + queryPart),
+            ProviderEndpointType.GeminiGenerateContent => BuildGeminiUri(pathPart, queryPart, provider.Model.Trim(), stream),
             ProviderEndpointType.ChatGptSubscription => new Uri(ChatGptSubscriptionAuth.ResponsesEndpoint),
-            _ => new Uri(trimmed),
+            _ => new Uri(raw),
         };
     }
 
     public static Uri BuildModelsUri(ProviderConfig provider)
     {
-        string trimmed = PreferIpv4Loopback(provider.EndpointUrl);
+        string raw = PreferIpv4Loopback(provider.EndpointUrl);
+        int qIdx = raw.IndexOf('?');
+        string trimmed = (qIdx >= 0 ? raw[..qIdx] : raw).TrimEnd('/');
+        string queryPart = qIdx >= 0 ? raw[qIdx..] : "";
         if (provider.EndpointType == ProviderEndpointType.GeminiGenerateContent)
         {
             int modelsIdx = trimmed.IndexOf("/models", StringComparison.OrdinalIgnoreCase);
-            if (modelsIdx >= 0) return new Uri(trimmed[..(modelsIdx + 7)]);
+            if (modelsIdx >= 0) return new Uri(trimmed[..(modelsIdx + 7)] + queryPart);
             if (trimmed.EndsWith("/v1beta", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
-                return new Uri(trimmed + "/models");
-            return new Uri(trimmed + "/v1beta/models");
+                return new Uri(trimmed + "/models" + queryPart);
+            return new Uri(trimmed + "/v1beta/models" + queryPart);
         }
 
         if (trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
             trimmed = trimmed[..^"/chat/completions".Length];
         else if (trimmed.EndsWith("/messages", StringComparison.OrdinalIgnoreCase))
             trimmed = trimmed[..^"/messages".Length];
+        else if (trimmed.EndsWith("/models", StringComparison.OrdinalIgnoreCase))
+            return new Uri(trimmed + queryPart);
 
-        return new Uri(trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+        return new Uri((trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
             ? trimmed + "/models"
-            : trimmed + "/v1/models");
+            : trimmed + "/v1/models") + queryPart);
     }
 
-    private static Uri BuildGeminiUri(string baseOrFull, string model, bool stream)
+    private static Uri BuildGeminiUri(string baseOrFull, string queryPart, string model, bool stream)
     {
         string method = stream ? "streamGenerateContent?alt=sse" : "generateContent";
         if (baseOrFull.Contains(":generateContent", StringComparison.OrdinalIgnoreCase) ||
             baseOrFull.Contains(":streamGenerateContent", StringComparison.OrdinalIgnoreCase))
-            return new Uri(baseOrFull);
+            return new Uri(baseOrFull + queryPart);
         string safeModel = Uri.EscapeDataString(model.StartsWith("models/", StringComparison.OrdinalIgnoreCase) ? model[7..] : model);
+        string combinedQuery = string.IsNullOrEmpty(queryPart) ? "" : (method.Contains('?') ? "&" + queryPart[1..] : queryPart);
         if (baseOrFull.EndsWith("/models", StringComparison.OrdinalIgnoreCase))
-            return new Uri($"{baseOrFull}/{safeModel}:{method}");
+            return new Uri($"{baseOrFull}/{safeModel}:{method}{combinedQuery}");
         if (baseOrFull.EndsWith("/v1beta", StringComparison.OrdinalIgnoreCase) ||
             baseOrFull.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
-            return new Uri($"{baseOrFull}/models/{safeModel}:{method}");
-        return new Uri($"{baseOrFull}/v1beta/models/{safeModel}:{method}");
+            return new Uri($"{baseOrFull}/models/{safeModel}:{method}{combinedQuery}");
+        return new Uri($"{baseOrFull}/v1beta/models/{safeModel}:{method}{combinedQuery}");
     }
 }
 

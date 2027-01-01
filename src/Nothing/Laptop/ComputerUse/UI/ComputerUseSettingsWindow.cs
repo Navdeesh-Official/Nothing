@@ -185,7 +185,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         actions.Children.Add(reset);
 
         var save = MakeButton("Save", "Save Computer Use settings", "PrimaryButton");
-        save.Click += (_, _) => SaveAndClose();
+        save.Click += async (_, _) => await SaveAndCloseAsync(save);
         DockPanel.SetDock(save, Dock.Right);
         actions.Children.Add(save);
 
@@ -639,7 +639,7 @@ internal sealed class ComputerUseSettingsWindow : Window
         _cuMcpCheck = MakeCheck($"Enable Computer Use MCP server on {ComputerUseMcpServer.EndpointAddress}", "NothingCuMcpServerEnabled");
         _cuMcpCheck.IsChecked = la?.CuMcpEnabled == true;
         var cuMcpBtns = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-        var copyClaudeBtn = MakeButton("Copy Claude snippet", "Copy Claude Code MCP snippet", "ActionButton");
+        var copyClaudeBtn = MakeButton("Copy Claude", "Copy Claude Code MCP snippet", "ActionButton");
         copyClaudeBtn.MinHeight = 26;
         copyClaudeBtn.Margin = new Thickness(0, 0, 6, 4);
         copyClaudeBtn.Click += (_, _) =>
@@ -647,13 +647,24 @@ internal sealed class ComputerUseSettingsWindow : Window
             string k = _getLocalAccess?.Invoke().CuMcpKey ?? "";
             try { Clipboard.SetText(ComputerUseMcpServer.BuildClientConfigSnippet("claude", k)); _endpointStatus.Text = "Claude MCP snippet copied."; } catch { }
         };
-        var copyCursorBtn = MakeButton("Copy Cursor/Gemini JSON", "Copy Cursor or Gemini CLI JSON snippet", "ActionButton");
-        copyCursorBtn.MinHeight = 26;
-        copyCursorBtn.Margin = new Thickness(0, 0, 6, 4);
-        copyCursorBtn.Click += (_, _) =>
+        var copyConfigBtn = MakeButton("Copy config ▾", "Copy MCP config for Codex, Cursor, Gemini, or opencode", "ActionButton");
+        copyConfigBtn.MinHeight = 26;
+        copyConfigBtn.Margin = new Thickness(0, 0, 6, 4);
+        copyConfigBtn.Click += (_, _) =>
         {
             string k = _getLocalAccess?.Invoke().CuMcpKey ?? "";
-            try { Clipboard.SetText(ComputerUseMcpServer.BuildClientConfigSnippet("cursor", k)); _endpointStatus.Text = "Cursor/Gemini MCP JSON copied."; } catch { }
+            var menu = new ContextMenu { PlacementTarget = copyConfigBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var (label, key) in new[] { ("Codex TOML", "codex"), ("Cursor JSON", "cursor"), ("Gemini CLI JSON", "gemini"), ("opencode JSON", "opencode") })
+            {
+                string choice = key;
+                var item = new MenuItem { Header = label };
+                item.Click += (_, _) =>
+                {
+                    try { Clipboard.SetText(ComputerUseMcpServer.BuildClientConfigSnippet(choice, k)); _endpointStatus.Text = $"{label} copied."; } catch { }
+                };
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
         };
         var rotateCuKeyBtn = MakeButton("Rotate key", "Rotate Computer Use MCP bearer key", "ActionButton");
         rotateCuKeyBtn.MinHeight = 26;
@@ -666,7 +677,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             else _endpointStatus.Text = "Rotated Computer Use MCP key.";
         };
         cuMcpBtns.Children.Add(copyClaudeBtn);
-        cuMcpBtns.Children.Add(copyCursorBtn);
+        cuMcpBtns.Children.Add(copyConfigBtn);
         cuMcpBtns.Children.Add(rotateCuKeyBtn);
         adv.Children.Add(SectionCard("Computer Use MCP server (opt-in)",
             _cuMcpCheck,
@@ -721,6 +732,64 @@ internal sealed class ComputerUseSettingsWindow : Window
         _mcpConfigBox = MakeTextBox(initialMcp, "NothingCuMcpConfig", multiLine: true);
         _mcpConfigBox.FontFamily = (FontFamily)FindResource("MonoFont");
         _mcpConfigBox.MinHeight = 84;
+        var mcpStatusText = new TextBlock
+        {
+            Style = Theme("MutedText"),
+            FontSize = 10.8,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        var mcpTestBtn = MakeButton("Test & list tools", "Validate, save, and discover tools from configured external MCP servers", "ActionButton");
+        mcpTestBtn.MinHeight = 26;
+        mcpTestBtn.HorizontalAlignment = HorizontalAlignment.Left;
+        mcpTestBtn.Margin = new Thickness(0, 6, 0, 0);
+        mcpTestBtn.Click += async (_, _) =>
+        {
+            if (_mcpClient is null) { mcpStatusText.Text = "External MCP client unavailable."; return; }
+            var (ok, err, servers) = McpConnectorClient.ValidateConfigJson(_mcpConfigBox.Text);
+            if (!ok) { mcpStatusText.Text = $"Invalid config: {err}"; return; }
+            mcpTestBtn.IsEnabled = false;
+            mcpStatusText.Text = "Saving config and discovering tools…";
+            try
+            {
+                _mcpClient.SaveConfig(servers ?? []);
+                var (statuses, tools) = await _mcpClient.TestAllAsync();
+                if (_isClosed) return;
+                if (statuses.Length == 0) { mcpStatusText.Text = "No external MCP servers configured."; return; }
+                var lines = statuses.Select(s => s.Enabled
+                    ? $"{s.Name} ({s.Transport}): {(s.Connected ? $"OK · {s.ToolCount} tool(s)" : $"ERROR · {s.LastError ?? "unreachable"}")}"
+                    : $"{s.Name}: disabled");
+                string summary = string.Join("\n", lines);
+                if (tools.Length > 0)
+                    summary += "\nTools: " + string.Join(", ", tools.Take(20).Select(t => $"{t.ServerName}:{t.ToolName}"));
+                mcpStatusText.Text = summary;
+            }
+            catch (Exception ex)
+            {
+                if (!_isClosed) mcpStatusText.Text = $"Test failed: {PrivacyRedactor.RedactForLog(ex.Message)}";
+            }
+            finally
+            {
+                if (!_isClosed) mcpTestBtn.IsEnabled = true;
+            }
+        };
+        var mcpPanel = new StackPanel
+        {
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = "Array of { \"name\", \"transport\": \"stdio\"|\"http\", \"command\", \"args\", \"env\", \"endpoint\", \"headers\", \"enabled\" }.",
+                    Style = Theme("MutedText"),
+                    FontSize = 10.6,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 4, 0, 5),
+                },
+                _mcpConfigBox,
+                mcpTestBtn,
+                mcpStatusText,
+            },
+        };
         adv.Children.Add(new Border
         {
             Background = Brush("Panel"),
@@ -732,7 +801,7 @@ internal sealed class ComputerUseSettingsWindow : Window
             Child = new Expander
             {
                 Header = new TextBlock { Text = "External MCP servers (Data\\mcp-clients.json)", FontWeight = FontWeights.SemiBold, FontSize = 12 },
-                Content = _mcpConfigBox,
+                Content = mcpPanel,
                 IsExpanded = false,
             },
         });
@@ -1240,13 +1309,27 @@ internal sealed class ComputerUseSettingsWindow : Window
         _error.Visibility = Visibility.Collapsed;
     }
 
-    private void SaveAndClose()
+    private async Task SaveAndCloseAsync(Button saveButton)
     {
         if (!int.TryParse(_maxStepsBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxSteps) || maxSteps < 0 || maxSteps > 500)
         {
             _error.Text = "Max turns (in Advanced) must be between 0 and 500.";
             _error.Visibility = Visibility.Visible;
             return;
+        }
+
+        // Validate external MCP config BEFORE persisting Computer Use or Local Access settings.
+        McpServerConfig[]? validatedMcp = null;
+        if (_mcpClient is not null)
+        {
+            var (ok, err, servers) = McpConnectorClient.ValidateConfigJson(_mcpConfigBox.Text);
+            if (!ok)
+            {
+                _error.Text = $"MCP servers config (in Advanced): {err}";
+                _error.Visibility = Visibility.Visible;
+                return;
+            }
+            validatedMcp = servers;
         }
 
         string chosenCloudModel = CurrentSelectedCloudModel();
@@ -1289,32 +1372,42 @@ internal sealed class ComputerUseSettingsWindow : Window
             CustomInstructions = _customInstructionsBox.Text.Trim(),
         };
 
-        if (_saveCuMcp is not null)
+        if (_mcpClient is not null && validatedMcp is not null)
         {
-            _ = _saveCuMcp(_cuMcpCheck.IsChecked == true, null);
-        }
-
-        if (_mcpClient is not null)
-        {
-            var (ok, err, servers) = McpConnectorClient.ValidateConfigJson(_mcpConfigBox.Text);
-            if (!ok)
+            try { _mcpClient.SaveConfig(validatedMcp); }
+            catch (Exception ex)
             {
-                _error.Text = $"MCP servers config (in Advanced): {err}";
+                _error.Text = $"Could not save mcp-clients.json: {ex.Message}";
                 _error.Visibility = Visibility.Visible;
                 return;
             }
-            if (servers is not null)
+        }
+
+        if (_saveCuMcp is not null)
+        {
+            saveButton.IsEnabled = false;
+            try
             {
-                try { _mcpClient.SaveConfig(servers); }
-                catch (Exception ex)
+                string? cuMcpErr = await _saveCuMcp(_cuMcpCheck.IsChecked == true, null);
+                if (!string.IsNullOrEmpty(cuMcpErr))
                 {
-                    _error.Text = $"Could not save mcp-clients.json: {ex.Message}";
+                    _error.Text = $"Computer Use MCP: {cuMcpErr}";
                     _error.Visibility = Visibility.Visible;
                     return;
                 }
             }
+            catch (Exception ex)
+            {
+                _error.Text = $"Computer Use MCP: {PrivacyRedactor.RedactForLog(ex.Message)}";
+                _error.Visibility = Visibility.Visible;
+                return;
+            }
+            finally
+            {
+                if (!_isClosed) saveButton.IsEnabled = true;
+            }
         }
-        DialogResult = true;
+        if (!_isClosed) DialogResult = true;
     }
 
     // Notice: NO local Foreground set on TabItem or header TextBlock so Theme.xaml triggers

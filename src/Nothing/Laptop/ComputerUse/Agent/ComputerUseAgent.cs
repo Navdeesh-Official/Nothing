@@ -2877,7 +2877,10 @@ internal sealed class ComputerUseAgent
         if (_mcp is null)
             return new(false, "External MCP client is not configured.", StateMayHaveChanged: false);
         var (server, tool) = McpConnectorClient.SplitServerAndTool(action.Target, action.Query);
-        return await _mcp.CallToolAsync(server, tool, action.Text, cancellation).ConfigureAwait(false);
+        ToolExecutionResult res = await _mcp.CallToolAsync(server, tool, action.Text, cancellation).ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(res.ExtractedData))
+            return res with { ExtractedData = PrivacyRedactor.WrapUntrustedData($"mcp:{server}:{tool}", res.ExtractedData) };
+        return res;
     }
 
     private ToolExecutionResult ExecuteAnnotate(ComputerUseAction action, Action<AnnotationItem>? onAnnotate)

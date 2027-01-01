@@ -68,7 +68,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or CryptographicException)
         {
-            _localAccess = LocalAccessSettings.Default() with { ApiEnabled = false, McpEnabled = false };
+            _localAccess = LocalAccessSettings.Default() with { ApiEnabled = false, McpEnabled = false, CuMcpEnabled = false };
             _localAccessNeedsSave = true;
             _localAccessError = "Couldn't read or create the local keys. Save these settings to use new keys.";
             return;
@@ -95,11 +95,18 @@ public partial class MainWindow
     {
         if (_quitting) return "Nothing is closing.";
         if (!LocalAccessSettings.ValidKey(settings.ApiKey))
-            return "Enter a bearer key with 1–256 ASCII letters, digits, or token characters such as - and _.";
+            return "Enter an API bearer key with 1–256 ASCII letters, digits, or token characters such as - and _.";
+        if (!LocalAccessSettings.ValidKey(settings.McpKey))
+            return "Enter an Image MCP bearer key with 1–256 ASCII letters, digits, or token characters such as - and _.";
         if (settings.ApiKey == settings.McpKey)
-            return "Choose a different key for the model API.";
-        if (!string.IsNullOrEmpty(settings.CuMcpKey) && (settings.CuMcpKey == settings.ApiKey || settings.CuMcpKey == settings.McpKey))
-            return "Choose a separate key for Computer Use MCP.";
+            return "Choose a different key for the model API and Image MCP.";
+        if (!string.IsNullOrEmpty(settings.CuMcpKey))
+        {
+            if (!LocalAccessSettings.ValidKey(settings.CuMcpKey))
+                return "Enter a Computer Use MCP bearer key with 1–256 ASCII letters, digits, or token characters such as - and _.";
+            if (settings.CuMcpKey == settings.ApiKey || settings.CuMcpKey == settings.McpKey)
+                return "Choose a separate key for Computer Use MCP.";
+        }
         try
         {
             if (_localAccessNeedsSave || settings != _localAccess) _localAccessStore.Save(settings);

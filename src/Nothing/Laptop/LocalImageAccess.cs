@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows.Media.Imaging;
@@ -37,7 +38,7 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
                 options.ServerInfo = new()
                 {
                     Name = "nothing-images", Title = "Nothing Local Images",
-                    Version = typeof(LocalImageAccess).Assembly.GetName().Version!.ToString(3),
+                    Version = typeof(LocalImageAccess).Assembly.GetName().Version?.ToString(3) ?? "2.7.0",
                 };
                 options.ServerInstructions = "Generate and save images locally with Nothing. Use list_image_options for installed checkpoints, style adapters, and settings.";
             })
@@ -51,13 +52,24 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
         new()
         {
             Name = ListTool,
+            Title = "List Image Options",
             Description = "List installed image checkpoints, style adapters, sampler and scheduler choices, presets, and generation defaults.",
             InputSchema = Schema(new()),
-            Annotations = new() { ReadOnlyHint = true, OpenWorldHint = false },
+            OutputSchema = Schema(new()
+            {
+                ["ready"] = Flag("Whether the local image engine and at least one checkpoint are ready."),
+                ["checkpoints"] = new { type = "array", items = new { type = "string" } },
+                ["styles"] = new { type = "array", items = new { type = "string" } },
+                ["defaults"] = new { type = "object" },
+                ["presets"] = new { type = "object" },
+                ["settings"] = new { type = "object" },
+            }, "ready", "checkpoints", "styles", "defaults", "presets"),
+            Annotations = new() { ReadOnlyHint = true, IdempotentHint = true, DestructiveHint = false, OpenWorldHint = false },
         },
         new()
         {
             Name = GenerateTool,
+            Title = "Generate Local Image",
             Description = "Generate images locally with Nothing. Saves image files and returns their paths and previews. Also supports image-to-image and inpainting with PNG or JPEG data URLs.",
             InputSchema = Schema(new()
             {
@@ -66,7 +78,18 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
                 ["image"] = Text("Source PNG or JPEG data URL. Required for image_to_image and inpaint."),
                 ["mask"] = Text("Mask PNG or JPEG data URL, the same size as the source. White pixels are regenerated. Required for inpaint."),
             }, "prompt"),
-            Annotations = new() { DestructiveHint = false, OpenWorldHint = false },
+            OutputSchema = Schema(new()
+            {
+                ["files"] = new { type = "array", items = new { type = "string" } },
+                ["count"] = Integer("Number of saved images.", 1, 4),
+                ["seed"] = new { type = "integer" },
+                ["checkpoint"] = Text("Checkpoint filename used."),
+                ["device"] = Text("Compute device used."),
+                ["mime_type"] = Text("Output MIME type."),
+                ["width"] = Integer("Image width in pixels.", 128, 2048, 8),
+                ["height"] = Integer("Image height in pixels.", 128, 2048, 8),
+            }, "files", "count", "seed", "checkpoint", "device", "mime_type"),
+            Annotations = new() { ReadOnlyHint = false, DestructiveHint = false, OpenWorldHint = false },
         },
     ];
 
@@ -143,7 +166,16 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
         IDictionary<string, JsonElement> arguments = call?.Arguments ?? new Dictionary<string, JsonElement>();
         JsonElement Argument(string name) => arguments.TryGetValue(name, out JsonElement value) ? value : default;
         if (call?.Name == ListTool)
-            return arguments.Count == 0 ? Result(JsonSerializer.Serialize(Options(), ImageJson)) : Result("This tool takes no arguments.", error: true);
+        {
+            if (arguments.Count != 0) return Result("This tool takes no arguments.", error: true);
+            object options = Options();
+            string json = JsonSerializer.Serialize(options, ImageJson);
+            return new()
+            {
+                Content = [new TextContentBlock { Text = json }],
+                StructuredContent = JsonSerializer.SerializeToElement(options, ImageJson),
+            };
+        }
         if (call?.Name != GenerateTool) return Result("Unknown image tool.", error: true);
         if (!work.Wait(0)) return Result("The local model is busy. Retry after a request finishes.", error: true);
 
@@ -163,11 +195,23 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
                 },
             };
             contents.AddRange(batch.Result.Images.Select(image => ImageContentBlock.FromBytes(image, batch.MimeType)));
-            return new() { Content = contents };
+            JsonElement structured = JsonSerializer.SerializeToElement(new
+            {
+                files,
+                count = files.Length,
+                seed = batch.Seed,
+                checkpoint = settings.Checkpoint,
+                device = batch.Result.Device,
+                mime_type = batch.MimeType,
+                width = settings.Width,
+                height = settings.Height,
+            }, ImageJson);
+            return new() { Content = contents, StructuredContent = structured };
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return Result("Image generation canceled.", error: true); }
         catch (LocalApiException error) { return Result(error.Message, error: true); }
         catch (JsonException error) { return Result($"Check the image settings{(error.Path is { Length: > 0 } path ? $" at {path}" : "")}.", error: true); }
-        catch (InferenceException) { return Result("The local image engine couldn't complete the request. Check the checkpoint and settings in Nothing.", error: true); }
+        catch (InferenceException error) { return Result(error.Message, error: true); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return Result("Couldn't save the generated images to Nothing Workspace.", error: true);
@@ -197,9 +241,9 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
                     throw new LocalApiException("n must be a whole number from 1 to 4.");
                 settings = settings with { Count = value };
             }
-            if (ApiChatRequest.String(body, "size") is { } size && size != "auto")
+            if (ApiChatRequest.String(body, "size") is { } size && !size.Equals("auto", StringComparison.OrdinalIgnoreCase))
             {
-                string[] dimensions = size.Split('x', 2);
+                string[] dimensions = size.Split(['x', 'X'], 2);
                 if (dimensions.Length != 2 || !int.TryParse(dimensions[0], NumberStyles.None, CultureInfo.InvariantCulture, out int width) ||
                     !int.TryParse(dimensions[1], NumberStyles.None, CultureInfo.InvariantCulture, out int height))
                     throw new LocalApiException("Use a size such as 512x512.");
@@ -211,7 +255,13 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
                 Property(body, "mask"), context.RequestAborted).ConfigureAwait(false);
             await context.Response.WriteAsJsonAsync(new
             {
-                created = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), seed = batch.Seed, mime_type = batch.MimeType,
+                created = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                seed = batch.Seed,
+                model = settings.Checkpoint,
+                device = batch.Result.Device,
+                width = settings.Width,
+                height = settings.Height,
+                mime_type = batch.MimeType,
                 data = batch.Result.Images.Select(image => new { b64_json = Convert.ToBase64String(image) }),
             }, context.RequestAborted).ConfigureAwait(false);
         }
@@ -267,7 +317,7 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
                 throw new LocalApiException($"Keep the {name} within 4096 pixels per side.");
             return new(new(Guid.NewGuid(), name, frame.PixelWidth, frame.PixelHeight, encoding), bytes);
         }
-        catch (Exception error) when (error is FileFormatException or NotSupportedException or ArgumentException or IOException)
+        catch (Exception error) when (error is FileFormatException or NotSupportedException or ArgumentException or IOException or COMException or OverflowException)
         {
             throw new LocalApiException($"The {name} couldn't be decoded.");
         }
@@ -305,6 +355,60 @@ internal sealed class LocalImageAccess(DiffusionLibrary library, DiffusionEngine
     private static JsonElement Property(JsonElement value, string name) => value.TryGetProperty(name, out JsonElement property) ? property : default;
     private static CallToolResult Result(string text, bool error = false) =>
         new() { Content = [new TextContentBlock { Text = text }], IsError = error };
+
+    public static string BuildClientConfigSnippet(string client, string bearerKey, string? endpoint = null)
+    {
+        string url = string.IsNullOrWhiteSpace(endpoint) ? LocalServer.McpAddress : endpoint.TrimEnd('/');
+        string safeKey = string.IsNullOrWhiteSpace(bearerKey) ? "<YOUR_IMAGE_MCP_KEY>" : bearerKey;
+        return client.Trim().ToLowerInvariant() switch
+        {
+            "hermes" => $"""
+                mcp_servers:
+                  nothing_images:
+                    url: {url}
+                    headers:
+                      Authorization: "Bearer {safeKey}"
+                    tool_timeout: 600
+                """,
+            "codex" => $$"""
+                [mcp_servers.nothing_images]
+                url = "{{url}}"
+                http_headers = { Authorization = "Bearer {{safeKey}}" }
+                """,
+            "opencode" => $$"""
+                {
+                  "mcp": {
+                    "nothing-images": {
+                      "type": "remote",
+                      "url": "{{url}}",
+                      "headers": { "Authorization": "Bearer {{safeKey}}" }
+                    }
+                  }
+                }
+                """,
+            "gemini" or "gemini-cli" => $$"""
+                {
+                  "mcpServers": {
+                    "nothing-images": {
+                      "httpUrl": "{{url}}",
+                      "headers": { "Authorization": "Bearer {{safeKey}}" }
+                    }
+                  }
+                }
+                """,
+            "cursor" => $$"""
+                {
+                  "mcpServers": {
+                    "nothing-images": {
+                      "url": "{{url}}",
+                      "headers": { "Authorization": "Bearer {{safeKey}}" }
+                    }
+                  }
+                }
+                """,
+            _ => $"claude mcp add --transport http nothing-images {url} --header \"Authorization: Bearer {safeKey}\"",
+        };
+    }
 
     private sealed record GeneratedImages(DiffusionResult Result, long Seed, ImageEncoding Encoding)
     {

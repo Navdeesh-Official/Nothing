@@ -224,7 +224,7 @@ internal sealed class RemoteProviderClient : IDisposable
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             timeout.CancelAfter(TimeSpan.FromSeconds(25));
             string reply = await CompleteStructuredAsync(provider, apiKey,
-                "Reply with OK only.", "ping", null, 32, 0.0, thinking, null, timeout.Token).ConfigureAwait(false);
+                "Reply with OK only.", "ping", null, 64, 0.0, thinking, null, timeout.Token).ConfigureAwait(false);
             string trimmed = reply.ReplaceLineEndings(" ").Trim();
             if (trimmed.Length > 60) trimmed = trimmed[..59] + "…";
             return (true, $"Connected in {sw.ElapsedMilliseconds} ms ({(trimmed.Length == 0 ? "empty reply" : trimmed)})", sw.ElapsedMilliseconds);
@@ -266,7 +266,21 @@ internal sealed class RemoteProviderClient : IDisposable
             cts2.CancelAfter(TimeSpan.FromSeconds(3));
             using var req2 = new HttpRequestMessage(HttpMethod.Get, uri);
             if (!string.IsNullOrWhiteSpace(apiKey))
-                req2.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            {
+                if (provider.EndpointType == ProviderEndpointType.AnthropicMessages)
+                {
+                    req2.Headers.Add("x-api-key", apiKey);
+                    req2.Headers.Add("anthropic-version", "2023-06-01");
+                }
+                else if (provider.EndpointType == ProviderEndpointType.GeminiGenerateContent)
+                {
+                    req2.Headers.Add("x-goog-api-key", apiKey);
+                }
+                else
+                {
+                    req2.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                }
+            }
             using HttpResponseMessage resp2 = await ClientFor(uri).SendAsync(req2, HttpCompletionOption.ResponseHeadersRead, cts2.Token).ConfigureAwait(false);
         }
         catch { }
@@ -310,28 +324,25 @@ internal sealed class RemoteProviderClient : IDisposable
             try
             {
                 HttpResponseMessage response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
-                // Gracefully strip reasoning_effort if an upstream OpenAI-compatible proxy rejects "none".
-                if (!response.IsSuccessStatusCode && body.ContainsKey("reasoning_effort") &&
-                    (int)response.StatusCode is 400 or 422)
+                try
                 {
-                    string peek = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-                    if (peek.Contains("reasoning_effort", StringComparison.OrdinalIgnoreCase) ||
-                        peek.Contains("unsupported", StringComparison.OrdinalIgnoreCase) ||
-                        peek.Contains("invalid", StringComparison.OrdinalIgnoreCase))
+                    // Gracefully strip reasoning_effort if an upstream OpenAI-compatible proxy rejects it.
+                    if (!response.IsSuccessStatusCode && body.ContainsKey("reasoning_effort") &&
+                        (int)response.StatusCode is 400 or 422)
                     {
-                        response.Dispose();
-                        body.Remove("reasoning_effort");
-                        response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        // Re-wrap peeked body only if response_format fallback doesn't fire
-                        if (jsonSchema.HasValue && body.ContainsKey("response_format"))
+                        string peek = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                        if (LooksLikeReasoningEffortRejection(peek))
+                        {
+                            response.Dispose();
+                            body.Remove("reasoning_effort");
+                            response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
+                        }
+                        else if (jsonSchema.HasValue && body.ContainsKey("response_format"))
                         {
                             response.Dispose();
                             body["response_format"] = new { type = "json_object" };
                             response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
-                            if (!response.IsSuccessStatusCode)
+                            if (!response.IsSuccessStatusCode && (int)response.StatusCode is 400 or 422)
                             {
                                 response.Dispose();
                                 body.Remove("response_format");
@@ -343,23 +354,20 @@ internal sealed class RemoteProviderClient : IDisposable
                             throw BuildRemoteError(provider.Name, (int)response.StatusCode, peek, apiKey);
                         }
                     }
-                }
-                if (!response.IsSuccessStatusCode && jsonSchema.HasValue && body.ContainsKey("response_format") &&
-                    (int)response.StatusCode is 400 or 422)
-                {
-                    response.Dispose();
-                    body["response_format"] = new { type = "json_object" };
-                    response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
-                    if (!response.IsSuccessStatusCode)
+                    if (!response.IsSuccessStatusCode && jsonSchema.HasValue && body.ContainsKey("response_format") &&
+                        (int)response.StatusCode is 400 or 422)
                     {
                         response.Dispose();
-                        body.Remove("response_format");
+                        body["response_format"] = new { type = "json_object" };
                         response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
+                        if (!response.IsSuccessStatusCode && (int)response.StatusCode is 400 or 422)
+                        {
+                            response.Dispose();
+                            body.Remove("response_format");
+                            response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
+                        }
                     }
-                }
 
-                using (response)
-                {
                     string rawBody = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
                     int code = (int)response.StatusCode;
                     if (!response.IsSuccessStatusCode)
@@ -392,6 +400,10 @@ internal sealed class RemoteProviderClient : IDisposable
                         if (!string.IsNullOrWhiteSpace(reasoning)) return reasoning;
                     }
                     throw new InferenceException($"{provider.Name} returned an empty response.");
+                }
+                finally
+                {
+                    response.Dispose();
                 }
             }
             catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
@@ -463,75 +475,102 @@ internal sealed class RemoteProviderClient : IDisposable
         TimeSpan idle = TimeSpan.FromMinutes(3);
         timeout.CancelAfter(idle);
 
-        using HttpResponseMessage response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
+        HttpResponseMessage response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
+        try
         {
-            string err = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-            throw BuildRemoteError(provider.Name, (int)response.StatusCode, err, apiKey);
-        }
-
-        using Stream stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        using var reader = new StreamReader(stream);
-        var textSb = new StringBuilder();
-        var thinkSb = new StringBuilder();
-        var callsMap = new SortedDictionary<int, (string? Id, StringBuilder Name, StringBuilder Args)>();
-        bool showReasoning = thinking != ThinkingLevel.Off && thinking != ThinkingLevel.Instant;
-        string? finish = null;
-
-        while (await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false) is { } line)
-        {
-            timeout.CancelAfter(idle);
-            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-            string payload = line[5..].TrimStart();
-            if (payload == "[DONE]") break;
-            if (string.IsNullOrEmpty(payload)) continue;
-
-            using JsonDocument packet = JsonDocument.Parse(payload);
-            if (packet.RootElement.TryGetProperty("error", out _))
-                throw BuildRemoteError(provider.Name, 500, payload, apiKey);
-            if (!packet.RootElement.TryGetProperty("choices", out JsonElement choices) || choices.GetArrayLength() == 0)
-                continue;
-
-            JsonElement choice = choices[0];
-            finish = Text(choice, "finish_reason") ?? finish;
-            if (!choice.TryGetProperty("delta", out JsonElement delta)) continue;
-
-            string? thought = Text(delta, "reasoning_content") ?? Text(delta, "reasoning");
-            if (!string.IsNullOrEmpty(thought))
+            // Some OpenAI-compatible servers (Ollama, LM Studio, older proxies) reject "reasoning_effort": "none".
+            if (!response.IsSuccessStatusCode && body.ContainsKey("reasoning_effort") && (int)response.StatusCode is 400 or 422)
             {
-                received();
-                if (showReasoning) { thinkSb.Append(thought); append(true, thought); }
-            }
-            if (Text(delta, "content") is { Length: > 0 } token)
-            {
-                received();
-                textSb.Append(token);
-                append(false, token);
-            }
-            if (delta.TryGetProperty("tool_calls", out JsonElement tcArr) && tcArr.ValueKind == JsonValueKind.Array)
-            {
-                foreach (JsonElement tc in tcArr.EnumerateArray())
+                string peek = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                if (LooksLikeReasoningEffortRejection(peek))
                 {
-                    int idx = tc.TryGetProperty("index", out JsonElement pIdx) && pIdx.TryGetInt32(out int v) ? v : callsMap.Count;
-                    if (!callsMap.TryGetValue(idx, out var state))
-                        callsMap[idx] = state = (null, new(), new());
-                    string? id = Text(tc, "id");
-                    if (state.Id is null && id is not null) state.Id = id;
-                    if (tc.TryGetProperty("function", out JsonElement fn))
-                    {
-                        if (Text(fn, "name") is { } n) state.Name.Append(n);
-                        if (Text(fn, "arguments") is { } a) state.Args.Append(a);
-                    }
-                    callsMap[idx] = state;
-                    received();
+                    response.Dispose();
+                    body.Remove("reasoning_effort");
+                    response = await SendOpenAiAsync(uri, apiKey, body, timeout.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    throw BuildRemoteError(provider.Name, (int)response.StatusCode, peek, apiKey);
                 }
             }
-        }
+            if (!response.IsSuccessStatusCode)
+            {
+                string err = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                throw BuildRemoteError(provider.Name, (int)response.StatusCode, err, apiKey);
+            }
 
-        ModelToolCall[] toolCalls = callsMap.Values
-            .Select(c => new ModelToolCall(c.Id ?? $"call_{Guid.NewGuid():N}", c.Name.ToString(), c.Args.ToString()))
-            .ToArray();
-        return new(textSb.ToString(), thinkSb.ToString(), toolCalls, finish, provider.ContextLimit, false);
+            using Stream stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            using var reader = new StreamReader(stream);
+            var textSb = new StringBuilder();
+            var thinkSb = new StringBuilder();
+            var callsMap = new SortedDictionary<int, (string? Id, StringBuilder Name, StringBuilder Args)>();
+            bool showReasoning = thinking != ThinkingLevel.Off && thinking != ThinkingLevel.Instant;
+            string? finish = null;
+
+            while (await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false) is { } line)
+            {
+                timeout.CancelAfter(idle);
+                if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                string payload = line[5..].TrimStart();
+                if (payload == "[DONE]") break;
+                if (string.IsNullOrEmpty(payload)) continue;
+
+                JsonDocument packet;
+                try { packet = JsonDocument.Parse(payload); }
+                catch (JsonException) { continue; }
+                using (packet)
+                {
+                    if (packet.RootElement.TryGetProperty("error", out _))
+                        throw BuildRemoteError(provider.Name, 500, payload, apiKey);
+                    if (!packet.RootElement.TryGetProperty("choices", out JsonElement choices) || choices.GetArrayLength() == 0)
+                        continue;
+
+                    JsonElement choice = choices[0];
+                    finish = Text(choice, "finish_reason") ?? finish;
+                    if (!choice.TryGetProperty("delta", out JsonElement delta)) continue;
+
+                    string? thought = Text(delta, "reasoning_content") ?? Text(delta, "reasoning");
+                    if (!string.IsNullOrEmpty(thought))
+                    {
+                        received();
+                        if (showReasoning) { thinkSb.Append(thought); append(true, thought); }
+                    }
+                    if (Text(delta, "content") is { Length: > 0 } token)
+                    {
+                        received();
+                        textSb.Append(token);
+                        append(false, token);
+                    }
+                    if (delta.TryGetProperty("tool_calls", out JsonElement tcArr) && tcArr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement tc in tcArr.EnumerateArray())
+                        {
+                            int idx = tc.TryGetProperty("index", out JsonElement pIdx) && pIdx.TryGetInt32(out int v) ? v : callsMap.Count;
+                            if (!callsMap.TryGetValue(idx, out var state))
+                                callsMap[idx] = state = (null, new(), new());
+                            string? id = Text(tc, "id");
+                            if (state.Id is null && id is not null) state.Id = id;
+                            if (tc.TryGetProperty("function", out JsonElement fn))
+                            {
+                                if (Text(fn, "name") is { } n) state.Name.Append(n);
+                                if (Text(fn, "arguments") is { } a) state.Args.Append(a);
+                            }
+                            callsMap[idx] = state;
+                            received();
+                        }
+                    }
+                }
+            }
+
+            ModelToolCall[] toolCalls = callsMap.Values
+                .Select(c => new ModelToolCall(c.Id ?? $"call_{Guid.NewGuid():N}", c.Name.ToString(), c.Args.ToString()))
+                .ToArray();
+            return new(textSb.ToString(), thinkSb.ToString(), toolCalls, finish, provider.ContextLimit, false);
+        }
+        finally
+        {
+            response.Dispose();
+        }
     }
 
     private async Task<ModelPass> StreamAnthropicAsync(
@@ -1097,6 +1136,15 @@ internal sealed class RemoteProviderClient : IDisposable
             return (false, [], ProviderSecrets.Redact(ex.Message, apiKey));
         }
     }
+
+    private static bool LooksLikeReasoningEffortRejection(string body) =>
+        body.Contains("reasoning_effort", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("unrecognized", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("unknown field", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("unknown parameter", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("extra_forbidden", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("unsupported", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("invalid", StringComparison.OrdinalIgnoreCase);
 
     internal static void ApplyOpenAiThinking(Dictionary<string, object> body, ProviderConfig provider, ThinkingLevel thinking, bool includeSummary)
     {

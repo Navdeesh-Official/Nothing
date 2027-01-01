@@ -624,9 +624,9 @@ public partial class MainWindow : Window
             : providers.Length > 0
                 ? $"{providers.Length} configured · connect ChatGPT in Computer Use"
                 : "No providers configured · connect ChatGPT or add API keys";
-        string localApiSummary = _localAccess.ApiEnabled
-            ? $"On · {LocalServer.ApiAddress}"
-            : $"Off · {LocalServer.ApiAddress}";
+        string localApiSummary = _localAccessError is { Length: > 0 } err
+            ? $"Needs attention · {err}"
+            : $"API {(_localAccess.ApiEnabled ? "On" : "Off")} · Image MCP {(_localAccess.McpEnabled ? "On" : "Off")} · CU MCP {(_localAccess.CuMcpEnabled ? "On" : "Off")} · 127.0.0.1:{LocalServer.Port}";
         string? cuSummary = null;
         string? imgSummary = null;
         string? hkSummary = null;

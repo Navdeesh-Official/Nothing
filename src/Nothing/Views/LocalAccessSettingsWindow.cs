@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -14,8 +15,9 @@ internal sealed class LocalAccessSettingsWindow : Window
     private readonly PasswordBox _apiKey;
 #if NOTHING_LAPTOP
     private readonly CheckBox _mcpEnabled;
+    private readonly PasswordBox _mcpKey;
     private readonly CheckBox _cuMcpEnabled;
-    private string _cuMcpKey;
+    private readonly PasswordBox _cuMcpKey;
 #endif
     private bool _saving;
 
@@ -24,7 +26,7 @@ internal sealed class LocalAccessSettingsWindow : Window
     {
         Owner = owner;
 #if NOTHING_LAPTOP
-        Title = "Local API and image MCP";
+        Title = "Local API & MCP";
 #else
         Title = "Local API";
 #endif
@@ -38,7 +40,7 @@ internal sealed class LocalAccessSettingsWindow : Window
         ShowInTaskbar = true;
         Topmost = false;
         Width = Math.Min(660, SystemParameters.WorkArea.Width - 24);
-        Height = Math.Min(620, SystemParameters.WorkArea.Height - 28);
+        Height = Math.Min(690, SystemParameters.WorkArea.Height - 28);
         UseLayoutRounding = true;
 
         var layout = new DockPanel();
@@ -76,64 +78,47 @@ internal sealed class LocalAccessSettingsWindow : Window
         layout.Children.Add(footer);
 
         var form = new StackPanel();
-        _apiEnabled = AddService(form, "Enable model API", "NothingModelApiEnabled", current.ApiEnabled, running,
-            LocalServer.ApiAddress, "Copy API address");
-        var keyRow = new DockPanel { Margin = new Thickness(0, 5, 0, 0) };
-        var newKey = Button("Generate", "Generate API key");
-        newKey.Click += (_, _) => _apiKey!.Password = LocalAccessSettings.NewKey();
-        DockPanel.SetDock(newKey, Dock.Right);
-        keyRow.Children.Add(newKey);
-        Button copyKey = Copy("Copy", "Copy API key", () => _apiKey!.Password, "API key copied.");
-        copyKey.Margin = new Thickness(4, 0, 4, 0);
-        DockPanel.SetDock(copyKey, Dock.Right);
-        keyRow.Children.Add(copyKey);
-        _apiKey = new PasswordBox
-        {
-            Style = Style("FieldPassword"), Password = current.ApiKey, MaxLength = 256,
-        };
-        AutomationProperties.SetName(_apiKey, "API key");
-        AutomationProperties.SetAutomationId(_apiKey, "NothingModelApiKey");
-        keyRow.Children.Add(_apiKey);
-        form.Children.Add(new TextBlock { Text = "API key", Style = Style("MutedText"), Margin = new Thickness(0, 9, 0, 0) });
-        form.Children.Add(keyRow);
+        _apiEnabled = AddService(form, "Enable model API (OpenAI-compatible)", "NothingModelApiEnabled", current.ApiEnabled, running,
+            LocalServer.ApiAddress, "Copy API address",
+            [
+                ("cURL example", () => LocalModelApi.BuildApiSnippet("curl", _apiKey!.Password), "cURL example copied."),
+                ("OpenAI Python SDK", () => LocalModelApi.BuildApiSnippet("python", _apiKey!.Password), "Python snippet copied."),
+                ("OpenAI JS SDK", () => LocalModelApi.BuildApiSnippet("js", _apiKey!.Password), "JavaScript snippet copied."),
+                ("Environment variables", () => LocalModelApi.BuildApiSnippet("env", _apiKey!.Password), "Environment variables copied."),
+            ]);
+        _apiKey = AddKeyRow(form, "API key", "NothingModelApiKey", current.ApiKey, "API key");
 
 #if NOTHING_LAPTOP
         Separator(form);
         _mcpEnabled = AddService(form, "Enable image MCP", "NothingImageMcpEnabled", current.McpEnabled, running,
-            LocalServer.McpAddress, "Copy MCP address");
-        var mcpKey = Copy("Copy MCP key", "Copy MCP key", () => current.McpKey, "MCP key copied.");
-        mcpKey.HorizontalAlignment = HorizontalAlignment.Left;
-        mcpKey.Margin = new Thickness(0, 7, 0, 0);
-        form.Children.Add(mcpKey);
+            LocalServer.McpAddress, "Copy MCP address",
+            [
+                ("Claude Code CLI", () => LocalImageAccess.BuildClientConfigSnippet("claude", _mcpKey!.Password), "Claude Code Image MCP command copied."),
+                ("Codex TOML", () => LocalImageAccess.BuildClientConfigSnippet("codex", _mcpKey!.Password), "Codex TOML snippet copied."),
+                ("Cursor JSON", () => LocalImageAccess.BuildClientConfigSnippet("cursor", _mcpKey!.Password), "Cursor JSON snippet copied."),
+                ("Gemini CLI JSON", () => LocalImageAccess.BuildClientConfigSnippet("gemini", _mcpKey!.Password), "Gemini CLI JSON snippet copied."),
+                ("Hermes YAML", () => LocalImageAccess.BuildClientConfigSnippet("hermes", _mcpKey!.Password), "Hermes YAML snippet copied."),
+                ("opencode JSON", () => LocalImageAccess.BuildClientConfigSnippet("opencode", _mcpKey!.Password), "opencode JSON snippet copied."),
+            ]);
+        _mcpKey = AddKeyRow(form, "Image MCP key", "NothingImageMcpKey", current.McpKey, "Image MCP key");
 
         Separator(form);
-        _cuMcpKey = string.IsNullOrEmpty(current.CuMcpKey) ? LocalAccessSettings.NewKey() : current.CuMcpKey;
+        string initialCuKey = string.IsNullOrEmpty(current.CuMcpKey) ? LocalAccessSettings.NewKey() : current.CuMcpKey;
         _cuMcpEnabled = AddService(form, "Enable Computer Use MCP (opt-in, human Confirm gate)", "NothingCuMcpEnabled", current.CuMcpEnabled, running,
-            Nothing.ComputerUse.ComputerUseMcpServer.EndpointAddress, "Copy Computer Use MCP address");
-        var cuBtns = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
-        Button copyCuKey = Copy("Copy CU key", "Copy Computer Use MCP key", () => _cuMcpKey, "Computer Use MCP key copied.");
-        copyCuKey.Margin = new Thickness(0, 0, 6, 4);
-        cuBtns.Children.Add(copyCuKey);
-        Button regenCuKey = Button("Rotate key", "Generate new Computer Use MCP key");
-        regenCuKey.Margin = new Thickness(0, 0, 6, 4);
-        regenCuKey.Click += (_, _) => { _cuMcpKey = LocalAccessSettings.NewKey(); Notice("New Computer Use MCP key generated. Click Save to apply."); };
-        cuBtns.Children.Add(regenCuKey);
-        Button copySnippet = Copy("Copy Claude snippet", "Copy Claude Code MCP config snippet",
-            () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("claude", _cuMcpKey),
-            "Claude Code MCP command copied.");
-        copySnippet.Margin = new Thickness(0, 0, 6, 4);
-        cuBtns.Children.Add(copySnippet);
-        Button copyCursor = Copy("Copy Cursor/Gemini JSON", "Copy Cursor or Gemini CLI MCP config JSON",
-            () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("cursor", _cuMcpKey),
-            "MCP JSON config copied.");
-        copyCursor.Margin = new Thickness(0, 0, 0, 4);
-        cuBtns.Children.Add(copyCursor);
-        form.Children.Add(cuBtns);
+            Nothing.ComputerUse.ComputerUseMcpServer.EndpointAddress, "Copy Computer Use MCP address",
+            [
+                ("Claude Code CLI", () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("claude", _cuMcpKey!.Password), "Claude Code MCP command copied."),
+                ("Codex TOML", () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("codex", _cuMcpKey!.Password), "Codex TOML snippet copied."),
+                ("Cursor JSON", () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("cursor", _cuMcpKey!.Password), "Cursor JSON snippet copied."),
+                ("Gemini CLI JSON", () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("gemini", _cuMcpKey!.Password), "Gemini CLI JSON snippet copied."),
+                ("opencode JSON", () => Nothing.ComputerUse.ComputerUseMcpServer.BuildClientConfigSnippet("opencode", _cuMcpKey!.Password), "opencode JSON snippet copied."),
+            ]);
+        _cuMcpKey = AddKeyRow(form, "Computer Use MCP key", "NothingCuMcpKey", initialCuKey, "Computer Use MCP key");
 #endif
 
         Separator(form);
         form.Children.Add(new TextBlock { Text = "Available model IDs", FontSize = 15, FontWeight = FontWeights.SemiBold });
-        if (models.Length == 0) form.Children.Add(new TextBlock { Text = "No local models are available.", Style = Style("MutedText") });
+        if (models.Length == 0) form.Children.Add(new TextBlock { Text = "No local or remote models are available.", Style = Style("MutedText") });
         foreach (ApiModel model in models)
         {
             var row = new DockPanel { Margin = new Thickness(0, 9, 0, 0) };
@@ -144,7 +129,8 @@ internal sealed class LocalAccessSettingsWindow : Window
             row.Children.Add(copyId);
             var labels = new StackPanel();
             string kind = model.Kind == "image" ? "Image" : model.Vision ? "Vision" : "Text";
-            labels.Children.Add(new TextBlock { Text = $"{model.Name} · {kind} · {model.Backend}", TextWrapping = TextWrapping.Wrap });
+            string scope = model.IsRemote ? " · Remote" : "";
+            labels.Children.Add(new TextBlock { Text = $"{model.Name} · {kind} · {model.Backend}{scope}", TextWrapping = TextWrapping.Wrap });
             labels.Children.Add(new TextBlock { Text = model.Id, Style = Style("MutedText"), TextWrapping = TextWrapping.Wrap });
             row.Children.Add(labels);
             form.Children.Add(row);
@@ -165,11 +151,13 @@ internal sealed class LocalAccessSettingsWindow : Window
             {
                 var settings = current with
                 {
-                    ApiEnabled = _apiEnabled.IsChecked == true, ApiKey = _apiKey.Password,
+                    ApiEnabled = _apiEnabled.IsChecked == true,
+                    ApiKey = _apiKey.Password,
 #if NOTHING_LAPTOP
                     McpEnabled = _mcpEnabled.IsChecked == true,
+                    McpKey = _mcpKey.Password,
                     CuMcpEnabled = _cuMcpEnabled.IsChecked == true,
-                    CuMcpKey = _cuMcpKey,
+                    CuMcpKey = _cuMcpKey.Password,
 #endif
                 };
                 string? error = await save(settings);
@@ -192,7 +180,47 @@ internal sealed class LocalAccessSettingsWindow : Window
         Closing += (_, e) => e.Cancel = _saving;
     }
 
-    private CheckBox AddService(StackPanel form, string title, string id, bool enabled, bool running, string address, string copyName)
+    private PasswordBox AddKeyRow(StackPanel form, string label, string autoId, string initialValue, string copyLabel)
+    {
+        var box = new PasswordBox
+        {
+            Style = Style("FieldPassword"),
+            Password = initialValue,
+            MaxLength = 256,
+        };
+        AutomationProperties.SetName(box, label);
+        AutomationProperties.SetAutomationId(box, autoId);
+
+        var row = new DockPanel { Margin = new Thickness(0, 5, 0, 0) };
+        Button rotate = Button("Rotate", $"Rotate {copyLabel}");
+        rotate.Click += (_, _) =>
+        {
+            box.Password = LocalAccessSettings.NewKey();
+            Notice($"New {copyLabel} generated. Click Save to apply.");
+        };
+        DockPanel.SetDock(rotate, Dock.Right);
+        row.Children.Add(rotate);
+
+        Button copy = Copy("Copy", $"Copy {copyLabel}", () => box.Password, $"{copyLabel} copied.");
+        copy.Margin = new Thickness(4, 0, 4, 0);
+        DockPanel.SetDock(copy, Dock.Right);
+        row.Children.Add(copy);
+
+        row.Children.Add(box);
+        form.Children.Add(new TextBlock { Text = label, Style = Style("MutedText"), Margin = new Thickness(0, 8, 0, 0) });
+        form.Children.Add(row);
+        return box;
+    }
+
+    private CheckBox AddService(
+        StackPanel form,
+        string title,
+        string id,
+        bool enabled,
+        bool running,
+        string address,
+        string copyName,
+        (string Label, Func<string> Build, string Notice)[] snippets)
     {
         var status = new TextBlock
         {
@@ -210,6 +238,28 @@ internal sealed class LocalAccessSettingsWindow : Window
         form.Children.Add(header);
 
         var row = new DockPanel();
+        if (snippets.Length > 0)
+        {
+            var menuBtn = Button("Copy config ▾", $"Copy client config for {title}");
+            menuBtn.Margin = new Thickness(4, 0, 0, 0);
+            menuBtn.Click += (_, _) =>
+            {
+                var menu = new ContextMenu { PlacementTarget = menuBtn, Placement = PlacementMode.Bottom };
+                foreach (var (label, build, okMsg) in snippets)
+                {
+                    var item = new MenuItem { Header = label };
+                    item.Click += (_, _) =>
+                    {
+                        try { Clipboard.SetText(build()); Notice(okMsg); }
+                        catch (ExternalException) { Notice("Couldn't write to the clipboard. Try again.", error: true); }
+                    };
+                    menu.Items.Add(item);
+                }
+                menu.IsOpen = true;
+            };
+            DockPanel.SetDock(menuBtn, Dock.Right);
+            row.Children.Add(menuBtn);
+        }
         var copy = Copy("Copy URL", copyName, () => address, "Address copied.");
         DockPanel.SetDock(copy, Dock.Right);
         row.Children.Add(copy);

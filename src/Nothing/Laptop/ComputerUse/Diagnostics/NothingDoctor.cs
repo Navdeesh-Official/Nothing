@@ -1,9 +1,11 @@
 #if NOTHING_LAPTOP
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using Windows.Media.Ocr;
 using Windows.Media.SpeechSynthesis;
 
@@ -93,8 +95,17 @@ internal static class NothingDoctor
         // 10. ChatGPT OAuth token status (never prints token contents)
         checks.Add(CheckChatGptAuth(resolvedData, chatGptSignedIn));
 
-        // 11. Loopback port 17870 status
+        // 11. Loopback port 17870 status (actually verifies Nothing /health when occupied)
         checks.Add(CheckLocalServerPort(LocalServer.Port));
+
+        // 12. Local API & MCP settings file metadata (never prints or decrypts keys)
+        checks.Add(CheckLocalAccessMetadata(resolvedData));
+
+        // 13. External MCP client configuration schema check
+        checks.Add(CheckExternalMcpConfig(resolvedData));
+
+        // 14. Optional local image generation engine check
+        checks.Add(CheckImageEngine(baseDir));
 
         return new DoctorReport(checks.ToArray(), DateTimeOffset.Now);
     }
@@ -314,11 +325,106 @@ internal static class NothingDoctor
         }
         catch (SocketException)
         {
-            return new($"Loopback Port {port}", DoctorStatus.Ok, $"127.0.0.1:{port} is currently in use (likely active Nothing local server).");
+            try
+            {
+                using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+                {
+                    Timeout = TimeSpan.FromMilliseconds(900),
+                };
+                string body = http.GetStringAsync($"http://127.0.0.1:{port}/health").GetAwaiter().GetResult();
+                using JsonDocument doc = JsonDocument.Parse(body);
+                string? service = doc.RootElement.TryGetProperty("service", out var svc) ? svc.GetString() : null;
+                string? version = doc.RootElement.TryGetProperty("version", out var ver) ? ver.GetString() : null;
+                if (string.Equals(service, "nothing", StringComparison.OrdinalIgnoreCase))
+                    return new($"Loopback Port {port}", DoctorStatus.Ok,
+                        $"Nothing Local API/MCP server is live on 127.0.0.1:{port}{(version is not null ? $" (v{version})" : "")}.");
+            }
+            catch { }
+            return new($"Loopback Port {port}", DoctorStatus.Warn,
+                $"127.0.0.1:{port} is occupied by another process (or an older Nothing build without /health).",
+                "Close the process using port 17870 or update Nothing to restore Local API & MCP.");
         }
         catch (Exception ex)
         {
             return new($"Loopback Port {port}", DoctorStatus.Warn, $"Port check error: {ex.Message}");
+        }
+    }
+
+    private static DoctorCheck CheckLocalAccessMetadata(string dataDir)
+    {
+        try
+        {
+            string file = Path.Combine(dataDir, "local-access.json");
+            if (!File.Exists(file))
+                return new("Local API & MCP Keys", DoctorStatus.Ok, "Will auto-generate separate DPAPI-encrypted keys on first launch.");
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(file));
+            JsonElement root = doc.RootElement;
+            static bool TryProp(JsonElement obj, string name, out JsonElement val)
+            {
+                foreach (JsonProperty p in obj.EnumerateObject())
+                    if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) { val = p.Value; return true; }
+                val = default;
+                return false;
+            }
+            bool apiOn = TryProp(root, "ApiEnabled", out var a) && a.ValueKind == JsonValueKind.True;
+            bool imgOn = TryProp(root, "McpEnabled", out var m) && m.ValueKind == JsonValueKind.True;
+            bool cuOn = TryProp(root, "CuMcpEnabled", out var c) && c.ValueKind == JsonValueKind.True;
+            bool hasApiKey = TryProp(root, "ProtectedApiKey", out var ak) && ak.ValueKind == JsonValueKind.String && ak.GetString()!.Length > 0;
+            bool hasMcpKey = TryProp(root, "ProtectedMcpKey", out var mk) && mk.ValueKind == JsonValueKind.String && mk.GetString()!.Length > 0;
+            bool hasCuKey = TryProp(root, "ProtectedCuMcpKey", out var ck) && ck.ValueKind == JsonValueKind.String && ck.GetString()!.Length > 0;
+            if (!hasApiKey || !hasMcpKey)
+                return new("Local API & MCP Keys", DoctorStatus.Warn, "local-access.json is missing expected protected key fields.",
+                    "Open Settings -> Local API & MCP and click Save to regenerate keys.");
+            return new("Local API & MCP Keys", DoctorStatus.Ok,
+                $"API {(apiOn ? "ON" : "OFF")}, Image MCP {(imgOn ? "ON" : "OFF")}, CU MCP {(cuOn ? "ON" : "OFF")} (DPAPI keys {(hasCuKey ? "3/3" : "2/3 — auto-migrates on launch")}; values never read/logged).");
+        }
+        catch (Exception ex)
+        {
+            return new("Local API & MCP Keys", DoctorStatus.Warn, $"Could not parse local-access.json: {PrivacyRedactor.RedactForLog(ex.Message)}",
+                "Open Settings -> Local API & MCP and save to recreate valid DPAPI keys.");
+        }
+    }
+
+    private static DoctorCheck CheckExternalMcpConfig(string dataDir)
+    {
+        try
+        {
+            string file = Path.Combine(dataDir, "mcp-clients.json");
+            if (!File.Exists(file))
+                return new("External MCP Clients", DoctorStatus.Ok, "No external MCP servers configured (optional).");
+            string raw = File.ReadAllText(file);
+            var (ok, err, servers) = McpConnectorClient.ValidateConfigJson(raw);
+            if (!ok)
+                return new("External MCP Clients", DoctorStatus.Warn, $"Invalid mcp-clients.json: {err}",
+                    "Fix the JSON in Settings -> Computer Use -> Advanced -> External MCP servers.");
+            int total = servers?.Length ?? 0;
+            int enabled = servers?.Count(s => s.Enabled) ?? 0;
+            return new("External MCP Clients", DoctorStatus.Ok, $"{enabled}/{total} configured server(s) enabled and schema-valid.");
+        }
+        catch (Exception ex)
+        {
+            return new("External MCP Clients", DoctorStatus.Warn, $"Config check error: {PrivacyRedactor.RedactForLog(ex.Message)}");
+        }
+    }
+
+    private static DoctorCheck CheckImageEngine(string baseDir)
+    {
+        try
+        {
+            var lib = new DiffusionLibrary(new AppPaths(baseDir));
+            bool hasServer = File.Exists(lib.Server);
+            int checkpoints = lib.Files(style: false).Length;
+            int styles = lib.Files(style: true).Length;
+            if (!hasServer)
+                return new("Image Engine & MCP", DoctorStatus.Warn, "Optional sd-server.exe not installed yet.",
+                    "Install under Settings -> Model library -> Images to enable local images and Image MCP.");
+            return new("Image Engine & MCP", checkpoints > 0 ? DoctorStatus.Ok : DoctorStatus.Warn,
+                $"sd-server.exe ready; {checkpoints} checkpoint(s), {styles} LoRA(s).",
+                checkpoints == 0 ? "Download or import a .safetensors/.gguf checkpoint in Settings -> Model library -> Images." : null);
+        }
+        catch (Exception ex)
+        {
+            return new("Image Engine & MCP", DoctorStatus.Warn, $"Image engine probe skipped: {ex.Message}");
         }
     }
 

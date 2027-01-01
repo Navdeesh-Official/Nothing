@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -19,8 +20,12 @@ internal sealed class LocalServer : IAsyncDisposable
     public const string Address = "http://127.0.0.1:17870";
     public const string ApiAddress = Address + "/v1";
     public const string McpAddress = Address + "/mcp";
+    public const string HealthAddress = Address + "/health";
+
+    private readonly int _port;
     private readonly SemaphoreSlim _lifecycle = new(1);
     private readonly SemaphoreSlim _work = new(2);
+    private readonly SemaphoreSlim _remoteWork = new(4);
     private readonly CancellationTokenSource _ending = new();
     private readonly LocalModelApi _api;
 #if NOTHING_LAPTOP
@@ -31,7 +36,14 @@ internal sealed class LocalServer : IAsyncDisposable
     private Access? _apiAccess;
     private Access? _mcpAccess;
     private Access? _cuMcpAccess;
+    private bool _disposed;
+
+    public int ListeningPort => _port;
+    public string ListeningAddress => $"http://127.0.0.1:{_port}";
     public bool Running => _host is not null;
+    public bool ApiActive => Volatile.Read(ref _apiAccess) is not null;
+    public bool McpActive => Volatile.Read(ref _mcpAccess) is not null;
+    public bool CuMcpActive => Volatile.Read(ref _cuMcpAccess) is not null;
     public string? Error { get; private set; }
 
 #if NOTHING_LAPTOP
@@ -42,13 +54,45 @@ internal sealed class LocalServer : IAsyncDisposable
 #if NOTHING_LAPTOP
         , DiffusionLibrary library, DiffusionEngine diffusion, string workspace
 #endif
-        )
+        , int port = Port)
     {
-        _api = new(engine, readModels, _work);
+        _port = port;
 #if NOTHING_LAPTOP
         _images = new(library, diffusion, workspace, _work);
+        _api = new(engine, readModels, _work, _remoteWork, BuildAuthenticatedHealth,
+            () => _images.Models().Select(m => m.Id).ToArray());
+#else
+        _api = new(engine, readModels, _work, _remoteWork, BuildAuthenticatedHealth);
 #endif
     }
+
+    private object BuildAuthenticatedHealth()
+    {
+        ApiModel[] models = Models();
+        return new
+        {
+            status = "ok",
+            service = "nothing",
+            version = ServerVersion(),
+            busy = _work.CurrentCount == 0,
+            remote_active = 4 - _remoteWork.CurrentCount,
+            endpoints = new
+            {
+                api = ApiActive,
+                image_mcp = McpActive,
+                computer_use_mcp = CuMcpActive,
+            },
+            models = new
+            {
+                chat = models.Count(m => m.Kind == "chat"),
+                remote = models.Count(m => m.IsRemote),
+                image = models.Count(m => m.Kind == "image"),
+            },
+        };
+    }
+
+    private static string ServerVersion() =>
+        typeof(LocalServer).Assembly.GetName().Version?.ToString(3) ?? "2.7.0";
 
     public ApiModel[] Models() =>
 #if NOTHING_LAPTOP
@@ -63,10 +107,10 @@ internal sealed class LocalServer : IAsyncDisposable
         try
         {
             _ending.Token.ThrowIfCancellationRequested();
-            SetAccess(ref _apiAccess, settings.ApiEnabled ? settings.ApiKey : null);
+            SetAccess(ref _apiAccess, settings.ApiEnabled && LocalAccessSettings.ValidKey(settings.ApiKey) ? settings.ApiKey : null);
 #if NOTHING_LAPTOP
-            SetAccess(ref _mcpAccess, settings.McpEnabled ? settings.McpKey : null);
-            SetAccess(ref _cuMcpAccess, settings.CuMcpEnabled && !string.IsNullOrEmpty(settings.CuMcpKey) ? settings.CuMcpKey : null);
+            SetAccess(ref _mcpAccess, settings.McpEnabled && LocalAccessSettings.ValidKey(settings.McpKey) ? settings.McpKey : null);
+            SetAccess(ref _cuMcpAccess, settings.CuMcpEnabled && LocalAccessSettings.ValidKey(settings.CuMcpKey) ? settings.CuMcpKey : null);
 #endif
             if (_apiAccess is null && _mcpAccess is null && _cuMcpAccess is null) await StopHostAsync().ConfigureAwait(false);
             else if (_host is null) await StartHostAsync().ConfigureAwait(false);
@@ -84,7 +128,7 @@ internal sealed class LocalServer : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(options =>
         {
-            options.Listen(IPAddress.Loopback, Port, listener => listener.Protocols = HttpProtocols.Http1);
+            options.Listen(IPAddress.Loopback, _port, listener => listener.Protocols = HttpProtocols.Http1);
             options.AddServerHeader = false;
             options.Limits.MaxConcurrentConnections = 32;
             options.Limits.MaxRequestBodySize = 32 * 1024 * 1024;
@@ -95,11 +139,12 @@ internal sealed class LocalServer : IAsyncDisposable
 #endif
         WebApplication app = builder.Build();
         app.Use(AuthorizeAsync);
+        app.MapGet("/health", () => Results.Json(new { status = "ok", service = "nothing", version = ServerVersion() }));
         _api.Map(app, Models);
 #if NOTHING_LAPTOP
         _images.Map(app);
         app.MapMcp("/mcp");
-        _cuMcp?.Map(app);
+        _cuMcp?.Map(app, () => ListeningAddress);
 #endif
         try
         {
@@ -107,9 +152,9 @@ internal sealed class LocalServer : IAsyncDisposable
             _host = app;
             Error = null;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or SocketException)
         {
-            Error = $"Couldn't start the local server on port {Port}. Close the app using that port and save again.";
+            Error = $"Couldn't start the local server on port {_port}. Close the app using that port and save again.";
             await app.DisposeAsync().ConfigureAwait(false);
         }
         catch
@@ -122,9 +167,36 @@ internal sealed class LocalServer : IAsyncDisposable
     private async Task AuthorizeAsync(HttpContext context, RequestDelegate next)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (!IsLocalRequest(context))
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        if (!IsLocalRequest(context, out string? allowedOrigin))
         {
             await LocalModelApi.Error(context, "This service accepts local requests.", "invalid_origin", 403).ExecuteAsync(context);
+            return;
+        }
+
+        if (allowedOrigin is not null)
+        {
+            context.Response.Headers.AccessControlAllowOrigin = allowedOrigin;
+            context.Response.Headers.Append("Vary", "Origin");
+            context.Response.Headers["Access-Control-Expose-Headers"] = "Mcp-Session-Id, MCP-Protocol-Version";
+        }
+
+        if (HttpMethods.IsOptions(context.Request.Method))
+        {
+            if (allowedOrigin is not null)
+            {
+                context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
+                context.Response.Headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID";
+                context.Response.Headers["Access-Control-Max-Age"] = "600";
+            }
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return;
+        }
+
+        // Loopback-only minimal liveness probe (zero secrets or configuration exposed).
+        if (HttpMethods.IsGet(context.Request.Method) && context.Request.Path.Equals("/health", StringComparison.OrdinalIgnoreCase))
+        {
+            await next(context).ConfigureAwait(false);
             return;
         }
 
@@ -151,7 +223,7 @@ internal sealed class LocalServer : IAsyncDisposable
             await next(context).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { context.Abort(); }
-        catch (Exception error) when (error is LocalApiException or JsonException or InferenceException or BadHttpRequestException or IOException or UnauthorizedAccessException)
+        catch (Exception error)
         {
             if (context.Response.HasStarted || request.IsCancellationRequested) context.Abort();
             else
@@ -161,7 +233,10 @@ internal sealed class LocalServer : IAsyncDisposable
                     LocalApiException api => LocalModelApi.Error(context, api.Message, api.Code, api.Status),
                     JsonException => LocalModelApi.Error(context, "The request contains malformed JSON or settings.", "invalid_json", 400),
                     BadHttpRequestException bad when bad.StatusCode == 413 => LocalModelApi.Error(context, "The request is too large.", "request_too_large", 413),
-                    InferenceException => LocalModelApi.Error(context, "The local model couldn't finish the request. Check the engine and model files in Nothing.", "model_unavailable", 503),
+                    BadHttpRequestException bad when bad.StatusCode == 415 => LocalModelApi.Error(context, "Unsupported content type.", "unsupported_media_type", 415),
+                    InferenceException inf => LocalModelApi.Error(context,
+                        string.IsNullOrWhiteSpace(inf.Message) ? "The local model couldn't finish the request. Check the engine and model files in Nothing." : inf.Message,
+                        "model_unavailable", 503),
                     _ => LocalModelApi.Error(context, "The local service couldn't complete the request.", "server_error", 500),
                 };
                 await result.ExecuteAsync(context).ConfigureAwait(false);
@@ -170,18 +245,26 @@ internal sealed class LocalServer : IAsyncDisposable
         finally { context.RequestAborted = connection; }
     }
 
-    private static bool IsLocalRequest(HttpContext context)
+    private bool IsLocalRequest(HttpContext context, out string? allowedOrigin)
     {
+        allowedOrigin = null;
         HostString host = context.Request.Host;
         if (context.Connection.RemoteIpAddress is not { } address || !IPAddress.IsLoopback(address) ||
-            host.Port is not (null or Port) ||
+            host.Port is not null && host.Port != _port ||
             !(host.Host == "127.0.0.1" || host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)))
             return false;
 
         var origin = context.Request.Headers.Origin;
-        return origin.Count == 0 || origin.Count == 1 &&
-            (string.Equals(origin[0], Address, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(origin[0], $"http://localhost:{Port}", StringComparison.OrdinalIgnoreCase));
+        if (origin.Count == 0) return true;
+        if (origin.Count != 1) return false;
+        string? candidate = origin[0];
+        if (string.Equals(candidate, ListeningAddress, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(candidate, $"http://localhost:{_port}", StringComparison.OrdinalIgnoreCase))
+        {
+            allowedOrigin = candidate;
+            return true;
+        }
+        return false;
     }
 
     private static void SetAccess(ref Access? access, string? key)
@@ -202,11 +285,19 @@ internal sealed class LocalServer : IAsyncDisposable
         finally { await app.DisposeAsync().ConfigureAwait(false); }
     }
 
-    public void Cancel() => _ending.Cancel();
+    public void Cancel()
+    {
+        if (!_disposed)
+        {
+            try { _ending.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
-        Cancel();
+        if (_disposed) return;
+        _disposed = true;
+        try { _ending.Cancel(); } catch (ObjectDisposedException) { }
         await _lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -215,7 +306,14 @@ internal sealed class LocalServer : IAsyncDisposable
             SetAccess(ref _cuMcpAccess, null);
             await StopHostAsync().ConfigureAwait(false);
         }
-        finally { _lifecycle.Release(); }
+        finally
+        {
+            _lifecycle.Release();
+            _ending.Dispose();
+            _lifecycle.Dispose();
+            _work.Dispose();
+            _remoteWork.Dispose();
+        }
     }
 
     private sealed class Access : IDisposable

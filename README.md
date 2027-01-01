@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://navdeesh-official.github.io/Nothing/"><strong>Product Website</strong></a> •
-  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>Download v2.6.0</strong></a> •
+  <a href="https://github.com/Navdeesh-Official/Nothing/releases/latest"><strong>Download v2.7.0</strong></a> •
   <a href="https://navdeesh-official.github.io/Nothing/?play=launch#demos"><strong>Watch Film</strong></a> •
   <a href="#complete-feature-suite">Capabilities</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -125,8 +125,8 @@ Download from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/r
 | Package | Size | What's inside | Best for |
 | --- | ---: | --- | --- |
 | **`NothingSetup.exe`** | Single file | Monochrome per-user Windows installer (**no admin prompt**), Start Menu &amp; Desktop shortcuts, Windows Installed Apps uninstall entry, Full/Slim picker, SHA-256 verification, and offline ZIP auto-detection | First-time installs &amp; seamless upgrades |
-| **`Nothing-v2.6.0-win-x64.zip`** | **202 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
-| **`Nothing-v2.6.0-win-x64-slim.zip`** | **152 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
+| **`Nothing-v2.7.0-win-x64.zip`** | **~202 MiB** | Portable self-contained app + native `Nothing.exe` launcher + `llama.cpp` (Vulkan GPU &amp; CPU) + VC++ runtime + licenses + `Models/models.example.json` | Offline local GGUF **and** Cloud ChatGPT |
+| **`Nothing-v2.7.0-win-x64-slim.zip`** | **~152 MiB** | Portable self-contained app + native `Nothing.exe` launcher + licenses + `Models/models.example.json` | Cloud ChatGPT or remote API users |
 | **`SHA256SUMS.txt`** | — | SHA-256 digests for release assets | Verifying download integrity |
 
 **Live in-app updates:** Open **Settings → Software updates** inside Nothing to check GitHub Releases automatically, verify `SHA256SUMS.txt`, swap binaries cleanly while keeping your **`Data/`** and **`Models/`** untouched, and restart automatically.
@@ -134,7 +134,7 @@ Download from **[GitHub Releases](https://github.com/Navdeesh-Official/Nothing/r
 Extract anywhere on Windows 10/11 (x64) and run **`Nothing.exe`**. No weights or personal data are bundled. Verify checksums in PowerShell:
 
 ```powershell
-Get-FileHash .\Nothing-v2.6.0-win-x64.zip -Algorithm SHA256
+Get-FileHash .\Nothing-v2.7.0-win-x64.zip -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -171,9 +171,10 @@ python tools/package.py install
 
 Enable under **Settings → Local API & MCP** to serve on loopback **`http://127.0.0.1:17870`** with separate DPAPI bearer keys:
 
-- **`/v1`** — OpenAI-compatible `GET /v1/models`, streaming `POST /v1/chat/completions`, `GET /v1/images/options`, `POST /v1/images/generations`.
-- **`/mcp`** — Streamable HTTP Image MCP (`list_image_options`, `generate_image`).
-- **`/mcp/computer-use`** — Opt-in Computer Use MCP (disabled by default) with blackout-filtered `capture_screen`, `list_apps`, `get_app_state`, `annotate`, `click_ref`, `type_text`, `press_key`, `scroll`, `wait`, `undo_last`, and a human-only **Allow Once** confirmation gate.
+- **`/health` & `/v1/health`** — Minimal loopback liveness probe and authenticated server status summary (used by `Nothing.exe --doctor`).
+- **`/v1`** — OpenAI-compatible `GET /v1/models`, `GET /v1/models/{id}` (including `/` IDs), streaming `POST /v1/chat/completions` (local GGUF, InferSSD, remote APIs, and ChatGPT subscription), `GET /v1/images/options`, `POST /v1/images/generations`.
+- **`/mcp`** — Streamable HTTP Image MCP (`list_image_options`, `generate_image`) with `outputSchema` and `structuredContent`.
+- **`/mcp/computer-use`** — Opt-in Computer Use MCP (disabled by default) with spec-compliant JSON-RPC 2.0/camelCase Streamable HTTP, blackout-filtered `capture_screen`, `list_apps`, `get_app_state`, `annotate`, `click_ref`, `type_text`, `press_key`, `scroll`, `wait`, `undo_last`, and a human-only **Allow Once** confirmation gate.
 
 See **[docs/MCP_AND_LOCAL_API.md](docs/MCP_AND_LOCAL_API.md)** for Claude Code, Codex, Cursor, Gemini CLI, `opencode`, Hermes, and `cURL` examples.
 
@@ -227,7 +228,7 @@ flowchart LR
 ## Documentation
 
 - **[Product Website](https://navdeesh-official.github.io/Nothing/)** — Interactive showcase, specs, and instant-play video theater
-- **[Changelog](CHANGELOG.md)** — Release history (`v2.0.0` → `v2.6.0`)
+- **[Changelog](CHANGELOG.md)** — Release history (`v2.0.0` → `v2.7.0`)
 - **[Desktop Chat, Docs & Agentic Tools](docs/DESKTOP_CHAT_AND_TOOLS.md)** — Interactive widgets, 250-page attachments, Office themes, and Stable Diffusion
 - **[Local API & MCP Server](docs/MCP_AND_LOCAL_API.md)** — `/v1`, `/mcp`, `/mcp/computer-use`, and coding-agent snippets
 - **[Architecture Overview](docs/ARCHITECTURE.md)** — Subsystems, execution loop, and regression baseline

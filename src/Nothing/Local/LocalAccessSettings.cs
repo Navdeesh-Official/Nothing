@@ -17,9 +17,17 @@ internal sealed partial record LocalAccessSettings(
 
     public static string NewKey() => "nothing-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
-    public static bool ValidKey(string key) => key.Length <= 256 && BearerToken().IsMatch(key);
+    public static bool ValidKey(string? key) => key is { Length: > 0 and <= 256 } && BearerToken().IsMatch(key);
 
     public string EffectiveCuMcpKey => !string.IsNullOrEmpty(CuMcpKey) ? CuMcpKey : "";
+
+    public bool HasDistinctValidKeys() =>
+        ValidKey(ApiKey) && ValidKey(McpKey) &&
+        !string.Equals(ApiKey, McpKey, StringComparison.Ordinal) &&
+        (string.IsNullOrEmpty(CuMcpKey) ||
+         (ValidKey(CuMcpKey) &&
+          !string.Equals(CuMcpKey, ApiKey, StringComparison.Ordinal) &&
+          !string.Equals(CuMcpKey, McpKey, StringComparison.Ordinal)));
 
     public override string ToString() => $"Local access (API {ApiEnabled}, ImageMCP {McpEnabled}, CuMCP {CuMcpEnabled})";
 
@@ -85,12 +93,18 @@ internal sealed class LocalAccessStore(AppPaths paths)
 
     public void Save(LocalAccessSettings settings)
     {
+        if (!LocalAccessSettings.ValidKey(settings.ApiKey) || !LocalAccessSettings.ValidKey(settings.McpKey))
+            throw new InvalidDataException("API and Image MCP keys must be valid bearer tokens.");
+        if (settings.ApiKey == settings.McpKey)
+            throw new InvalidDataException("API and Image MCP keys must be different.");
+        string cuKey = !string.IsNullOrEmpty(settings.CuMcpKey) ? settings.CuMcpKey : LocalAccessSettings.NewKey();
+        if (!LocalAccessSettings.ValidKey(cuKey) || cuKey == settings.ApiKey || cuKey == settings.McpKey)
+            throw new InvalidDataException("Computer Use MCP key must be valid and distinct from the other keys.");
+
         Directory.CreateDirectory(paths.Data);
         string staged = Path.Combine(paths.Data, $".local-access-{Guid.NewGuid():N}.tmp");
         try
         {
-            string cuKey = !string.IsNullOrEmpty(settings.CuMcpKey) && LocalAccessSettings.ValidKey(settings.CuMcpKey)
-                ? settings.CuMcpKey : LocalAccessSettings.NewKey();
             var saved = new SavedAccess(settings.ApiEnabled, settings.McpEnabled,
                 Protect(settings.ApiKey), Protect(settings.McpKey),
                 settings.CuMcpEnabled, Protect(cuKey));

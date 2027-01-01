@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Windows;
 using Forms = System.Windows.Forms;
 
@@ -1040,30 +1041,40 @@ internal sealed class ComputerUseController : IDisposable
         },
         requestHumanConfirm: RequestHumanOnlyApprovalAsync,
         getPosture: () => _settings.Posture,
-        classifyRisk: summary =>
+        classifyToolRisk: (toolName, args, summary) =>
         {
-            if (summary.Contains("undo_last", StringComparison.OrdinalIgnoreCase))
+            if (toolName == "undo_last")
                 return new RiskAssessment(RiskTier.ConfirmRequired, "mcp_undo", "Undoing the last Computer Use run.", summary);
-            if (summary.Contains("shift+del", StringComparison.OrdinalIgnoreCase) || summary.Contains("alt+f4", StringComparison.OrdinalIgnoreCase))
-                return new RiskAssessment(RiskTier.ConfirmRequired, "permanent_delete", "Destructive keyboard shortcut requested by MCP client.", summary);
-            if (summary.Contains("click_ref", StringComparison.OrdinalIgnoreCase))
-            {
-                int b0 = summary.IndexOf('[');
-                int b1 = summary.IndexOf(']');
-                if (b0 >= 0 && b1 > b0 + 1)
-                {
-                    string rid = summary[(b0 + 1)..b1];
-                    SemanticElement? el = _refs.Get(rid);
-                    if (el is not null)
-                    {
-                        var snap = new SemanticSnapshot(UiaGroundingEngine.GetWindowTitle(el.Hwnd), UiaGroundingEngine.GetProcessName(el.Hwnd),
-                            el.Hwnd, ScreenRect.Empty, 1, DateTimeOffset.UtcNow, [el], false, false, false, null, "", 1, 1, 1, []);
-                        return _safety.EvaluateTier1(new ComputerUseAction("interact", Ref: rid, Op: "click"), snap, el, "MCP external request");
-                    }
-                }
-            }
-            if (summary.Contains("type_text", StringComparison.OrdinalIgnoreCase))
+            if (toolName == "type_text")
                 return new RiskAssessment(RiskTier.ConfirmRequired, "mcp_type", "External MCP client requested typing text.", summary);
+
+            nint activeHwnd = ResolveLiveExternalHwnd(consumeEphemeral: false);
+            SemanticElement? el = null;
+            if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("ref", out JsonElement refEl) &&
+                refEl.ValueKind == JsonValueKind.String && refEl.GetString() is { Length: > 0 } rid)
+            {
+                el = _refs.Get(rid);
+                if (el is not null && el.Hwnd != 0) activeHwnd = el.Hwnd;
+            }
+            string title = activeHwnd != 0 ? UiaGroundingEngine.GetWindowTitle(activeHwnd) : "";
+            string proc = activeHwnd != 0 ? UiaGroundingEngine.GetProcessName(activeHwnd) : "";
+            SemanticSnapshot snap = new(title, proc, activeHwnd, ScreenRect.Empty, 1, DateTimeOffset.UtcNow,
+                el is not null ? [el] : [], false, false, false, null, "", el is not null ? 1 : 0, 0, 0, []);
+
+            if (toolName == "press_key")
+            {
+                string keys = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("keys", out JsonElement kEl) && kEl.ValueKind == JsonValueKind.String
+                    ? kEl.GetString() ?? "" : "";
+                return _safety.EvaluateTier1(new ComputerUseAction("keys", Keys: keys), snap, el, "MCP external request");
+            }
+            if (toolName == "click_ref")
+            {
+                if (el is null)
+                    return new RiskAssessment(RiskTier.ConfirmRequired, "mcp_unknown_ref", "Element ref not in current snapshot.", summary);
+                return _safety.EvaluateTier1(new ComputerUseAction("interact", Ref: el.RefId, Op: "click"), snap, el, "MCP external request");
+            }
+            if (toolName == "scroll")
+                return _safety.EvaluateTier1(new ComputerUseAction("interact", Ref: el?.RefId, Op: "scroll"), snap, el, "MCP external request");
             return RiskAssessment.Safe(summary);
         });
 

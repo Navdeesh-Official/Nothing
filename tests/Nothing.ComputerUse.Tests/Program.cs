@@ -2378,7 +2378,8 @@ Run("ModelLibrary.PicksRegistersAndDeletes", () =>
         for (int number = 0; number < 12; number++) library.Register(model with { Id = "o/n" + number }, pick);
         Assert(ModelCatalog.Load(paths).Slots.Length == 13, "More than ten models are supported");
         library.Remove(slot);
-        Assert(!File.Exists(saved.File) && !Directory.Exists(Path.GetDirectoryName(saved.File)!) && ModelCatalog.Load(paths).Find(slot) is null, "Deleting removes the files and entry");
+        Assert(!File.Exists(saved.File) && !Directory.Exists(Path.GetDirectoryName(saved.File)!) &&
+            ModelCatalog.Load(paths).Slots.All(s => s.File != saved.File), "Deleting removes the files and entry");
     }
     finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
 });
@@ -5322,6 +5323,389 @@ Run("Updater.SemVerChecksumsAndZipSlip", () =>
     Assert(!AppUpdater.IsSafeUpdateEntryPath("Models/Qwen3.5-4B.gguf"), "must block overwriting user Models/");
     Assert(!AppUpdater.IsSafeUpdateEntryPath("../evil.exe"), "must block zip-slip ..");
     Assert(!AppUpdater.IsSafeUpdateEntryPath("C:/Windows/System32/bad.dll"), "must block absolute drive path");
+});
+
+await RunAsync("LocalServer.EndToEndApiAndMcpCompliance", async () =>
+{
+    static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        int p = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return p;
+    }
+
+    int mockPort = FreePort();
+    int serverPort = FreePort();
+    string baseUrl = $"http://127.0.0.1:{serverPort}";
+    string tempRoot = Path.Combine(Path.GetTempPath(), "nothing-e2e-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(Path.Combine(tempRoot, "Data"));
+    Directory.CreateDirectory(Path.Combine(tempRoot, "Models"));
+    Directory.CreateDirectory(Path.Combine(tempRoot, "Workspace"));
+
+    // Start mock upstream OpenAI-compatible server that rejects reasoning_effort="none" on first call!
+    using var mock = new HttpListener();
+    mock.Prefixes.Add($"http://127.0.0.1:{mockPort}/");
+    mock.Start();
+    int mockCalls = 0;
+    bool rejectedReasoningEffort = false;
+    using var mockCts = new CancellationTokenSource();
+    _ = Task.Run(async () =>
+    {
+        while (!mockCts.IsCancellationRequested)
+        {
+            HttpListenerContext ctx;
+            try { ctx = await mock.GetContextAsync(); }
+            catch { break; }
+            int callNo = Interlocked.Increment(ref mockCalls);
+            using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+            string reqBody = await reader.ReadToEndAsync();
+            if (reqBody.Contains("\"reasoning_effort\":\"none\"", StringComparison.Ordinal) && !rejectedReasoningEffort)
+            {
+                rejectedReasoningEffort = true;
+                ctx.Response.StatusCode = 400;
+                ctx.Response.ContentType = "application/json";
+                byte[] err = Encoding.UTF8.GetBytes("""{"error":{"message":"Unknown parameter: reasoning_effort"}}""");
+                await ctx.Response.OutputStream.WriteAsync(err);
+                ctx.Response.Close();
+                continue;
+            }
+            if (reqBody.Contains("\"stream\":true", StringComparison.Ordinal))
+            {
+                ctx.Response.ContentType = "text/event-stream";
+                string sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n" +
+                             "data: {\"choices\":[{\"delta\":{\"content\":\"world!\"}}]}\n\n" +
+                             "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+                             "data: [DONE]\n\n";
+                byte[] bytes = Encoding.UTF8.GetBytes(sse);
+                await ctx.Response.OutputStream.WriteAsync(bytes);
+                ctx.Response.Close();
+            }
+            else
+            {
+                ctx.Response.ContentType = "application/json";
+                byte[] ok = Encoding.UTF8.GetBytes("""{"choices":[{"message":{"role":"assistant","content":"Remote OK"},"finish_reason":"stop"}]}""");
+                await ctx.Response.OutputStream.WriteAsync(ok);
+                ctx.Response.Close();
+            }
+        }
+    });
+
+    var paths = new AppPaths(tempRoot);
+    var store = new ChatStore(paths);
+    await using var engine = new InferenceEngine(paths, store);
+    var imgLib = new DiffusionLibrary(paths);
+    using var computeGate = new SemaphoreSlim(1);
+    await using var imgEngine = new DiffusionEngine(imgLib, computeGate, engine.Reset);
+
+    var p1 = new ProviderConfig("prov-a", "MockA", ProviderEndpointType.OpenAiChatCompletions,
+        $"http://127.0.0.1:{mockPort}/v1/chat/completions", "openai/mock-model",
+        Enabled: true, SupportsVision: true, SupportsTools: true, ContextLimit: 16384, DefaultThinking: ThinkingLevel.Off);
+    var p2 = p1 with { Id = "prov-b", Name = "MockB" }; // Duplicate model ID to test disambiguation!
+    ModelCatalog catalog = ModelCatalog.Empty.WithRemoteProviders([p1, p2]);
+
+    await using var server = new LocalServer(engine, () => new LocalModelSnapshot(catalog, false, false, InferSsdReasoning.Off),
+        imgLib, imgEngine, Path.Combine(tempRoot, "Workspace"), port: serverPort);
+
+    ExecutionPosture posture = ExecutionPosture.Drive;
+    ApprovalRequest? lastConfirm = null;
+    int actionCount = 0;
+    server.SetComputerUseMcp(new ComputerUseMcpServer(
+        listApps: _ => Task.FromResult("1. Notepad (notepad.exe)"),
+        getAppState: (_, _, _) => Task.FromResult("[1] Button \"OK\""),
+        captureScreen: (_, _) => Task.FromResult<(byte[]?, string?, bool)>((null, "Sensitive window covers target", true)),
+        annotate: (_, _, _, _, _) => Task.FromResult(new ToolExecutionResult(true, "Annotated")),
+        clickRef: (_, _, _, _) => { actionCount++; return Task.FromResult(new ToolExecutionResult(true, "Clicked")); },
+        typeText: (_, _, _, _, _) => { actionCount++; return Task.FromResult(new ToolExecutionResult(true, "Typed")); },
+        pressKey: (_, _) => { actionCount++; return Task.FromResult(new ToolExecutionResult(true, "Pressed")); },
+        scroll: (_, _, _, _) => { actionCount++; return Task.FromResult(new ToolExecutionResult(true, "Scrolled")); },
+        undoLast: _ => { actionCount++; return Task.FromResult(new ToolExecutionResult(true, "Undid")); },
+        requestHumanConfirm: (req, _) => { lastConfirm = req; return Task.FromResult(false); },
+        getPosture: () => posture));
+
+    LocalAccessSettings keys = LocalAccessSettings.Default() with { ApiEnabled = true, McpEnabled = true, CuMcpEnabled = true };
+    try
+    {
+        await server.ApplyAsync(keys);
+        Assert(server.Running && server.Error is null, $"LocalServer failed to start: {server.Error}");
+
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+
+        // 1. /health liveness probe + strict Origin/Host enforcement
+        using (var healthResp = await http.GetAsync($"{baseUrl}/health"))
+        {
+            Assert(healthResp.IsSuccessStatusCode, "/health should return 200 on loopback");
+            string hJson = await healthResp.Content.ReadAsStringAsync();
+            Assert(hJson.Contains("\"service\":\"nothing\"", StringComparison.Ordinal), $"/health missing service tag: {hJson}");
+            Assert(!hJson.Contains(keys.ApiKey, StringComparison.Ordinal) && !hJson.Contains(keys.McpKey, StringComparison.Ordinal),
+                "/health must never leak keys");
+        }
+        using (var evilReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{baseUrl}/health"))
+        {
+            evilReq.Headers.Add("Origin", "https://evil.example");
+            using var evilResp = await http.SendAsync(evilReq);
+            Assert((int)evilResp.StatusCode == 403, $"Disallowed Origin must return 403, got {(int)evilResp.StatusCode}");
+        }
+        using (var hostReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{baseUrl}/health"))
+        {
+            hostReq.Headers.Host = $"evil.example:{serverPort}";
+            using var hostResp = await http.SendAsync(hostReq);
+            Assert((int)hostResp.StatusCode == 403, $"Spoofed Host must return 403, got {(int)hostResp.StatusCode}");
+        }
+
+        // 2. CORS preflight allowed loopback origin -> 204
+        using (var preReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Options, $"{baseUrl}/mcp/computer-use"))
+        {
+            preReq.Headers.Add("Origin", baseUrl);
+            using var preResp = await http.SendAsync(preReq);
+            Assert((int)preResp.StatusCode == 204 && preResp.Headers.Contains("Access-Control-Allow-Origin"),
+                $"Loopback OPTIONS preflight should return 204 with ACAO, got {(int)preResp.StatusCode}");
+        }
+
+        // 3. Separate bearer key isolation across /v1, /mcp, /mcp/computer-use
+        foreach (var (path, wrongKey) in new[]
+        {
+            ("/v1/models", ""),
+            ("/v1/models", keys.McpKey),
+            ("/v1/models", keys.EffectiveCuMcpKey),
+            ("/v1/health", keys.McpKey),
+            ("/mcp", keys.ApiKey),
+            ("/mcp", keys.EffectiveCuMcpKey),
+            ("/mcp/computer-use", keys.ApiKey),
+            ("/mcp/computer-use", keys.McpKey),
+        })
+        {
+            using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, baseUrl + path);
+            if (!string.IsNullOrEmpty(wrongKey))
+                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", wrongKey);
+            using var resp = await http.SendAsync(req);
+            Assert((int)resp.StatusCode == 401, $"{path} must reject wrong/missing key with 401, got {(int)resp.StatusCode}");
+        }
+
+        // 4. GET /v1/health (auth) + GET /v1/models + slash model ID + duplicate disambiguation
+        using (var vhReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{baseUrl}/v1/health"))
+        {
+            vhReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.ApiKey);
+            using var vhResp = await http.SendAsync(vhReq);
+            Assert(vhResp.IsSuccessStatusCode, "/v1/health must return 200 with API key");
+            string vhBody = await vhResp.Content.ReadAsStringAsync();
+            Assert(vhBody.Contains("\"computer_use_mcp\":true", StringComparison.Ordinal) && vhBody.Contains("\"remote\":2", StringComparison.Ordinal),
+                $"Unexpected /v1/health body: {vhBody}");
+        }
+        using (var mReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{baseUrl}/v1/models"))
+        {
+            mReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.ApiKey);
+            using var mResp = await http.SendAsync(mReq);
+            string mJson = await mResp.Content.ReadAsStringAsync();
+            Assert(mResp.IsSuccessStatusCode && mJson.Contains("openai/mock-model@prov-b", StringComparison.Ordinal),
+                $"Duplicate remote model aliases must be disambiguated: {mJson}");
+        }
+        using (var idReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{baseUrl}/v1/models/openai%2Fmock-model"))
+        {
+            idReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.ApiKey);
+            using var idResp = await http.SendAsync(idReq);
+            Assert(idResp.IsSuccessStatusCode, $"Model ID containing '/' must resolve via catch-all route, got {(int)idResp.StatusCode}");
+        }
+
+        // 5. POST /v1/chat/completions remote routing (stream:true SSE + include_usage + reasoning_effort retry on 400!)
+        using (var chatReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"{baseUrl}/v1/chat/completions"))
+        {
+            chatReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.ApiKey);
+            chatReq.Content = new System.Net.Http.StringContent(
+                """{"model":"openai/mock-model","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"developer","content":"Be brief."},{"role":"user","content":"Hi"}]}""",
+                Encoding.UTF8, "application/json");
+            using var chatResp = await http.SendAsync(chatReq);
+            string sse = await chatResp.Content.ReadAsStringAsync();
+            Assert(chatResp.IsSuccessStatusCode, $"Remote streaming /v1/chat/completions failed ({(int)chatResp.StatusCode}): {sse}");
+            Assert(rejectedReasoningEffort, "Expected upstream 400 reasoning_effort retry path to execute");
+            Assert(sse.Contains("Hello ", StringComparison.Ordinal) && sse.Contains("world!", StringComparison.Ordinal) &&
+                sse.Contains("\"usage\"", StringComparison.Ordinal) && sse.Contains("data: [DONE]", StringComparison.Ordinal),
+                $"Unexpected remote SSE output: {sse}");
+        }
+
+        // 6. Request validation (415 wrong content type, 400 invalid tool_calls on user, 400 bad JSON)
+        using (var badCt = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"{baseUrl}/v1/chat/completions"))
+        {
+            badCt.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.ApiKey);
+            badCt.Content = new System.Net.Http.StringContent("{}", Encoding.UTF8, "text/plain");
+            using var resp = await http.SendAsync(badCt);
+            Assert((int)resp.StatusCode == 415, $"Expected 415 for text/plain, got {(int)resp.StatusCode}");
+        }
+        using (var badTc = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"{baseUrl}/v1/chat/completions"))
+        {
+            badTc.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.ApiKey);
+            badTc.Content = new System.Net.Http.StringContent(
+                """{"model":"openai/mock-model","messages":[{"role":"user","content":"x","tool_calls":[]}]}""",
+                Encoding.UTF8, "application/json");
+            using var resp = await http.SendAsync(badTc);
+            Assert((int)resp.StatusCode == 400, $"User tool_calls must fail 400, got {(int)resp.StatusCode}");
+        }
+
+        // 7. Image MCP (/mcp) end-to-end with real ModelContextProtocol.Client!
+        var imgTransport = new ModelContextProtocol.Client.HttpClientTransport(new ModelContextProtocol.Client.HttpClientTransportOptions
+        {
+            Endpoint = new Uri($"{baseUrl}/mcp"),
+            Name = "test-images",
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {keys.McpKey}" },
+        });
+        await using (var imgClient = await ModelContextProtocol.Client.McpClient.CreateAsync(imgTransport))
+        {
+            var imgTools = await imgClient.ListToolsAsync();
+            Assert(imgTools.Any(t => t.Name == "list_image_options") && imgTools.Any(t => t.Name == "generate_image"),
+                "Image MCP must expose list_image_options and generate_image");
+            var optsRes = await imgClient.CallToolAsync("list_image_options", new Dictionary<string, object?>());
+            Assert(optsRes.IsError != true && optsRes.StructuredContent is JsonElement sc && sc.TryGetProperty("ready", out _),
+                "list_image_options must return structuredContent with 'ready'");
+        }
+
+        // 8. Computer Use MCP (/mcp/computer-use) wire-format compliance (strict camelCase, version negotiation, 202 notifications, -32700, 405 GET SSE)
+        async Task<(int Status, string Body, System.Net.Http.Headers.HttpResponseHeaders Headers)> PostCuMcp(string rawJson, string contentType = "application/json")
+        {
+            using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"{baseUrl}/mcp/computer-use");
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.EffectiveCuMcpKey);
+            req.Content = new System.Net.Http.StringContent(rawJson, Encoding.UTF8, contentType);
+            using var resp = await http.SendAsync(req);
+            return ((int)resp.StatusCode, await resp.Content.ReadAsStringAsync(), resp.Headers);
+        }
+
+        var (initStatus, initBody, initHeaders) = await PostCuMcp("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}""");
+        Assert(initStatus == 200 && initBody.Contains("\"protocolVersion\":\"2025-11-25\"", StringComparison.Ordinal) &&
+            initBody.Contains("\"serverInfo\":", StringComparison.Ordinal) &&
+            !initBody.Contains("protocol_version", StringComparison.Ordinal) &&
+            !initBody.Contains("server_info", StringComparison.Ordinal),
+            $"CU MCP initialize MUST use exact camelCase MCP keys: {initBody}");
+        Assert(initHeaders.TryGetValues("MCP-Protocol-Version", out var pvs) && pvs.FirstOrDefault() == "2025-11-25",
+            "CU MCP must echo negotiated MCP-Protocol-Version header");
+
+        var (listStatus, listBody, _) = await PostCuMcp("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
+        Assert(listStatus == 200 && listBody.Contains("\"inputSchema\":", StringComparison.Ordinal) &&
+            listBody.Contains("\"additionalProperties\":false", StringComparison.Ordinal) &&
+            listBody.Contains("\"readOnlyHint\":true", StringComparison.Ordinal) &&
+            !listBody.Contains("input_schema", StringComparison.Ordinal) &&
+            !listBody.Contains("read_only_hint", StringComparison.Ordinal),
+            $"CU MCP tools/list MUST use exact camelCase JSON-Schema/MCP keys: {listBody}");
+
+        var (notifStatus, notifBody, _) = await PostCuMcp("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}""");
+        Assert(notifStatus == 202 && string.IsNullOrEmpty(notifBody), $"Notifications must return 202 empty body, got {notifStatus} '{notifBody}'");
+
+        var (parseErrStatus, parseErrBody, _) = await PostCuMcp("{not-json");
+        Assert(parseErrStatus == 400 && parseErrBody.Contains("-32700", StringComparison.Ordinal), $"Malformed JSON must return -32700: {parseErrStatus} {parseErrBody}");
+
+        var (badCallStatus, badCallBody, _) = await PostCuMcp("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{}}""");
+        Assert(badCallStatus == 200 && badCallBody.Contains("-32602", StringComparison.Ordinal), $"Missing tool name must return -32602: {badCallBody}");
+
+        using (var sseGet = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{baseUrl}/mcp/computer-use"))
+        {
+            sseGet.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.EffectiveCuMcpKey);
+            sseGet.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/event-stream"));
+            using var sseResp = await http.SendAsync(sseGet);
+            Assert((int)sseResp.StatusCode == 405, $"Stateless SSE GET probe must return 405, got {(int)sseResp.StatusCode}");
+        }
+        using (var delReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Delete, $"{baseUrl}/mcp/computer-use"))
+        {
+            delReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", keys.EffectiveCuMcpKey);
+            using var delResp = await http.SendAsync(delReq);
+            Assert((int)delResp.StatusCode == 405, $"Stateless DELETE must return 405, got {(int)delResp.StatusCode}");
+        }
+
+        // 9. Computer Use MCP connected via REAL ModelContextProtocol.Client!
+        var cuTransport = new ModelContextProtocol.Client.HttpClientTransport(new ModelContextProtocol.Client.HttpClientTransportOptions
+        {
+            Endpoint = new Uri($"{baseUrl}/mcp/computer-use"),
+            Name = "test-cu",
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {keys.EffectiveCuMcpKey}" },
+        });
+        await using (var cuClient = await ModelContextProtocol.Client.McpClient.CreateAsync(cuTransport))
+        {
+            var cuTools = await cuClient.ListToolsAsync();
+            Assert(cuTools.Count == 10 && cuTools.Any(t => t.Name == "capture_screen") && cuTools.Any(t => t.Name == "click_ref"),
+                $"Real MCP SDK client expected 10 CU tools, got {cuTools.Count}");
+            var appsRes = await cuClient.CallToolAsync("list_apps", new Dictionary<string, object?>());
+            Assert(appsRes.IsError != true && appsRes.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Any(b => b.Text.Contains("<untrusted_data", StringComparison.Ordinal)),
+                "CU MCP list_apps must succeed with <untrusted_data> framing");
+            var keyRes = await cuClient.CallToolAsync("press_key", new Dictionary<string, object?> { ["keys"] = "Shift + Del" });
+            Assert(keyRes.IsError == true && lastConfirm is { CanScopeApprove: false } && actionCount == 0,
+                "Normalized 'Shift + Del' must pause behind human-only confirm gate and refuse when denied");
+        }
+
+        // 10. NothingDoctor verifies live /health on our port and validates local-access/mcp-clients metadata without leaking keys
+        var doctor = NothingDoctor.RunAll(tempRoot, Path.Combine(tempRoot, "Data"), blackoutEnabled: true, chatGptSignedIn: false, includeLiveCaptureProbe: false);
+        Assert(doctor.FormatPlainText().Contains("Local API & MCP Keys", StringComparison.Ordinal) &&
+            doctor.FormatPlainText().Contains("External MCP Clients", StringComparison.Ordinal) &&
+            !doctor.FormatPlainText().Contains(keys.ApiKey, StringComparison.Ordinal),
+            "Doctor report must include MCP/Local API checks without printing secrets");
+    }
+    finally
+    {
+        mockCts.Cancel();
+        mock.Close();
+        try { Directory.Delete(tempRoot, true); } catch { }
+    }
+});
+
+Run("McpAndProviders.ValidationSnippetsAndUrlSafety", () =>
+{
+    // Duplicate server names, bad transport, and non-http schemes must be rejected
+    Assert(!McpConnectorClient.ValidateConfigJson("""[{"name":"a","command":"x"},{"name":"A","command":"y"}]""").Ok, "Duplicate MCP names rejected");
+    Assert(!McpConnectorClient.ValidateConfigJson("""[{"name":"a","transport":"grpc","endpoint":"https://x"}]""").Ok, "Unsupported transport rejected");
+    Assert(!McpConnectorClient.ValidateConfigJson("""[{"name":"a","transport":"http","endpoint":"file:///etc/passwd"}]""").Ok, "file:// MCP endpoint rejected");
+    Assert(McpConnectorClient.ValidateConfigJson("""[{"name":"a","transport":"stdio","command":"node","args":["s.js"],"env":{"API_KEY":"x"}}]""").Ok, "Valid stdio env config accepted");
+
+    // BackgroundCdpJobRunner URL safety
+    Assert(!BackgroundCdpJobRunner.TryNormalizeHttpUrl("javascript:alert(1)", out _, out _), "javascript: blocked");
+    Assert(!BackgroundCdpJobRunner.TryNormalizeHttpUrl("file:///C:/secret.txt", out _, out _), "file: blocked");
+    Assert(BackgroundCdpJobRunner.TryNormalizeHttpUrl("example.com", out string normUrl, out _) && normUrl == "https://example.com/", "Bare domain normalized");
+
+    // ProviderUrls query string preservation
+    var azureProv = new ProviderConfig("az", "Azure", ProviderEndpointType.OpenAiChatCompletions,
+        "https://my.openai.azure.com/openai/deployments/d1/chat/completions?api-version=2025-01-01", "gpt-4.1");
+    Assert(ProviderUrls.BuildRequestUri(azureProv, false).ToString().EndsWith("/chat/completions?api-version=2025-01-01", StringComparison.Ordinal),
+        "BuildRequestUri must preserve query strings");
+    var baseQuery = azureProv with { EndpointUrl = "http://localhost:8000?key=abc" };
+    Assert(ProviderUrls.BuildRequestUri(baseQuery, false).ToString() == "http://127.0.0.1:8000/v1/chat/completions?key=abc",
+        "BuildRequestUri must insert /v1/chat/completions before query string and normalize localhost");
+
+    // Config snippets: Codex uses http_headers (not removed bearer_token); JSON snippets parse cleanly!
+    string cuCodex = ComputerUseMcpServer.BuildClientConfigSnippet("codex", "secret-key");
+    Assert(cuCodex.Contains("http_headers", StringComparison.Ordinal) && !cuCodex.Contains("bearer_token =", StringComparison.Ordinal),
+        "Codex snippet must use http_headers");
+    foreach (string cli in new[] { "cursor", "gemini", "opencode" })
+    {
+        using var _ = JsonDocument.Parse(ComputerUseMcpServer.BuildClientConfigSnippet(cli, "secret-key"));
+        using var __ = JsonDocument.Parse(LocalImageAccess.BuildClientConfigSnippet(cli, "secret-key"));
+    }
+    Assert(LocalImageAccess.BuildClientConfigSnippet("hermes", "img-key").Contains("/mcp", StringComparison.Ordinal), "Hermes image MCP snippet valid");
+    Assert(LocalModelApi.BuildApiSnippet("python", "api-key").Contains("/v1", StringComparison.Ordinal), "Python API snippet valid");
+
+    // LocalAccessStore rejects colliding or empty keys
+    string tmpDir = Path.Combine(Path.GetTempPath(), "nothing-keyval-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var store = new LocalAccessStore(new AppPaths(tmpDir));
+        var d = LocalAccessSettings.Default();
+        bool threw = false;
+        try { store.Save(d with { McpKey = d.ApiKey }); } catch (InvalidDataException) { threw = true; }
+        Assert(threw, "LocalAccessStore.Save must reject colliding ApiKey/McpKey");
+        Assert(!LocalAccessSettings.ValidKey("") && !LocalAccessSettings.ValidKey(null), "ValidKey must reject empty/null");
+    }
+    finally { try { Directory.Delete(tmpDir, true); } catch { } }
+});
+
+Run("ComputerUseMcp.HighRiskKeyChordsAndNormalize", () =>
+{
+    using var emptyArgs = JsonDocument.Parse("""{"keys":"ctrl + enter"}""");
+    Assert(ComputerUseMcpServer.ToolRequiresHumanConfirm("press_key", emptyArgs.RootElement, RiskAssessment.Safe("test")),
+        "ctrl + enter must require human confirm");
+    using var delArgs = JsonDocument.Parse("""{"keys":"Delete"}""");
+    Assert(ComputerUseMcpServer.ToolRequiresHumanConfirm("press_key", delArgs.RootElement, RiskAssessment.Safe("test")),
+        "Delete must require human confirm");
+    using var winRArgs = JsonDocument.Parse("""{"keys":"Win + R"}""");
+    Assert(ComputerUseMcpServer.ToolRequiresHumanConfirm("press_key", winRArgs.RootElement, RiskAssessment.Safe("test")),
+        "Win + R must require human confirm");
+    using var benignArgs = JsonDocument.Parse("""{"keys":"ctrl+s"}""");
+    Assert(!ComputerUseMcpServer.ToolRequiresHumanConfirm("press_key", benignArgs.RootElement, RiskAssessment.Safe("test")),
+        "ctrl+s with safe assessment should not force extra prompt");
 });
 
 if (args.Contains("--desktop") || args.Contains("--uia-endurance"))

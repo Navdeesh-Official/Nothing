@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.7.0
+
+### Fixed
+- **Computer Use MCP (`/mcp/computer-use`) is now spec-compliant with real MCP clients:** Fixed a critical JSON serialization bug that emitted `snake_case` instead of MCP's required `camelCase` keys (`protocolVersion`, `serverInfo`, `inputSchema`, `isError`, `mimeType`, `additionalProperties`, `readOnlyHint`, `openWorldHint`). Added protocol version negotiation (`2024-11-05`–`2025-11-25`), `MCP-Protocol-Version` headers, `202 Accepted` notification handling, JSON-RPC `-32700`/`-32600`/`-32601`/`-32602` error responses, `405 Method Not Allowed` on stateless SSE `GET`/`DELETE` probes, and serialized screen/input execution.
+- **Local API (`/v1`) now actually routes remote & ChatGPT subscription models:** Previously `POST /v1/chat/completions` returned HTTP 503 for remote/OAuth models advertised by `GET /v1/models`. Added full OpenAI-compatible JSON and real-time SSE streaming routing (including `tool_calls`, `reasoning_content`, and `stream_options.include_usage`) on a separate concurrency pool so cloud requests never block local GPU inference.
+- **Model ID lookup & alias disambiguation:** Fixed `GET /v1/models/{id}` failing on model IDs containing `/` (e.g. `openai/gpt-4.1-mini`) and deterministically disambiguated colliding remote aliases.
+- **OpenAI-compatible endpoint resilience:** Added automatic retry without `reasoning_effort` on streaming HTTP 400/422 rejections (Ollama, LM Studio, proxies), preserved query strings in `ProviderUrls` (e.g. Azure `?api-version=...`), fixed `HttpResponseMessage` socket leaks, skipped malformed SSE heartbeats, normalized `developer` roles to `system`, accepted `data:image/jpg;base64,`, and surfaced redacted upstream error details from `llama-server`.
+- **Computer Use MCP safety hardening:** Routed `click_ref`, `type_text`, `press_key`, `scroll`, and `undo_last` through `SafetyGuard.EvaluateTier1` with active window context, normalized key chords (catching `Delete`, `Shift + Del`, `Ctrl + Enter`, `Win + R`, `Win + X`, `Win + L`, `Ctrl + Shift + Esc`, `Alt + F4`), and redacted all tool responses.
+- **External MCP client (`Data\mcp-clients.json`) & Background CDP:** Added `env` variable support for stdio servers, immediate client/cache invalidation on config save, duplicate-name and scheme validation, concurrent discovery with negative-cache backoff, automatic reconnect on transport drop, `EmbeddedResourceBlock`/`ResourceLinkBlock`/`StructuredContent` extraction, `<untrusted_data>` wrapping, and fixed `BackgroundCdpJobRunner` HTTP client reuse/disposal and URL scheme checks.
+- **Settings UI, Doctor, and Codex config snippets:** Added masked key + Rotate + **Copy config ▾** menus across Model API, Image MCP, and Computer Use MCP (fixed Codex snippet to use `http_headers` instead of removed `bearer_token`), fixed fire-and-forget saving in Computer Use Settings, updated Settings Hub to summarize all three services and errors, added a **Test & list tools** button for external MCP servers, added `GET /health` + `GET /v1/health`, and upgraded `Nothing.exe --doctor` to verify live `/health`, `local-access.json` metadata, `mcp-clients.json`, and the optional image engine.
+- **Image MCP (`/mcp`):** Added `outputSchema` and `structuredContent` to `list_image_options` and `generate_image`, case-insensitive `size` parsing, and richer REST image response metadata.
+- **LocalServer security & reliability:** Added loopback-only CORS preflight (`OPTIONS`), `X-Content-Type-Options: nosniff`, `SocketException` startup handling, thread-safe `RecordGpuFailure`, strict validation of all three distinct bearer keys in `LocalAccessStore.Save`, and full JSON error responses.
+- Fixed `ModelLibrary.PicksRegistersAndDeletes` test assertion on machines with InferSSD installed.
+
 ## 2.6.0
 
 ### Changed
